@@ -5,6 +5,7 @@ Go ile yazılmış, ML-DSA-65 (liboqs, cgo) imzalı, PoW tabanlı Layer-1 protot
 - `core/` blok, zincir ve bakiye defteri · `crypto/` kuantuma dayanıklı anahtarlar · `network/` HTTP API ve P2P · `main.go` düğüm girişi
 - Derleme `liboqs`'un `/usr/local` altında kurulu olmasını gerektirir (cgo).
 - Doküman ve yorumlar Türkçe; kod, tanımlayıcılar ve commit mesajları İngilizce.
+- Proje "kuantbtc" olarak yeniden adlandırılacak (kullanıcı kararı 2026-11-22). Yazım, ticker ve uzlaşma alan ayırıcı dizeleri (ör. `QBTC-TXID-v3`) kararlaştırılmadı; depoda henüz hiçbir şey değişmedi. Lansman tarihi sabit değil: proje tamamlanınca.
 
 ## Proje kuralları
 
@@ -20,12 +21,13 @@ Ayrıntılar, gerekçeler, kapatılan PR'lar ve her maddenin "Kalanlar"ı: [docs
 Dondurulmuş uzlaşma kararları (kullanıcı, `devils-advocate` sonrası; değiştirmek kullanıcı kararı ister):
 - Premine yok; genesis sıfır değerli coinbase + mesaj. Mainnet genesis'i şimdi sabitlenmez (`MainnetParams` genesis'i boş, düğüm mainnet'i reddeder); lansmanda öngörülemez mesajla üretilir.
 - Emisyon (core/emission.go): 5 QBTC ilk ödül, 2.100.000 blokta yarılanma, 0,1 QBTC/blok kuyruk, ilk 20.000 blok doğrusal rampa; iletişimde "tavan"/"21M max supply" denmez. Değerler `TargetSpacing`'den türetilir.
-- Blok süresi 60 sn (ölçüm ≤1–2 sn ise lansmandan önce 30 sn), zincir ortasında değişmez. PoW SHA256d, Bitcoin'den farklı 96 baytlık başlık.
+- Blok süresi 60 sn (ölçüm ≤1–2 sn ise lansmandan önce 30 sn), zincir ortasında değişmez.
+- PoW: Autolykos v2 (Ergo'nun fonksiyonu), zincire özgü sabitlerle (karar 2026-11-29): hazır kazıcılar ve NiceHash pazarı çalışmaz, bu bir güvenlik önlemi diye sunulmaz. Kod geçiş (madde 7) bitene kadar SHA256d ve 96 baytlık başlıktır.
 - Zaman: FTL 300 sn mutlak, MTP penceresi 11, yalnızca yerel saat.
 - Zincir seçimi: saf en çok birikmiş iş, reorg derinliğine uzlaşma sınırı yok, eşit işte ilk görülen kalır; derin reorg alarmı ~2 saat (`TargetSpacing`'den), kalıcı, yalnızca `-clear-reorg-alarm` temizler.
 - Coinbase olgunluğu 240 blok, ertelenmiş ödeme.
 - İşlem süresi: `ExpiryHeight` zorunlu (>= 1), kapsayıcı, coinbase'de 0; uzlaşmada azami ufuk yok (politika mempool/cüzdanda).
-- Zorluk: her blokta ASERT (aserti3-2d), yarı ömür 2 saat, çapa 1. blok, hedef yalnızca ebeveyne bağlı; ağ başına `PowLimitBits` tabanı, mainnet başlangıç hedefi ve tabanı lansmanda, hedef cinsinden taban = min(başlangıç · 2^16, 0x1d00ffff ≈ 2^224); referans donanım ölçülmüş açık kaynak GPU kazıcısı (ASIC değil).
+- Zorluk: her blokta ASERT (aserti3-2d), yarı ömür 2 saat, çapa 1. blok, hedef yalnızca ebeveyne bağlı; ağ başına `PowLimitBits` tabanı, mainnet başlangıç hedefi ve tabanı lansmanda, hedef cinsinden taban = min(başlangıç · 2^16, 0x1d00ffff ≈ 2^224); referans donanım ölçülmüş açık kaynak GPU kazıcısı (ASIC değil). Tavan SHA256d işine göre seçildi; PoW geçişinde yeniden türetilir (madde 7, kullanıcı kararı).
 - Düğüm politikaları (uzlaşma kuralı değil): `MinChainWork`, mempool kuralları, yan blok saklama sınırları, eş kotaları.
 
 Sırayla kalan önkoşullar ve açıklar (her biri ayrı PR, test + `guvenlik-denetimi` ile; yukarıda kararı verilmemiş bir uzlaşma seçimi çıkarsa uygulamadan önce `devils-advocate` ile sına ve kullanıcıya sor). Madde 1–5 kapandı, kalanları docs dosyasında:
@@ -35,6 +37,7 @@ Sırayla kalan önkoşullar ve açıklar (her biri ayrı PR, test + `guvenlik-de
 4. Kilitsiz kazım.
 5. Eş başına kotalar ve korunan gruplara ayrılmış yuvalar (eş kimliği/puanlama yok).
 6. Mainnet genesis'i lansmanda üretilip `MainnetParams`'a ve bağımsız test vektörüne eklenecek. Lansman kontrol listesi: (a) lansmandan önce açık kaynak, Q-BTC başlığında ölçülmüş GPU ve çok çekirdekli CPU kazıcısı yayımlanır; başlatıcı genesis'i ve 1.–2. bloğu yalnızca GPU kazıcısıyla ve aynı donanımla kazar, yeniden üretilebilir hashrate'ini kamuya açıklar; başlangıç hedefi `BitsForHashrate` ile bu hashrate'ten, taban hedef cinsinden min(başlangıç · 2^16, 0x1d00ffff ≈ 2^224) seçilir; (b) T_g ≥ genesis mesajındaki Bitcoin bloğunun zamanı (t_b), T_g − t_b ≤ 3600 sn (bayat blok ön-taahhüdü; yükleyici, betik ve kazım aracı) ve yayın anı − T_g ≤ birkaç dakika (1. blok T_g+1'e damgalanabilir; boşluk 3. bloktan itibaren 2^(boşluk/2 sa) kat kolaylaşma ve ~boşluk/60 hızlı blok verir), bağımsız test vektörü bu şartları da sabitler.
+7. PoW geçişi (Autolykos v2, kendi sabitleri), sırayla: PoW fonksiyonu ve vektörler → GPU/CPU kazıcı çekirdeği ve Ergo sabitleriyle ticari kazıcıya karşı ölçüm → taban tavanı ve N (tablo boyu) takvimi (ikisi de kullanıcı kararı, `devils-advocate` ile) → uzlaşma geçişi (tek PoW giriş noktası, yükseklik bağı testleri, genesis'ler, şema) → lansman araçları ve bağımsız vektör betiği → dokümanlar. Şartlar docs dosyasında.
 
 Teknik borç (ayrıntı docs dosyasında): ceza ve hız sınırı adres grubuna bağlı.
 
