@@ -61,10 +61,17 @@ jobs:
           sudo ldconfig
 
       - name: Bağımlılıklar
-        run: go mod download && go mod verify
+        run: |
+          go mod download && go mod verify
+          # Argümansız go mod download, yapı listesini yüklerken eksik bulduğu go.mod özetlerini go.sum'a
+          # kendisi yazabilir. Depodaki dosyalar eksikse burada görünür: yerelde Go olmadan elle yazılan
+          # satırların tek denetimi budur.
+          git diff --exit-code -- go.mod go.sum
 
       - name: Biçim
-        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+        run: |
+          # Fark dosya adıyla değil içeriğiyle görünür: yerelde gofmt olmadan tek turda düzeltilebilsin.
+          test -z "$(gofmt -l .)" || { gofmt -d . || true; exit 1; }
 
       - name: Derleme, vet, test
         run: |
@@ -72,6 +79,20 @@ jobs:
           go build ./...
           go vet ./...
           go test -race -count=1 ./...
+
+      - name: Autolykos v2 (testler adlarıyla; başlık başına doğrulama süresi yalnızca bilgi, yarış denetimsiz)
+        run: |
+          export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
+          # Testler yukarıdaki adımda yarış denetimiyle de koşar; burada adlarıyla görünürler ve
+          # benchmark başlık başına doğrulama süresini (ns/op) yazar. Koşucu paylaşımlı bir sanal
+          # makinedir: sayı mertebe verir, donanım ölçümü değildir. Fonksiyon uzlaşmaya bağlı değildir
+          # (docs/MAINNET-ONCESI.md madde 7).
+          go test -count=1 -v -run Autolykos -bench Autolykos ./core/ > /tmp/autolykos.log 2>&1 || { cat /tmp/autolykos.log; exit 1; }
+          cat /tmp/autolykos.log
+          # Testler ya da benchmark yeniden adlandırılıp sessizce atlanırsa adım kırmızıya döner.
+          grep -F -e '--- PASS: TestAutolykosV2ErgoVector' /tmp/autolykos.log
+          grep -F -e '--- PASS: TestAutolykosV2VectorFile' /tmp/autolykos.log
+          grep -E '^BenchmarkAutolykosV2Hit.*ns/op' /tmp/autolykos.log
 
       - name: Genesis vektörleri (Go kodunu çağırmayan Python hesabı; betiğin kendi sınamaları)
         run: |
@@ -88,6 +109,14 @@ jobs:
           else
             test ! -e core/testdata/mainnet_vector.json
           fi
+
+      - name: Autolykos v2 vektörleri (Go kodunu çağırmayan Python hesabı; betiğin kendi sınamaları)
+        run: |
+          # Go testi (TestAutolykosV2VectorFile) dosyadaki her isabeti Go kodunun hesabıyla karşılaştırır;
+          # burada betik dosyayı baştan üretip bayt bayt karşılaştırır ve Ergo'nun resmî vektörünü
+          # yeniden hesaplar. İkisi birlikte: Go = dosya = betik = Ergo'nun vektörü.
+          python3 -I scripts/autolykos_vektor.py denetle core/testdata/autolykos/v2_vectors.json
+          python3 -I scripts/autolykos_vektor_test.py -v
 
       - name: Lansman betiği ve lansman commit'i koruması (Python sınamaları; git ve geçici SSH imza anahtarıyla)
         run: |
