@@ -4,6 +4,8 @@ Bu not borsalar, entegrasyonlar ve kamuya yapılan iletişim içindir. Q-BTC'nin
 
 **Sorumluluk reddi.** Bu not bir güvence değildir; proje ekibinin bilinen riskler hakkındaki değerlendirmesidir. Öneriler, her entegrasyonun kendi risk değerlendirmesinin yerini tutmaz. Pazarlama iletişiminde (ör. AB'de MiCA kapsamında) kullanılmadan önce hukuki görüş alınmalıdır.
 
+**Geçiş notu (2026-11-29).** İş ispatının SHA256d'den Autolykos v2'ye (zincire özgü sabitlerle) geçirilmesine karar verildi ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7). Kod geçiş bitene kadar SHA256d'dir; bu not bugünkü kodu anlatır ve geçiş PR'ında yeniden yazılacaktır. Geçişten sonra da geçerli kalacak olan: küçük bir ağ, hangi algoritma seçilirse seçilsin, kiralık hashrate ile ucuza saldırıya açıktır. Zincire özgü sabitler bir güvenlik önlemi değildir ve iletişimde öyle sunulmaz.
+
 ## Kısa özet (iletişimde kullanılacak metin)
 
 > Q-BTC'nin iş ispatı SHA256d karma fonksiyonunu kullanır; başlık düzeni Bitcoin'inkinden farklıdır. Güvenlik değerlendirmemiz en kötü durumu varsayar: SHA256d madencilik donanımı ve kiralanabilir hashrate Q-BTC'ye uyarlanabilir ve ağın toplam hashrate'ini kolayca aşabilir. Hiçbir zorluk ayarlama algoritması (DAA) buna karşı koruma sağlamaz. Ağın çoğunluğunu kısa süreliğine kontrol eden biri zinciri yeniden yazabilir ve çift harcama yapabilir. Q-BTC'de uzlaşma kuralı olarak bir yeniden düzenleme (reorg) derinliği sınırı ya da kontrol noktası yoktur. Onay sayısı tek başına kesinlik vermez.
