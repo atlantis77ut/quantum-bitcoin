@@ -117,6 +117,8 @@ jobs:
           # yeniden hesaplar. İkisi birlikte: Go = dosya = betik = Ergo'nun vektörü.
           python3 -I scripts/autolykos_vektor.py denetle core/testdata/autolykos/v2_vectors.json
           python3 -I scripts/autolykos_vektor_test.py -v
+          # GPU çekirdeği betiğinin OpenCL gerektirmeyen kısımları (tablo planı, job arabelleği).
+          python3 -I scripts/autolykos_cl_test.py -v
 
       - name: Lansman betiği ve lansman commit'i koruması (Python sınamaları; git ve geçici SSH imza anahtarıyla)
         run: |
@@ -166,6 +168,24 @@ jobs:
           go build -tags opencl ./...
           go vet -tags opencl ./...
           go test -tags opencl -race -count=1 ./gpu/... ./core/...
+
+      - name: Autolykos v2 GPU çekirdeği (pocl; Go doğrulayıcısına ve bağımsız Python referansına karşı)
+        env:
+          QBTC_REQUIRE_OPENCL: "1"
+        run: |
+          export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
+          # Testler yukarıdaki adımda yarış denetimiyle de koşar; burada adlarıyla görünürler. Çekirdek
+          # düğümün kazımına ve uzlaşmaya bağlı değildir (docs/MAINNET-ONCESI.md madde 7).
+          go test -tags opencl -count=1 -v -run Autolykos ./gpu/ > /tmp/autolykos-gpu.log 2>&1 || { cat /tmp/autolykos-gpu.log; exit 1; }
+          cat /tmp/autolykos-gpu.log
+          # Testler yeniden adlandırılıp ya da aygıt bulunamayıp sessizce atlanırsa adım kırmızıya döner.
+          grep -F -e '--- PASS: TestAutolykosTableMatchesCPU' /tmp/autolykos-gpu.log
+          grep -F -e '--- PASS: TestAutolykosHitsMatchCPU' /tmp/autolykos-gpu.log
+          grep -F -e '--- PASS: TestAutolykosScanBoundary' /tmp/autolykos-gpu.log
+          grep -F -e '--- PASS: TestAutolykosTableIdentity' /tmp/autolykos-gpu.log
+          # Aynı çekirdek, Go kodunu çağırmayan Python referansına karşı: parçalı ve tek parçalı tablo.
+          python3 -I scripts/autolykos_cl.py --aygit 0 --n 5000 --parca-us 10
+          python3 -I scripts/autolykos_cl.py --aygit 0 --n 4099
 
       - name: GPU çekirdeği üreteci (Python'da SHA256d doğrulaması + depodakiyle aynı mı)
         run: |
