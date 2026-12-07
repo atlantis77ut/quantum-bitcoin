@@ -203,9 +203,15 @@ func (bc *Blockchain) forkPoint(e *indexEntry) (*indexEntry, error) {
 	return e, nil
 }
 
-// precheckLocked imza doğrulamasından önce ebeveyne göre yapılan ucuz kontrollerdir:
-// bilinen blok, geçersiz ebeveyn, yükseklik, zorluk, medyan zaman ve yan zincir depolama
-// sınırları.
+// precheckLocked bloğun ebeveynine göre yapılan ucuz denetimlerdir; yalnızca bellekteki indekse
+// bakar ve PoW'dan ÖNCE çalışır. Sıra (docs/MAINNET-ONCESI.md madde 7): bilinen blok → ebeveyn
+// (bilinmiyor, geçersiz) → beklenen bits → yükseklik = ebeveyn + 1 → yan zincir depolama sınırları →
+// medyan zaman. Dönen ebeveyn PoW'un yüksekliğini verir (ebeveyn + 1).
+//
+// Durum değiştirmez: buradaki hiçbir ret ret önbelleğine yazılmaz. Çağıran bu aşamada yalnızca
+// kimliği doğrulamıştır (checkedHeader), PoW'u değil; ret önbelleğe yazılsaydı iş harcamadan üretilen
+// bloklar önbelleği doldurup gerçek kayıtları dışarı iterdi. Retlerin hepsi indeksten yeniden
+// üretilir; aynı blok yeniden gönderilirse bedeli birkaç tablo aramasıdır.
 // Okuma ya da yazma kilidi altında çağrılır.
 func (bc *Blockchain) precheckLocked(b *Block) (*indexEntry, error) {
 	if _, ok := bc.index[b.Hash]; ok {
@@ -216,18 +222,14 @@ func (bc *Blockchain) precheckLocked(b *Block) (*indexEntry, error) {
 		return nil, ErrBadPrevHash
 	}
 	if parent.Status == statusInvalid {
-		bc.rejected.add(b.Hash)
 		return nil, ErrKnownInvalid
 	}
-	if b.Index != parent.Height+1 {
-		bc.rejected.add(b.Hash) // yükseklik ve ebeveyn özete bağlı: kalıcı
-		return nil, ErrBadIndex
-	}
-	// Zorluk yalnızca ebeveyne bağlıdır ve hedef özete bağlıdır: ret kalıcıdır. Yine de
-	// önbelleğe alınmaz; kolay hedefle neredeyse bedava kazılan bloklar önbelleği doldurup
-	// gerçek kayıtları dışarı itmesin (kontrol yalnızca indekse bakar, ucuzdur).
+	// Zorluk yalnızca ebeveyne bağlıdır.
 	if want := bc.params.nextBits(parent.Height, parent.Timestamp, parent.AnchorTime); b.Bits != want {
 		return nil, ErrBadDifficulty
+	}
+	if b.Index != parent.Height+1 {
+		return nil, ErrBadIndex
 	}
 	// Yan zincir sınırı yalnızca bellekteki indekse bakar: sınıra takılan blok önbelleğe
 	// alınmadığından tekrar tekrar gönderilebilir, bu yolun ucuz kalması gerekir. Başlıkları
@@ -252,7 +254,6 @@ func (bc *Blockchain) precheckLocked(b *Block) (*indexEntry, error) {
 		return nil, err
 	}
 	if b.Timestamp <= mtp {
-		bc.rejected.add(b.Hash)
 		return nil, ErrTimestampOld
 	}
 	return parent, nil

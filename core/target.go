@@ -134,12 +134,16 @@ func LaunchTargets(hashesPerSec float64, spacing int64) (startBits, floorBits ui
 	return startBits, floorBits, nil
 }
 
-// hashMeetsTarget özeti büyük-endian 256 bitlik tamsayı olarak okur; kural: özet <= hedef.
+// hashMeetsTarget özeti büyük-endian 256 bitlik tamsayı olarak okur; kural: özet <= hedef. Uzlaşma
+// doğrulamasında yalnızca tek PoW giriş noktası (checkPoW, pow.go) çağırır.
 func hashMeetsTarget(h [32]byte, target *big.Int) bool {
 	return new(big.Int).SetBytes(h[:]).Cmp(target) <= 0
 }
 
-// MeetsTarget hex özetin (kanonik, 64 küçük harf) verilen compact hedefi karşılayıp karşılamadığını söyler.
+// MeetsTarget hex özetin (kanonik, 64 küçük harf) verilen compact hedefi karşılayıp karşılamadığını
+// söyler. Yardımcıdır (araçlar ve testler): uzlaşma doğrulaması bunu çağırmaz, PoW'u tek giriş
+// noktasından (checkPoW, pow.go) denetler; bir blok ya da başlık doğrulama yoluna MeetsTarget
+// eklenmemelidir (TestSinglePoWEntryPoint).
 func MeetsTarget(hashHex string, bits uint32) bool {
 	h, ok := decodeHash(hashHex)
 	if !ok {

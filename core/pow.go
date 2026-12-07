@@ -8,13 +8,20 @@ import (
 	"fmt"
 )
 
-// Zincirin PoW bağlaması: Autolykos v2'nin (autolykos.go) girdileri başlıktan ve yükseklikten bu dosyada
-// türetilir (docs/MAINNET-ONCESI.md madde 7, "Bağlama tasarımı"). Blok kimliği SHA256d(başlık) olarak
-// kalır; PoW ayrı hesaplanır: isabet = AutolykosV2Hit(msg, nonce, tohum, N, M) ve kural isabet <= hedef.
+// Zincirin PoW bağlaması (docs/MAINNET-ONCESI.md madde 7, "Bağlama tasarımı"). Blok kimliği
+// SHA256d(başlık) olarak kalır; PoW ayrı denetlenir ve kural isabet <= hedef(bits)'tir.
 //
-// Uzlaşmaya bağlı değildir: blok doğrulaması, kazım, genesis ve ağ bugün SHA256d'dir ve bu dosyadaki
-// hiçbir fonksiyonu çağırmaz. Algoritma değişiminde (madde 7, A2b) tek PoW giriş noktasından
-// çağrılacaktır; hedefle karşılaştırma da orada yapılır.
+// Tek PoW giriş noktası checkPoW'dur: blok kabulü, başlık senkronizasyonu, ön-senkronizasyon, kazılan
+// bloğun eklenmesi, genesis ve lansman dosyası PoW'u yalnızca oradan denetler (ebeveyni bilinmeyen
+// blok, ilan edilen yüksekliği kullanan checkPoWDeclaredHeight üzerinden). Geçiş iki adımdır. Bugün
+// (madde 7, A2a) isabet başlığın SHA256d özetidir, yani blok kimliğiyle aynı değerdir: kazım, genesis
+// ve ağ SHA256d'dir. Algoritma değişiminde (A2b) checkPoW'daki tek satır powHitHeader olur: isabet =
+// AutolykosV2Hit(msg, nonce, tohum, N, M); girdiler (autolykos.go) başlıktan ve yükseklikten bu
+// dosyada türetilir.
+//
+// Uzlaşmaya bağlı olanlar: checkPoW, checkPoWDeclaredHeight ve girdi denetimi powInputs (yüksekliğin
+// tohum alanında olması, başlıktaki yükseklik alanı; PowSeed üzerinden). İsabetin Autolykos hesabı
+// (powMessage, powM, powHitHeader, PowHit) A2b'ye kadar uzlaşmaya bağlı değildir.
 
 // powMsgTag ve powMTag PoW girdisinin (msg) ve zincirin M sabitinin alan ayırıcı etiketleridir. Ağdan
 // bağımsızdır: msg ve M bütün ağlarda aynı biçimde türetilir. Birinin değişmesi bütün PoW çözümlerini
@@ -26,11 +33,13 @@ const (
 
 // Başlığın PoW'un okuduğu alanları (düzen header.go'da): nonce başlığın ilk headerNonceSize baytıdır,
 // msg'ye girmez ve Autolykos'a nonce olarak verilir; yükseklik alanı isabetin hesaplandığı yükseklikle
-// karşılaştırılır.
+// karşılaştırılır; hedef bits alanından çözülür.
 const (
 	headerNonceSize   = 8
 	headerHeightStart = 12
 	headerHeightEnd   = 20
+	headerBitsStart   = 28
+	headerBitsEnd     = 32
 )
 
 // maxPowEpoch tablo tohumuna sığan en büyük dönem numarasıdır: tohum AutolykosHeightSize (4) bayttır.
@@ -70,8 +79,8 @@ func buildPowM() [AutolykosMSize]byte {
 // PowM zincirin M sabitinin (AutolykosMSize bayt) bir kopyasını döndürür. Her çağrı yeni bir dilim
 // verir: çağıran onu değiştirse de isabet hesabının kullandığı sabit değişmez.
 //
-// Uzlaşmaya bağlı değildir: algoritma değişiminde (madde 7, A2b) tek PoW giriş noktasının kullandığı
-// sabittir.
+// Uzlaşmaya bağlı değildir: algoritma değişiminde (madde 7, A2b) tek PoW giriş noktasının (checkPoW)
+// powHitHeader üzerinden kullanacağı sabittir.
 func PowM() []byte {
 	m := powM
 	return m[:]
@@ -82,7 +91,7 @@ func PowM() []byte {
 // Autolykos'a ayrı girdi olarak verilir. hdr blok kimliğinin de özetlendiği 96 baytlık dizidir
 // (headerBytes): kimlik ile msg aynı baytlardan üretilir, ikinci bir serileştirici yoktur.
 //
-// Uzlaşmaya bağlı değildir: algoritma değişiminde (madde 7, A2b) tek PoW giriş noktasından
+// Uzlaşmaya bağlı değildir: algoritma değişiminde (madde 7, A2b) tek PoW giriş noktasından (checkPoW)
 // powHitHeader üzerinden çağrılacaktır.
 func powMessage(hdr *[HeaderSize]byte) [32]byte {
 	var buf bytes.Buffer
@@ -101,8 +110,9 @@ func powMessage(hdr *[HeaderSize]byte) [32]byte {
 // her değeri geçerli bir tohum olduğundan "geçersiz tohum" değeri yoktur; nil dilim, hatayı yok sayan
 // çağıranı AutolykosV2Hit'in uzunluk denetiminde durdurur.
 //
-// Uzlaşmaya bağlı değildir: algoritma değişiminde (madde 7, A2b) tek PoW giriş noktasından
-// powHitHeader üzerinden çağrılacaktır.
+// Yükseklik aralığı uzlaşmaya bağlıdır: tek PoW giriş noktası (checkPoW) girdileri powInputs ile
+// denetler ve yüksekliği tohum alanının dışındaki başlığı PoW'dan önce reddeder. Tohumun kendisi
+// isabete algoritma değişiminde (madde 7, A2b) girer.
 func (p *Params) PowSeed(height int64) ([]byte, error) {
 	if p == nil || p.PowEpochBlocks < 1 {
 		return nil, fmt.Errorf("%w: PoW dönemi tanımsız", ErrBadParams)
@@ -119,6 +129,32 @@ func (p *Params) PowSeed(height int64) ([]byte, error) {
 	return seed, nil
 }
 
+// powInputs PoW'un girdi denetimidir ve height yüksekliğinin tablo tohumunu döndürür. Sırayla: başlık
+// var mı (yoksa ErrBadHash), tohum (p.PowSeed: dönem tanımsızsa ErrBadParams, yükseklik negatifse ya
+// da dönem numarası tohuma sığmıyorsa ErrPowHeight), başlıktaki yükseklik alanı height ile aynı mı
+// (değilse ErrPowHeightMismatch: msg'nin taahhüt ettiği yükseklik ile tablonun yüksekliği ayrışamaz).
+// Hata yolunda dönen dilim nil'dir.
+//
+// Buradaki her ret PoW'dan ÖNCE döner, isabet hesaplanmamıştır: girdi reddi PoW'un denetlendiği
+// anlamına gelmez (madde 7: PoW'dan önce dönen ret durum değiştirmez). Tek PoW giriş noktası (checkPoW)
+// ile isabetin çekirdeği (powHitHeader) aynı denetimi buradan yapar; algoritma değişiminde (A2b)
+// denetim ikiye bölünmez.
+func powInputs(p *Params, hdr *[HeaderSize]byte, height int64) ([]byte, error) {
+	if hdr == nil {
+		return nil, fmt.Errorf("%w: başlık yok", ErrBadHash)
+	}
+	// Tohum önce hesaplanır: parametreleri ve yüksekliğin aralığını denetler. Ardından gelen
+	// karşılaştırmada height negatif olamaz, işaretsize çevirmek değerini değiştirmez.
+	seed, err := p.PowSeed(height)
+	if err != nil {
+		return nil, err
+	}
+	if declared := binary.BigEndian.Uint64(hdr[headerHeightStart:headerHeightEnd]); declared != uint64(height) {
+		return nil, fmt.Errorf("%w: başlıkta %d, beklenen %d", ErrPowHeightMismatch, declared, height)
+	}
+	return seed, nil
+}
+
 // powHitHeader hdr başlığının p ağında, height yüksekliğindeki Autolykos v2 isabetini hesaplar:
 // AutolykosV2Hit(msg, nonce, tohum, p.PowTableSize, M). msg powMessage(hdr), nonce başlığın ilk 8 baytı,
 // tohum p.PowSeed(height), M zincirin sabitidir. Dönen 32 bayt büyük-endian işaretsiz tamsayı olarak
@@ -127,33 +163,73 @@ func (p *Params) PowSeed(height int64) ([]byte, error) {
 // hdr blok kimliğinin de özetlendiği dizidir (headerBytes): tek PoW giriş noktası başlığı bir kez
 // kodlar, kimliği ve isabeti aynı diziden üretir. height tablonun yüksekliğidir ve çağıran verir:
 // durumlu doğrulamada doğrulanmış ebeveynin yüksekliği + 1'dir, başlıktan okunmaz. Başlıktaki yükseklik
-// alanı height ile aynı değilse ErrPowHeightMismatch döner: msg'nin taahhüt ettiği yükseklik ile
-// tablonun yüksekliği ayrışamaz.
+// alanı height ile aynı değilse ErrPowHeightMismatch döner (powInputs).
 //
-// Dönen her hata bir girdi hatasıdır, isabet hesaplanmamıştır: ErrBadHash (başlık yok), ErrBadParams
-// (dönem tanımsız), ErrPowHeight (yükseklik tohum alanının dışında), ErrPowHeightMismatch ve
-// ErrAutolykosInput (tablo boyu aralık dışında). Hepsinde hatayla birlikte en büyük isabet (2^256 - 1)
-// döner; bu değer hiçbir hedefi karşılamaz (bkz. AutolykosV2Hit). Hata yine de her çağrıda
-// denetlenmelidir: err != nil ise PoW geçersizdir. İsabetin hedefi karşılamaması bu fonksiyonun hatası
-// değildir; o kararı hedefle karşılaştıran çağıran verir ve iki durumu ayrı tutar: girdi hatası PoW'un
-// denetlendiği anlamına gelmez (madde 7: PoW'dan önce dönen ret durum değiştirmez).
+// Dönen her hata bir girdi hatasıdır, isabet hesaplanmamıştır: powInputs'un retleri (ErrBadHash:
+// başlık yok, ErrBadParams: dönem tanımsız, ErrPowHeight: yükseklik tohum alanının dışında,
+// ErrPowHeightMismatch) ve ErrAutolykosInput (tablo boyu aralık dışında). Hepsinde hatayla birlikte en
+// büyük isabet (2^256 - 1) döner; bu değer hiçbir hedefi karşılamaz (bkz. AutolykosV2Hit). Hata yine
+// de her çağrıda denetlenmelidir: err != nil ise PoW geçersizdir. İsabetin hedefi karşılamaması bu
+// fonksiyonun hatası değildir; o kararı hedefle karşılaştıran çağıran (checkPoW) verir ve iki durumu
+// ayrı tutar.
 //
-// Uzlaşmaya bağlı değildir (bu dosyanın başındaki not).
+// Uzlaşmaya bağlı değildir (bu dosyanın başındaki not): checkPoW bugün isabeti buradan almaz.
 func powHitHeader(p *Params, hdr *[HeaderSize]byte, height int64) ([32]byte, error) {
-	if hdr == nil {
-		return autolykosMaxHit(), fmt.Errorf("%w: başlık yok", ErrBadHash)
-	}
-	// Tohum önce hesaplanır: parametreleri ve yüksekliğin aralığını denetler. Ardından gelen
-	// karşılaştırmada height negatif olamaz, işaretsize çevirmek değerini değiştirmez.
-	seed, err := p.PowSeed(height)
+	seed, err := powInputs(p, hdr, height)
 	if err != nil {
 		return autolykosMaxHit(), err
 	}
-	if declared := binary.BigEndian.Uint64(hdr[headerHeightStart:headerHeightEnd]); declared != uint64(height) {
-		return autolykosMaxHit(), fmt.Errorf("%w: başlıkta %d, beklenen %d", ErrPowHeightMismatch, declared, height)
-	}
 	msg := powMessage(hdr)
 	return AutolykosV2Hit(msg[:], hdr[:headerNonceSize], seed, p.PowTableSize, powM[:])
+}
+
+// checkPoW tek PoW giriş noktasıdır: hdr başlığının p ağında, height yüksekliğinde iş ispatını
+// taşıdığını denetler. Kural: isabet <= hedef; hedef başlığın bits alanından çözülür (bits kimliğe
+// bağlıdır; beklenen değere eşitliğini çağıran daha önce denetler).
+//
+// hdr blok kimliğinin de özetlendiği dizidir (Block.checkedHeader): çağıran başlığı bir kez kodlar,
+// kimliği doğrular ve aynı diziyi buraya verir. height tablonun yüksekliğidir ve çağıran verir:
+// durumlu yollarda doğrulanmış ebeveynin yüksekliği + 1 (genesis'te 0); başlıktan okunmaz. Ebeveyni
+// bilinmeyen blok için ilan edilen yüksekliği kullanan ayrı fonksiyon checkPoWDeclaredHeight'tır.
+//
+// Çağıran bu fonksiyondan önce ucuz denetimleri bitirmiş olmalıdır; sıra her yolda aynıdır: biçim →
+// sürüm → kimlik → beklenen bits → yükseklik → zaman → PoW → Merkle ve gövde. PoW'dan önce dönen
+// hiçbir ret durum değiştirmez (ret önbelleği, senkronizasyon tetikleme).
+//
+// Hatalar iki sınıftır ve ayrı tutulur. Girdi retleri (powInputs'unkiler ve bits çözülemiyorsa
+// ErrBadBits): PoW denetlenmemiştir. ErrInsufficientPoW: girdiler geçerlidir, isabet hedefi
+// karşılamıyor. İkisinde de başlık reddedilir; hiçbiri ret önbelleğine yazdırmaz.
+//
+// Uzlaşma koduna "PoW atla" kancası eklenmez: testler de bu fonksiyondan geçer.
+func checkPoW(p *Params, hdr *[HeaderSize]byte, height int64) error {
+	if _, err := powInputs(p, hdr, height); err != nil {
+		return err
+	}
+	target, err := TargetFromBits(binary.BigEndian.Uint32(hdr[headerBitsStart:headerBitsEnd]))
+	if err != nil {
+		return err
+	}
+	// A2a: isabet başlığın SHA256d özetidir (blok kimliğiyle aynı değer). Algoritma değişiminde (A2b)
+	// bu satır powHitHeader(p, hdr, height) olur; girdi denetimi aynı kalır (powInputs).
+	hit := hashHeader(hdr[:])
+	if !hashMeetsTarget(hit, target) {
+		return ErrInsufficientPoW
+	}
+	return nil
+}
+
+// checkPoWDeclaredHeight ebeveyni bilinmeyen bloğun PoW denetimidir: yükseklik doğrulanamadığından
+// başlığın ilan ettiği yükseklik kullanılır. Yalnızca "ebeveyni bilinmiyor" yanıtından (ErrBadPrevHash;
+// ağ katmanında senkronizasyon tetikler) önce çağrılır: PoW'suz bir blok o yanıtı alamaz. Blok bu
+// denetimle kabul edilmez; ebeveyni öğrenilince durumlu yoldan, doğrulanmış ebeveyn + 1 ile baştan
+// denetlenir. Sahte yükseklik PoW'u ucuzlatmaz: tablo boyu sabittir, yükseklik yalnızca tohumu (dönemi)
+// seçer. İlan edilen yükseklik negatifse ya da tohum alanının dışındaysa PoW'dan önce ErrPowHeight
+// döner.
+func checkPoWDeclaredHeight(p *Params, hdr *[HeaderSize]byte) error {
+	if hdr == nil {
+		return fmt.Errorf("%w: başlık yok", ErrBadHash)
+	}
+	return checkPoW(p, hdr, int64(binary.BigEndian.Uint64(hdr[headerHeightStart:headerHeightEnd])))
 }
 
 // PowHit b'nin başlığının p ağında, height yüksekliğindeki Autolykos v2 isabetidir (powHitHeader).

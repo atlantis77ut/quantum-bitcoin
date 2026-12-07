@@ -181,8 +181,8 @@ func TestTipLongPollDeliversBlock(t *testing.T) {
 	}
 }
 
-// Ebeveyni bilinmeyen uç başlığı (istemci birden çok blok geride) senkronizasyonu tetikler;
-// tipSyncFloor içindeki ikinci tetik bastırılır. Döngüler çalışmaz: tetik syncCh'de görülür.
+// Ebeveyni bilinmeyen, iş taşıyan uç başlığı (istemci birden çok blok geride) senkronizasyonu
+// tetikler; tipSyncFloor içindeki ikinci tetik bastırılır. Döngüler çalışmaz: tetik syncCh'de görülür.
 func TestAdoptTipTriggersSyncFloored(t *testing.T) {
 	src := startNode(t, time.Hour)
 	mineN(t, src.bc, 2)
@@ -306,8 +306,9 @@ func TestTipPollBacksOff(t *testing.T) {
 	}
 }
 
-// Ebeveyni rastgele uç başlıkları bedavadır: istemci her saniye en çok bir istek açar ve
-// senkronizasyonu tipSyncFloor içinde en çok bir kez tetikler.
+// Ebeveyni rastgele uç başlıkları bedavadır: istemci her saniye en çok bir istek açar. İş taşımayan
+// başlık senkronizasyonu tetiklemez (TestTipPollOrphanNeedsPoW); iş taşıyanın tetiği tipSyncFloor
+// içinde en çok bir kezdir (TestAdoptTipTriggersSyncFloored).
 func TestTipPollRandomParentBounded(t *testing.T) {
 	addr, n := tipServer(t, func(message) []byte {
 		h := core.BlockHeader{Version: core.BlockVersion, Index: 5, PrevHash: randHash(), MerkleRoot: randHash(),

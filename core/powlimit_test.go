@@ -4,7 +4,6 @@ import (
 	"errors"
 	"math"
 	"math/big"
-	"strings"
 	"testing"
 )
 
@@ -83,13 +82,23 @@ func TestOrphanEasierThanFloorRejected(t *testing.T) {
 	}
 	t.Cleanup(func() { bc.Close() })
 	easier := bigToCompact(new(big.Int).Lsh(mustTarget(t, p.Bits), 1))
-	orphan := &Block{Version: BlockVersion, Index: 5, PrevHash: strings.Repeat("ab", 32), Bits: easier}
-	if err := bc.bitsGate(orphan); !errors.Is(err, ErrOrphanTooEasy) {
+	gate := func(bits uint32) error {
+		bc.mu.RLock()
+		defer bc.mu.RUnlock()
+		return bc.orphanGateLocked(bits)
+	}
+	if err := gate(easier); !errors.Is(err, ErrOrphanTooEasy) {
 		t.Fatalf("tabandan kolay yetim: %v", err)
 	}
-	orphan.Bits = p.Bits
-	if err := bc.bitsGate(orphan); err != nil {
+	if err := gate(p.Bits); err != nil {
 		t.Fatalf("taban hedefli yetim: %v", err)
+	}
+	// Başlık yolu (uç beklemesi, CheckOrphanHeader) aynı kapıdan geçer ve kapı PoW'dan önce gelir:
+	// tabandan kolay hedef ilan eden başlık iş ispatı aranmadan düşer.
+	b := powTestBlock(5)
+	b.Bits = easier
+	if err := bc.CheckOrphanHeader(headerOf(withoutPoW(t, b))); !errors.Is(err, ErrOrphanTooEasy) {
+		t.Fatalf("tabandan kolay yetim başlık: %v, beklenen ErrOrphanTooEasy", err)
 	}
 }
 

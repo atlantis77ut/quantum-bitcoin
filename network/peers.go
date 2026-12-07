@@ -336,10 +336,12 @@ func (ps *P2PServer) protectPeer(addr string) {
 }
 
 // neverHonestBlock bloğun durumdan bağımsız olarak geçersiz olduğunu (dürüst eşin
-// göndermeyeceğini) söyler.
+// göndermeyeceğini) söyler. ErrPowHeight ve ErrPowHeightMismatch PoW'un girdi retleridir (core/pow.go):
+// yükseklik PoW tohumunun alanının dışında ya da başlıktaki yükseklik PoW'un yüksekliği değil; ikisi de
+// hiçbir zincir durumunda geçerli olmaz.
 func neverHonestBlock(err error) bool {
 	for _, e := range []error{core.ErrInsufficientPoW, core.ErrBadHash, core.ErrBadMerkleRoot,
-		core.ErrTooManyTx} {
+		core.ErrTooManyTx, core.ErrPowHeight, core.ErrPowHeightMismatch} {
 		if errors.Is(err, e) {
 			return true
 		}

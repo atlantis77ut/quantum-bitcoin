@@ -172,7 +172,7 @@ func NewBlockchain(dbPath string, p *Params) (*Blockchain, error) {
 	}
 	// Kodda üretilen genesis, sabitlenmiş özete eşit, kendi hedefine kazılmış ve biçimce
 	// geçerli olmalı; aksi halde kodlama sessizce değişmiş demektir (ağ bölünmesi).
-	if genesis.Hash != p.GenesisHash || bc.checkHeader(genesis) != nil ||
+	if genesis.Hash != p.GenesisHash || checkGenesis(p, genesis) != nil ||
 		!crypto.IsValidAddress(genesis.Transactions[0].Receiver) {
 		return nil, fmt.Errorf("%w: %s (üretilen %s)", ErrBadGenesis, p.Name, genesis.Hash)
 	}
@@ -298,10 +298,15 @@ func (bc *Blockchain) AddBlock(transactions []Transaction, minerAddress string) 
 	return b, nil
 }
 
-// AcceptBlock ağdan gelen bir bloğu tam doğrulamadan geçirip zincire ekler.
-// Pahalı, durumdan bağımsız kontroller (PoW, imzalar) yazma kilidi alınmadan yapılır;
-// kalıcı olarak geçersiz bloklar önbelleğe alınır ki aynı blok tekrar tekrar
-// gönderilerek CPU ve kilit tüketilemesin.
+// AcceptBlock ağdan gelen bir bloğu tam doğrulamadan geçirip zincire ekler. Denetim sırası her
+// yolda aynıdır (docs/MAINNET-ONCESI.md madde 7): biçim → sürüm → kimlik → beklenen bits →
+// yükseklik = ebeveyn + 1 → zaman (medyan, FTL) → PoW → Merkle ve gövde. Pahalı denetimler (PoW,
+// imzalar) yazma kilidi alınmadan yapılır.
+//
+// PoW'dan önce dönen hiçbir ret durum değiştirmez: ret önbelleğine yazmaz, ebeveyni bilinmeyen blok
+// yanıtını (ErrBadPrevHash; ağ katmanında senkronizasyon tetikler) vermez. Ret önbelleğine yalnızca
+// kimliği ve PoW'u doğrulanmış, gövdesi başlığına bağlı ve kalıcı olarak geçersiz bloklar yazılır ki
+// aynı blok tekrar tekrar gönderilerek CPU ve kilit tüketilemesin.
 func (bc *Blockchain) AcceptBlock(b *Block) error {
 	for {
 		busy, err := bc.acceptBlock(b)
@@ -315,52 +320,70 @@ func (bc *Blockchain) AcceptBlock(b *Block) error {
 // acceptBlock AcceptBlock'un tek denemesidir. busy nil değilse aynı blok başka bir çağrıda
 // tam doğrulamadadır; err anlamsızdır ve busy kapanınca yeniden denenir.
 func (bc *Blockchain) acceptBlock(b *Block) (busy <-chan struct{}, err error) {
-	if bc.rejected.has(b.Hash) {
-		return nil, ErrKnownInvalid
-	}
-	// Başlık hataları önbelleğe alınmaz: özet yalnızca başlığı kapsar ve gövde ancak Merkle
-	// kökü doğrulandıktan sonra özete bağlıdır. Aksi halde saldırgan dürüst bir başlığa çöp
-	// gövde ekleyerek o özeti her yerde "geçersiz" diye zehirleyebilirdi.
-	if err := bc.bitsGate(b); err != nil {
+	// Biçim, sürüm, kimlik. Buradan sonra b.Hash bloğun gerçek kimliğidir: dürüst bir bloğun özetini
+	// ilan eden başka bir başlık burada düşer, o özet adına aşağıdaki hiçbir karar verilemez.
+	hdr, err := b.checkedHeader()
+	if err != nil {
 		bc.log.Debug("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", err)
 		return nil, err
 	}
-	if err := bc.checkHeader(b); err != nil {
-		bc.log.Warn("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", err)
-		return nil, err
+	if bc.rejected.has(b.Hash) {
+		return nil, ErrKnownInvalid
 	}
-	// Ebeveyne göre ucuz kontroller (bilinen blok, bilinmeyen/geçersiz ebeveyn, yükseklik,
-	// medyan zaman, yan zincir sınırları) imza doğrulamasından önce okuma kilidiyle yapılır:
-	// zincirdeki bir blok ya da yanlış ebeveynli blok yeniden gönderilerek ~250 ML-DSA
-	// doğrulaması yaptırılamasın. Ebeveyni bilinmeyen blok önbelleğe alınmaz; eksik atalar
-	// başlık öncelikli senkronizasyonla eşlerden çekilir.
+	// Ebeveyne göre ucuz denetimler (bilinen blok, bilinmeyen ya da geçersiz ebeveyn, beklenen bits,
+	// yükseklik, yan zincir sınırları, medyan zaman) okuma kilidiyle, PoW'dan ve imza doğrulamasından
+	// önce yapılır: zincirdeki bir blok ya da yanlış ebeveynli blok yeniden gönderilerek PoW ya da
+	// ~250 ML-DSA doğrulaması yaptırılamasın. Hiçbiri durum değiştirmez, hiçbiri önbelleğe alınmaz
+	// (precheckLocked). Ebeveyni bilinmeyen blokta beklenen bits hesaplanamaz; yerine zorluk kapısı
+	// uygulanır (orphanGateLocked). Eksik atalar başlık öncelikli senkronizasyonla eşlerden çekilir.
 	bc.mu.RLock()
-	_, perr := bc.precheckLocked(b)
+	parent, perr := bc.precheckLocked(b)
 	retry := false
 	if e, ok := bc.index[b.Hash]; ok && errors.Is(perr, ErrKnownBlock) {
 		retry = e.Status != statusInvalid && e.work.Cmp(bc.tip.work) > 0
 	}
+	orphan := errors.Is(perr, ErrBadPrevHash)
+	if orphan {
+		perr = bc.orphanGateLocked(b.Bits)
+	}
 	bc.mu.RUnlock()
 	if retry {
+		// Kimliği doğrulanmış ve indekste saklı blok saklanmadan önce tam doğrulanmıştır: PoW ve
+		// gövde yeniden denetlenmez. Yeniden denemenin sıklığını retryKnownLocked sınırlar.
 		bc.mu.Lock()
 		defer bc.mu.Unlock()
 		return nil, bc.retryKnownLocked(b.Hash)
 	}
 	if perr != nil {
-		if errors.Is(perr, ErrBadPrevHash) {
-			bc.log.Debug("blok ebeveyni bilinmiyor", "index", b.Index, "hash", b.Hash)
-		} else if !errors.Is(perr, ErrKnownBlock) {
-			bc.log.Warn("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", perr)
+		// PoW'dan önceki retler iş harcamadan üretilebilir: log taşkını olmasın diye Debug.
+		if !errors.Is(perr, ErrKnownBlock) {
+			bc.log.Debug("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", perr)
 		}
 		return nil, perr
 	}
-	// FTL yalnızca yerel saate bağlıdır; imza doğrulamasından önce bakılır ve önbelleğe
-	// alınmaz: gelecek tarihli blok tekrar gönderilerek ML-DSA doğrulaması yaptırılamaz, saat
-	// yetişince aynı blok bir sonraki senkronizasyon turunda eşten yeniden çekilir.
+	if orphan {
+		return nil, bc.checkOrphan(b, &hdr)
+	}
+	// FTL yalnızca yerel saate bağlıdır; PoW'dan ve imza doğrulamasından önce bakılır ve önbelleğe
+	// alınmaz: gelecek tarihli blok tekrar gönderilerek PoW ya da ML-DSA doğrulaması yaptırılamaz,
+	// saat yetişince aynı blok bir sonraki senkronizasyon turunda eşten yeniden çekilir.
 	if ahead := b.Timestamp - bc.now(); ahead > MaxFutureDrift {
 		bc.log.Debug("blok reddedildi: zaman çok ileride (saatinizi NTP ile doğrulayın)",
 			"index", b.Index, "hash", b.Hash, "ileri_sn", ahead, "ftl_sn", MaxFutureDrift)
 		return nil, ErrTimestampFuture
+	}
+	// PoW: tek giriş noktası; yükseklik doğrulanmış ebeveyn + 1'dir, başlıktan okunmaz. Buradan
+	// sonraki retler iş ister.
+	if err := checkPoW(bc.params, &hdr, parent.Height+1); err != nil {
+		bc.log.Warn("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", err)
+		return nil, err
+	}
+	// Gövdenin başlığa bağlılığı. Bu hata önbelleğe alınmaz: özet yalnızca başlığı kapsar ve gövde
+	// ancak Merkle kökü doğrulandıktan sonra özete bağlıdır. Aksi halde saldırgan dürüst bir başlığa
+	// çöp gövde ekleyerek o özeti her yerde "geçersiz" diye zehirleyebilirdi.
+	if err := checkBodyBinding(b); err != nil {
+		bc.log.Warn("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", err)
+		return nil, err
 	}
 	// Aynı blok başka bir yoldan aynı anda doğrulanıyorsa imzalar ikinci kez doğrulanmaz
 	// (inflight.go): o bitince AcceptBlock baştan denenir. release, aşağıdaki bc.mu.Unlock'tan
@@ -383,7 +406,9 @@ func (bc *Blockchain) acceptBlock(b *Block) (busy <-chan struct{}, err error) {
 		return retryNow, nil
 	}
 	if err := bc.checkBody(b); err != nil {
-		bc.rejected.add(b.Hash) // gövde Merkle köküyle özete bağlı: hata içeriğe özgü ve kalıcı
+		// Ret önbelleğine yazılan tek yer (geçersiz işaretleme dışında): kimlik ve PoW doğrulandı,
+		// gövde Merkle köküyle özete bağlı; hata içeriğe özgü ve kalıcı.
+		bc.rejected.add(b.Hash)
 		bc.log.Warn("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", err)
 		return nil, err
 	}
@@ -403,22 +428,14 @@ func (bc *Blockchain) acceptBlock(b *Block) (busy <-chan struct{}, err error) {
 // kat kolay hedef ilan edebilir.
 const orphanEasyShift = 2
 
-// bitsGate zorluk kapısıdır; PoW, özet ve Merkle kökünden önce yalnızca indekse bakar.
-// Ebeveyn biliniyorsa hedef tam olarak beklenen değer olmalıdır. Bilinmiyorsa beklenen değer
-// hesaplanamaz; blok ucun hedefinden en fazla 4 kat kolay bir hedef ilan etmelidir: aksi halde
-// neredeyse bedava kazılan sahte "yetim" bloklar özet hesaplatıp her biri senkronizasyon
-// turu tetiklerdi. Dürüst ama çok farklı hedefli bir dal (ör. uzun duraklamadan sonra)
-// periyodik senkronizasyonla gelir.
-func (bc *Blockchain) bitsGate(b *Block) error {
-	bc.mu.RLock()
-	defer bc.mu.RUnlock()
-	if parent, ok := bc.index[b.PrevHash]; ok {
-		if b.Bits != bc.params.nextBits(parent.Height, parent.Timestamp, parent.AnchorTime) {
-			return ErrBadDifficulty
-		}
-		return nil
-	}
-	claimed, err := TargetFromBits(b.Bits)
+// orphanGateLocked ebeveyni bilinmeyen bloğun zorluk kapısıdır; PoW'dan önce yalnızca indekse bakar.
+// Ebeveyn bilinmediğinden beklenen hedef hesaplanamaz; blok ağ tabanından kolay olmayan ve ucun bir
+// sonraki hedefinden en fazla 4 kat kolay bir hedef ilan etmelidir: aksi halde neredeyse bedava
+// kazılan sahte "yetim" bloklar her biri bir senkronizasyon turu tetiklerdi. Dürüst ama çok farklı
+// hedefli bir dal (ör. uzun duraklamadan sonra) periyodik senkronizasyonla gelir. Okuma kilidi
+// altında çağrılır.
+func (bc *Blockchain) orphanGateLocked(bits uint32) error {
+	claimed, err := TargetFromBits(bits)
 	if err != nil {
 		return ErrBadBits
 	}
@@ -435,29 +452,31 @@ func (bc *Blockchain) bitsGate(b *Block) error {
 	return nil
 }
 
-// checkStateless zincir durumuna bakmadan yapılabilen tüm kontrollerdir. Kilit gerektirmez.
-func (bc *Blockchain) checkStateless(b *Block) error {
-	if err := bc.checkHeader(b); err != nil {
+// checkOrphan ebeveyni bilinmeyen, zorluk kapısından (orphanGateLocked) geçmiş bloğun kalan
+// denetimidir ve her zaman hata döner. Blok "ebeveyni bilinmiyor" yanıtını (ErrBadPrevHash; ağ
+// katmanında senkronizasyon tetikler) ancak ilan ettiği yükseklikte PoW'unu taşıyorsa ve gövdesi
+// başlığına bağlıysa alır: iş harcamadan üretilen blok senkronizasyon tetikleyemez. Blok saklanmaz,
+// hiçbir şey önbelleğe alınmaz; ebeveyni öğrenilince durumlu yoldan, doğrulanmış ebeveyn + 1 ile
+// baştan denetlenir. Kilit gerektirmez.
+func (bc *Blockchain) checkOrphan(b *Block, hdr *[HeaderSize]byte) error {
+	if err := checkPoWDeclaredHeight(bc.params, hdr); err != nil {
+		bc.log.Warn("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", err)
 		return err
 	}
-	return bc.checkBody(b)
+	if err := checkBodyBinding(b); err != nil {
+		bc.log.Warn("blok reddedildi", "index", b.Index, "hash", b.Hash, "neden", err)
+		return err
+	}
+	bc.log.Debug("blok ebeveyni bilinmiyor", "index", b.Index, "hash", b.Hash)
+	return ErrBadPrevHash
 }
 
-// checkHeader başlığı ve gövdenin başlığa bağlılığını doğrular: sürüm, hedef, PoW, özet,
-// işlem sayısı sınırı ve Merkle kökü. Buradaki hatalar önbelleğe alınmamalıdır.
-func (bc *Blockchain) checkHeader(b *Block) error {
-	if b.Version != BlockVersion {
-		return ErrBadVersion
-	}
-	// Hedefin beklenen değeri ebeveyne bağlıdır ve precheckLocked'ta denetlenir; ağdan gelen
-	// bloklarda AcceptBlock bunu PoW'dan önce yapar (kolay hedef ilan eden blok özet ve
-	// Merkle kökü hesaplatamaz).
-	if !MeetsTarget(b.Hash, b.Bits) {
-		return ErrInsufficientPoW // ucuz kontrol önce: PoW'suz bloklar özet hesaplatamaz
-	}
-	if b.Hash != b.CalculateHash() { // kanonik olmayan PrevHash/MerkleRoot de burada düşer
-		return ErrBadHash
-	}
+// checkBodyBinding gövdenin başlığa bağlılığını doğrular: işlem sayısı sınırı ve Merkle kökü.
+// Kimliği doğrulanmış blokta kök özete bağlıdır; bu denetimden geçen gövde de özete bağlıdır
+// (yapraklar imzayı da kapsayan işlem kimlikleridir). PoW'dan sonra çağrılır (madde 7: PoW → Merkle
+// ve gövde): iş harcamayan blok Merkle kökü hesaplatamaz. Buradaki hatalar önbelleğe alınmamalıdır:
+// hata gövdeye aittir, özete değil; aynı başlığın doğru gövdesi geçerli olabilir.
+func checkBodyBinding(b *Block) error {
 	if len(b.Transactions) == 0 {
 		return ErrBadCoinbase
 	}
@@ -470,8 +489,25 @@ func (bc *Blockchain) checkHeader(b *Block) error {
 	return nil
 }
 
-// checkBody coinbase biçimini, işlem imzalarını ve ödül + ücret toplamını doğrular.
-// checkHeader'dan geçmiş blokta gövde özete bağlıdır; buradaki hatalar kalıcıdır.
+// checkGenesis genesis bloğunun kendi içinde tutarlı olduğunu denetler: biçim, sürüm, kimlik
+// (checkedHeader), PoW (tek giriş noktası; yükseklik 0, hedef bloğun kendi bits alanı) ve gövdenin
+// başlığa bağlılığı. Genesis'in ebeveyni yoktur: beklenen bits ile zaman ağ parametrelerinden gelir
+// (genesisCandidate) ve özetin sabitlenmiş değere eşitliğini çağıran denetler (NewBlockchain,
+// applyLaunch).
+func checkGenesis(p *Params, g *Block) error {
+	hdr, err := g.checkedHeader()
+	if err != nil {
+		return err
+	}
+	if err := checkPoW(p, &hdr, 0); err != nil {
+		return err
+	}
+	return checkBodyBinding(g)
+}
+
+// checkBody coinbase biçimini, işlem imzalarını ve ödül + ücret toplamını doğrular. Kimliği ve
+// PoW'u doğrulanmış, gövdesi başlığına bağlanmış (checkBodyBinding) blokta çağrılır: gövde özete
+// bağlıdır, buradaki hatalar içeriğe özgü ve kalıcıdır.
 func (bc *Blockchain) checkBody(b *Block) error {
 	bc.bodyChecks.Add(1)
 	// Ödül yüksekliğe bağlıdır; ağdan gelen yükseklik ödülden önce sınırlanır. Ebeveynle
@@ -531,7 +567,7 @@ func coinbaseValue(subsidy int64, txs []Transaction) (int64, error) {
 }
 
 // checkStateful bloğu zincir ucuna göre kontrol eder ve işlemleri view üzerinde uygular
-// (diske yazmadan). checkStateless'tan geçmiş bloklar için çağrılmalıdır.
+// (diske yazmadan). Saklanmadan önce tam doğrulanmış (kimlik, PoW, gövde) bloklar için çağrılır.
 // Ebeveyn ve medyan zaman indeksten gelir: atanın gövdesi okunmaz (budama hazırlığı).
 func (bc *Blockchain) checkStateful(b *Block, prev *indexEntry, view *stateView) error {
 	if b.Index != prev.Height+1 {

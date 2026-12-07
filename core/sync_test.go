@@ -136,6 +136,11 @@ func TestHeaderSyncRejects(t *testing.T) {
 		f(hs)
 		return hs
 	}
+	// Kimlik beklenen bits'ten önce denetlenir: bits'i değişen başlığın özeti yeniden hesaplanır.
+	easyBits := func(hs []BlockHeader) {
+		hs[0].Bits = easierThanLimitBits()
+		hs[0].Hash = hs[0].asBlock().CalculateHash()
+	}
 	cases := map[string]struct {
 		hs   []BlockHeader
 		want error
@@ -145,7 +150,7 @@ func TestHeaderSyncRejects(t *testing.T) {
 		"kesintili":      {mut(func(hs []BlockHeader) { hs[2] = hs[3] }), ErrBadHeaders},
 		"özet uyuşmuyor": {mut(func(hs []BlockHeader) { hs[0].Nonce++ }), ErrBadHash},
 		"kanonik değil":  {mut(func(hs []BlockHeader) { hs[0].MerkleRoot = "AB" }), ErrBadHash},
-		"zorluk":         {mut(func(hs []BlockHeader) { hs[0].Bits = easierThanLimitBits() }), ErrBadDifficulty},
+		"zorluk":         {mut(easyBits), ErrBadDifficulty},
 		"sürüm":          {mut(func(hs []BlockHeader) { hs[0].Version = 2 }), ErrBadVersion},
 	}
 	for name, c := range cases {

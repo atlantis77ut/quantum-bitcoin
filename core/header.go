@@ -79,6 +79,30 @@ func hashHeader(hdr []byte) [32]byte {
 	return sha256.Sum256(first[:])
 }
 
+// checkedHeader her doğrulama yolunun ilk adımıdır (docs/MAINNET-ONCESI.md madde 7, denetim sırası):
+// biçim → sürüm → kimlik. Biçim: özet alanları (Hash, PrevHash, MerkleRoot) kanonik olmalıdır. Sürüm:
+// BlockVersion. Kimlik: Hash başlığın SHA256d özetidir. Başlığı bir kez kodlar ve kimliğin özetlendiği
+// diziyi döndürür; PoW (checkPoW) aynı diziden denetlenir, ikinci bir kodlama yapılmaz.
+//
+// Kimlik diğer her denetimden önce doğrulanır: sonraki denetimlerin ve verilen her kararın (bilinen
+// blok, ret önbelleği, senkronizasyon tetikleme) konusu bloğun ilan ettiği değil, gerçek özetidir.
+// Dürüst bir bloğun özetini ilan edip alanlarını değiştiren blok burada ErrBadHash ile düşer. Hata
+// ErrBadHash ya da ErrBadVersion'dır; durum değiştirmez.
+func (b *Block) checkedHeader() ([HeaderSize]byte, error) {
+	hdr, ok := b.headerBytes()
+	id, okID := decodeHash(b.Hash)
+	if !ok || !okID {
+		return [HeaderSize]byte{}, ErrBadHash
+	}
+	if b.Version != BlockVersion {
+		return [HeaderSize]byte{}, ErrBadVersion
+	}
+	if id != hashHeader(hdr[:]) {
+		return [HeaderSize]byte{}, ErrBadHash
+	}
+	return hdr, nil
+}
+
 // CalculateHash başlığın çift SHA-256 özetini hex olarak döndürür. İşlemler özete
 // yalnızca MerkleRoot üzerinden bağlanır; kökün işlemlerle eşleştiği ayrıca doğrulanmalıdır.
 func (b *Block) CalculateHash() string {

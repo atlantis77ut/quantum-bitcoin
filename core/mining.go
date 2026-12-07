@@ -218,10 +218,47 @@ func (bc *Blockchain) mineState(parent string) (stale, paused bool) {
 	return bc.lastHash != parent, bc.miningPausedLocked()
 }
 
+// checkMined kazılan bloğu zincir yazma kilidi alınmadan doğrular. Sıra ağdan gelen blokla aynıdır
+// (docs/MAINNET-ONCESI.md madde 7): biçim → sürüm → kimlik → beklenen bits → yükseklik → medyan
+// zaman (precheckLocked) → PoW (tek giriş noktası; yükseklik doğrulanmış ebeveyn + 1) → Merkle ve
+// gövde. Ebeveyn uç değilse blok bayattır (ErrStaleTemplate): kazılan blok yalnızca ucun üstüne
+// eklenir, ebeveyni bilinmeyen ya da geride kalmış blok için PoW ve imzalar denetlenmez. FTL burada
+// denetlenmez; zincire geçişte denetlenir (checkStateful). Ret önbelleğine yazmaz.
+func (bc *Blockchain) checkMined(b *Block) error {
+	hdr, err := b.checkedHeader()
+	if err != nil {
+		return err
+	}
+	bc.mu.RLock()
+	stale := bc.lastHash != b.PrevHash
+	var parent *indexEntry
+	var perr error
+	if !stale {
+		parent, perr = bc.precheckLocked(b)
+	}
+	bc.mu.RUnlock()
+	if stale {
+		return ErrStaleTemplate
+	}
+	if perr != nil {
+		return perr
+	}
+	if err := checkPoW(bc.params, &hdr, parent.Height+1); err != nil {
+		return err
+	}
+	if err := checkBodyBinding(b); err != nil {
+		return err
+	}
+	return bc.checkBody(b)
+}
+
 // SubmitBlock kazılan bloğu ağdan gelen bloklarla aynı doğrulamadan geçirip zincire ekler.
 // Blok ucun yeni hali olmazsa (uç bu arada değiştiyse) ErrStaleTemplate döner.
 func (bc *Blockchain) SubmitBlock(b *Block) error {
-	if err := bc.checkStateless(b); err != nil {
+	if err := bc.checkMined(b); err != nil {
+		if errors.Is(err, ErrStaleTemplate) {
+			return err
+		}
 		return fmt.Errorf("üretilen blok doğrulanamadı: %w", err)
 	}
 	bc.mu.Lock()
