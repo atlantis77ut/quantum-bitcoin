@@ -46,6 +46,13 @@ type Params struct {
 	// MinChainWork sürüme gömülü en az zincir işidir (düğüm politikası, bkz. minwork.go);
 	// nil ise 0. Başlığa ve genesis'e girmez.
 	MinChainWork *big.Int
+
+	// PoW tablosu (bkz. pow.go; kararlar 2026-12-04). PowEpochBlocks tablo tohumunun değiştiği
+	// dönemin blok sayısıdır (E): tohum yükseklik / E'dir. PowTableSize Autolykos tablosunun eleman
+	// sayısıdır (N). İkisi de ağ adından ve TargetSpacing'den withPow ile türetilir. Henüz
+	// uzlaşmaya bağlı değildir: doğrulama ve kazım bugün SHA256d'dir (docs/MAINNET-ONCESI.md madde 7).
+	PowEpochBlocks int64
+	PowTableSize   uint32
 }
 
 // 60 sn blok süresi için emisyon (kullanıcı kararı, 2026-11-08): 5 QBTC ilk ödül,
@@ -67,8 +74,23 @@ const (
 	referenceReorgAlarmDepth int64 = 120
 )
 
+// PoW tablo parametreleri (kullanıcı kararları, 2026-12-04; docs/MAINNET-ONCESI.md madde 7). Tablo
+// tohumu mainnet'te günde bir, testnet'te saatte bir değişir: dönemin blok sayısı süre /
+// TargetSpacing'dir (60 sn'de 1440 ve 60). Tablo boyu ikisinde de 2^26 elemandır (2 GiB) ve
+// büyümez. Regtest sabit 4 blokluk dönem ve 1024 elemanlık tablo kullanır: dönem sınırı ve tablolu
+// kazım testleri kısa zincirde koşsun (doğrulama maliyeti tablo boyundan bağımsızdır).
+const (
+	mainnetPowEpochSeconds int64  = 86400
+	testnetPowEpochSeconds int64  = 3600
+	regtestPowEpochBlocks  int64  = 4
+	powTableSize           uint32 = 1 << 26
+	regtestPowTableSize    uint32 = 1024
+)
+
 // withEmission emisyon değerlerini p.TargetSpacing'den türetir. Ölçekleme tam bölünmüyorsa
 // paket başlatılırken panikler: bu bir kod sabiti hatasıdır ve sessizce yuvarlanmamalıdır.
+// Son adımda PoW tablo parametrelerini de türetir (withPow): blok süresine bağlı her değer bu
+// tek yoldan çıkar, blok süresi değiştirilip yeniden türetilen bir kopyada hiçbiri eski kalmaz.
 func withEmission(p *Params) *Params {
 	s := p.TargetSpacing
 	if s <= 0 || referenceInitialSubsidy*s%referenceSpacing != 0 ||
@@ -86,6 +108,35 @@ func withEmission(p *Params) *Params {
 	p.CoinbaseMaturity = referenceCoinbaseMaturity * referenceSpacing / s
 	p.ReorgAlarmDepth = referenceReorgAlarmDepth * referenceSpacing / s
 	p.HalfLife = referenceHalfLife
+	return withPow(p)
+}
+
+// withPow PoW tablo parametrelerini ağ adından ve p.TargetSpacing'den türetir: testnet saatlik,
+// regtest sabit 4 blokluk dönem kullanır; diğer her ad (mainnet ve testlerde ondan türetilen
+// ağlar) günlük dönem ve 2^26 elemanlık tablo alır.
+func withPow(p *Params) *Params {
+	switch p.Name {
+	case "regtest":
+		p.PowEpochBlocks = regtestPowEpochBlocks
+		p.PowTableSize = regtestPowTableSize
+		return p
+	case "testnet":
+		p.PowTableSize = powTableSize
+		return withPowEpoch(p, testnetPowEpochSeconds)
+	}
+	p.PowTableSize = powTableSize
+	return withPowEpoch(p, mainnetPowEpochSeconds)
+}
+
+// withPowEpoch dönemin blok sayısını saniye cinsinden süresinden türetir. Süre blok süresine tam
+// bölünmüyorsa paket başlatılırken panikler (withEmission ile aynı gerekçe): dönem sessizce
+// yuvarlanırsa tohum takvimi kayar.
+func withPowEpoch(p *Params, seconds int64) *Params {
+	s := p.TargetSpacing
+	if s <= 0 || seconds <= 0 || seconds%s != 0 {
+		panic(fmt.Sprintf("%s: blok süresi %d sn, %d sn'lik PoW dönemini tam bölmüyor", p.Name, s, seconds))
+	}
+	p.PowEpochBlocks = seconds / s
 	return p
 }
 
@@ -138,6 +189,31 @@ func (p *Params) Validate() error {
 		if maxT, _ := TargetFromBits(mainnetMaxPowLimitBits); limit.Cmp(maxT) > 0 {
 			return fmt.Errorf("%w: mainnet tabanı %08x, en kolay %08x", ErrBadParams, p.PowLimitBits,
 				mainnetMaxPowLimitBits)
+		}
+	}
+	// PoW tablosu (pow.go): dönem en az bir blok, tablo boyu Autolykos'un kabul ettiği aralıkta
+	// olmalıdır. Test ağlarının değerleri bunun dışında serbesttir (kısa dönem, küçük tablo).
+	switch {
+	case p.PowEpochBlocks < 1:
+		return fmt.Errorf("%w: %s PoW dönemi %d blok", ErrBadParams, p.Name, p.PowEpochBlocks)
+	case p.PowTableSize == 0 || p.PowTableSize > AutolykosMaxN:
+		return fmt.Errorf("%w: %s PoW tablo boyu %d, 1 ile %d arasında olmalı", ErrBadParams, p.Name,
+			p.PowTableSize, AutolykosMaxN)
+	}
+	if p.Name == "mainnet" {
+		// Mainnet'te ikisi de karardır (2026-12-04): tablo 2^26 elemanlıdır ve tohum tam bir günde
+		// bir değişir, yani blok süresi günü tam bölmelidir. Dönem · blok süresi çarpımı taşabileceği
+		// için bölmeyle denetlenir; TargetSpacing > 0 yukarıda denetlendi.
+		switch {
+		case p.PowTableSize != powTableSize:
+			return fmt.Errorf("%w: mainnet PoW tablo boyu %d, %d olmalı", ErrBadParams, p.PowTableSize,
+				powTableSize)
+		case mainnetPowEpochSeconds%p.TargetSpacing != 0:
+			return fmt.Errorf("%w: mainnet blok süresi %d sn, PoW dönemini (%d sn) tam bölmüyor",
+				ErrBadParams, p.TargetSpacing, mainnetPowEpochSeconds)
+		case p.PowEpochBlocks != mainnetPowEpochSeconds/p.TargetSpacing:
+			return fmt.Errorf("%w: mainnet PoW dönemi %d blok, %d olmalı (%d sn)", ErrBadParams,
+				p.PowEpochBlocks, mainnetPowEpochSeconds/p.TargetSpacing, mainnetPowEpochSeconds)
 		}
 	}
 	return nil
