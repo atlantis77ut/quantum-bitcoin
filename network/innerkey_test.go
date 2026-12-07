@@ -194,7 +194,9 @@ func TestBadDifficultyGraded(t *testing.T) {
 	}
 }
 
-// Uçtan uca: bilinen ebeveynde yanlış hedefli ilk blok uyarıdır, ikincisi eşi geri çevirir.
+// Uçtan uca: bilinen ebeveynde yanlış hedefli ilk blok uyarıdır, ikincisi eşi geri çevirir. Kademeli
+// ceza özeti başlığına uyan blok içindir: kimlik bits'ten önce denetlenir (docs/MAINNET-ONCESI.md madde
+// 7), özeti uymayan blok ErrBadHash alır ve göndereni ilk ihlalde geri çevrilir.
 func TestHandleBlockBadDifficultyGraded(t *testing.T) {
 	bc := newChain(t)
 	ps := NewP2PServer("127.0.0.1:0", bc)
@@ -204,6 +206,8 @@ func TestHandleBlockBadDifficultyGraded(t *testing.T) {
 	}
 	bad := *tpl.Block
 	bad.Bits ^= 1 // ebeveyn bilinir: beklenen hedef tutmaz (PoW'dan önce reddedilir)
+	forged := bad
+	bad.Hash = bad.CalculateHash() // forged'un özeti başlığına uymaz, bad'inki uyar
 	id := peerIDFor("203.0.113.1")
 	ps.handleBlock("r", id, &bad)
 	if ps.prot.isDiscouraged(id) {
@@ -212,5 +216,10 @@ func TestHandleBlockBadDifficultyGraded(t *testing.T) {
 	ps.handleBlock("r", id, &bad)
 	if !ps.prot.isDiscouraged(id) || ps.prot.isDiscouraged(peerIDFor("203.0.113.9")) {
 		t.Fatal("ikinci ihlal yalnızca eşi geri çevirmedi")
+	}
+	other := peerIDFor("198.51.100.1")
+	ps.handleBlock("r", other, &forged)
+	if !ps.prot.isDiscouraged(other) {
+		t.Fatal("özeti başlığına uymayan blok ilk ihlalde geri çevirmedi")
 	}
 }
