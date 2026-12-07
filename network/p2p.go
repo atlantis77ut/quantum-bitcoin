@@ -531,7 +531,9 @@ func (ps *P2PServer) handleConnection(conn net.Conn, id peerID) {
 
 // handleBlock duyurulan bloğu doğrular; uç olduysa eşlere yayar. Ebeveyni bilinmiyorsa
 // senkronizasyonu tetikler: gelen bağlantının eşine geri bağlanılamaz, eksik atalar
-// yapılandırılmış eşlerden çekilir.
+// yapılandırılmış eşlerden çekilir. Tetik iş ister: core.AcceptBlock ebeveyni bilinmeyen bloğa
+// ErrBadPrevHash yanıtını ancak blok zorluk kapısından geçip PoW'unu ilan ettiği yükseklikte
+// taşıyorsa ve gövdesi başlığına bağlıysa verir (docs/MAINNET-ONCESI.md madde 7).
 //
 // Ucumuzu uzatan yeni bir bloğu getiren eş korunanlara girer; durumdan bağımsız geçersiz blok
 // gönderen eş geri çevrilir, beklenen hedefi taşımayan blok kademeli cezalanır (peers.go).
@@ -569,9 +571,11 @@ func (ps *P2PServer) handleBlockFrom(remote string, id peerID, b *core.Block, so
 	case errors.Is(err, core.ErrKnownBlock):
 	case errors.Is(err, core.ErrTimestampFuture), errors.Is(err, core.ErrSideChainLimit),
 		errors.Is(err, core.ErrKnownInvalid), errors.Is(err, core.ErrBadDifficulty),
-		errors.Is(err, core.ErrOrphanTooEasy), errors.Is(err, core.ErrRetryDeferred):
+		errors.Is(err, core.ErrOrphanTooEasy), errors.Is(err, core.ErrRetryDeferred),
+		errors.Is(err, core.ErrBadIndex), errors.Is(err, core.ErrTimestampOld):
 		// Önbelleğe alınmayan ya da ucuz ret yolları: aynı blokla tekrar tekrar tetiklenebilir,
-		// log taşkını olmasın diye Debug.
+		// log taşkını olmasın diye Debug. Yanlış yükseklik ve eski zaman damgası PoW'dan önce döner
+		// (core.AcceptBlock): iş harcamadan üretilebilir ve önbelleğe alınmaz.
 		ps.log.Debug("eşten gelen blok reddedildi", "remote", remote, "index", b.Index, "err", err)
 	default:
 		ps.log.Warn("eşten gelen blok reddedildi", "remote", remote, "index", b.Index, "err", err)
@@ -1121,7 +1125,7 @@ func (ps *P2PServer) presyncHeaders(peer string, p *core.Presync, stopped func()
 func headerRejected(err error) bool {
 	for _, e := range []error{core.ErrBadHeaders, core.ErrKnownInvalid, core.ErrBadPrevHash,
 		core.ErrBadDifficulty, core.ErrInsufficientPoW, core.ErrBadHash, core.ErrBadIndex,
-		core.ErrTimestampOld, core.ErrBadVersion} {
+		core.ErrTimestampOld, core.ErrBadVersion, core.ErrPowHeight, core.ErrPowHeightMismatch} {
 		if errors.Is(err, e) {
 			return true
 		}

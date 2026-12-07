@@ -358,22 +358,39 @@ func TestRejectCache(t *testing.T) {
 		"son işlem kopyalı":  {good.Transactions[0], tx, tx},
 		"imzası bozuk işlem": {good.Transactions[0], func() Transaction { x := tx; x.Signature = nil; return x }()},
 	}
+	// Her gövde belirli hatayla, gövdenin başlığa bağlılığı denetiminde düşer (checkBodyBinding):
+	// kimlik ve PoW geçerlidir, gövde doğrulamasına (ve önbelleğe) ulaşılmaz.
+	wants := map[string]error{
+		"farklı coinbase":    ErrBadMerkleRoot,
+		"fazladan işlem":     ErrBadMerkleRoot,
+		"yer değiştirmiş":    ErrBadMerkleRoot,
+		"çok fazla işlem":    ErrTooManyTx,
+		"boş gövde":          ErrBadCoinbase,
+		"son işlem kopyalı":  ErrBadMerkleRoot,
+		"imzası bozuk işlem": ErrBadMerkleRoot,
+	}
 	for name, txs := range bodies {
 		t.Run(name, func(t *testing.T) {
 			poison := *good
 			poison.Transactions = txs
-			if err := bc.AcceptBlock(&poison); err == nil {
-				t.Fatal("zehirli blok kabul edildi")
+			checks := bc.bodyChecks.Load()
+			if err := bc.AcceptBlock(&poison); !errors.Is(err, wants[name]) {
+				t.Fatalf("zehirli blok: %v, beklenen %v", err, wants[name])
 			}
-			if bc.rejected.has(good.Hash) {
-				t.Fatal("dürüst bloğun özeti zehirli gövdeyle önbelleğe alındı")
+			if bc.rejected.has(good.Hash) || bc.bodyChecks.Load() != checks {
+				t.Fatal("dürüst bloğun özeti zehirli gövdeyle önbelleğe alındı ya da gövde doğrulandı")
 			}
 		})
 	}
+	// Dürüst bloğun özetini ilan edip başlık alanını değiştiren blok kimlik denetiminde düşer: o özet
+	// adına ne ret önbelleğine yazılır ne de başka bir karar verilir.
 	poison := *good
 	poison.Bits = easierThanLimitBits()
-	if err := bc.AcceptBlock(&poison); err == nil {
-		t.Fatal("zehirli blok kabul edildi")
+	if err := bc.AcceptBlock(&poison); !errors.Is(err, ErrBadHash) {
+		t.Fatalf("özeti ilan edilmiş, bits'i değiştirilmiş blok: %v, beklenen ErrBadHash", err)
+	}
+	if bc.rejected.has(good.Hash) {
+		t.Fatal("dürüst bloğun özeti sahte başlıkla önbelleğe alındı")
 	}
 	if err := bc.AcceptBlock(good); err != nil {
 		t.Fatalf("dürüst blok zehirlenmiş önbellek yüzünden reddedildi: %v", err)

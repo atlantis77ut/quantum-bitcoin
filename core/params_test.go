@@ -78,8 +78,7 @@ func TestGenesisPinned(t *testing.T) {
 			if !MeetsTarget(g.Hash, v.p.Bits) {
 				t.Fatal("genesis kendi hedefini karşılamıyor")
 			}
-			bc := &Blockchain{params: v.p, bits: v.p.Bits}
-			if err := bc.checkHeader(g); err != nil {
+			if err := checkGenesis(v.p, g); err != nil {
 				t.Fatalf("genesis başlık kontrolünden geçmedi: %v", err)
 			}
 		})

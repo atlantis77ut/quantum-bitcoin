@@ -321,7 +321,9 @@ func applyLaunch(p *Params, lf *launchFile, rules launchRules) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrBadLaunchFile, err)
 	}
-	if g.Hash != lf.Hash || !MeetsTarget(g.Hash, p.Bits) {
+	// PoW tek giriş noktasından denetlenir (checkGenesis: kimlik, yükseklik 0'da PoW, gövde bağı);
+	// genesis'in bits alanı p.Bits'tir (genesisCandidate).
+	if g.Hash != lf.Hash || g.Bits != p.Bits || checkGenesis(&q, g) != nil {
 		return fmt.Errorf("%w: genesis özeti %s; dosyadaki %q ile aynı olmalı ve hedefi (%08x) karşılamalı",
 			ErrBadLaunchFile, g.Hash, lf.Hash, p.Bits)
 	}

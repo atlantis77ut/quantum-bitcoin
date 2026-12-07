@@ -20,7 +20,7 @@
   - Adres mesajı seli.
 - **Senkronizasyon döngüsünü meşgul etmek.**
   - Döngü sıralıdır. Kötü niyetli bir eş kendi sırasını PoW harcamadan ~1–3 dk tutabilir (bağlanıp susmak, başlık aşamasının süre bütçesi).
-  - Uç beklemesinde ebeveyni bilinmeyen başlık PoW'dan önce, bedavaya reddedilir. Bu yüzden "öncelik" ya da tetik olarak kullanılamaz.
+  - Uç beklemesinde ebeveyni bilinmeyen başlık PoW'dan önce, bedavaya reddedilir. Bu yüzden "öncelik" ya da tetik olarak kullanılamaz. (Yapılandırılmış eşin bu başlığı senkronizasyonu artık yalnızca iş taşıyorsa tetikler: `core.CheckOrphanHeader`, [MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7 A2a. Keşfedilmiş eş için karar değişmedi.)
 - **Tohumun gücü.** Tohumu işleten, yeni düğümlerin ilk eş kümesini belirler.
   - Lansmanda bağımsız işletmeci yoktur. Tohumu başlatıcı işletirse, genesis'i ve ilk blokları kazan, en büyük erken madenci olan taraf aynı zamanda topolojinin merkezi olur (yarışlarda γ, [GUVENLIK-VARSAYIMLARI.md](GUVENLIK-VARSAYIMLARI.md)).
   - DNS kimlik doğrulamasızdır. DORA kapsamındaki bir borsa için varsayılan açık bir DNS tohumu belgelenmesi gereken bir dış bağımlılıktır.
@@ -103,7 +103,7 @@
   - Ertelemeler IP ya da iç anahtarda tutulur ve yedek eş değişince sıfırlanmaz.
   - Uç bekleme döngüleri eş başına durdurma kanalıyla durur.
   - Gönderici kuyrukları silinir, çalışanları boşaltılır.
-- **Tetik tabanı eş başınadır.** Yapılandırılmış eşlerin tetiği bugünkü gibi kalır. Keşfedilmiş eşte ebeveyni bilinmeyen başlık tetik ya da öncelik vermez.
+- **Tetik tabanı eş başınadır.** Yapılandırılmış eşlerin tetiği bugünkü gibi kalır (madde 7 A2a'dan beri ebeveyni bilinmeyen başlık yalnızca iş taşıyorsa tetikler). Keşfedilmiş eşte ebeveyni bilinmeyen başlık tetik ya da öncelik vermez.
 - **Uç beklemesi:** "meşgul" yanıtı yedek eşi değiştirmez, yalnızca uç isteği aralığını uzatır; yedek senkronizasyonla kullanılmaya devam eder. Sunucunun bekleme kotası istemci grubuna bağlıdır: aynı gruptaki üçüncü taraf onu doldurup dürüst yedeği çıkarttırabilirdi.
 - **`hasPeers`** (yayın bütçesi) etkin giden eşlerin tamamını sayar. Aksi hâlde yalnızca yedekle çalışan düğüm işlemleri sessizce atar.
 - **Madencinin kabul denetimi** gövde kanıtıyla kalır.

@@ -460,26 +460,23 @@ func (s *HeaderSync) authorize(matched bool, h *BlockHeader) {
 	}
 }
 
-// checkHeaderOnly bir başlığı gövdesiz doğrular. Okuma kilidi altında çağrılır.
+// checkHeaderOnly bir başlığı gövdesiz doğrular. Sıra blok kabulüyle aynıdır
+// (docs/MAINNET-ONCESI.md madde 7): biçim → sürüm → kimlik → beklenen bits → yükseklik = ebeveyn + 1
+// → zaman (medyan, FTL) → PoW. Çağıran ebeveyni (bilinmiyor, geçersiz) ve bilinen başlığı daha önce
+// ayırmıştır; parentHeight ebeveynin yüksekliğidir ve PoW'un yüksekliği ondan gelir, başlıktan
+// okunmaz. PoW'dan önce dönen retler iş harcamadan üretilebilir; hiçbiri durum değiştirmez (başlık
+// oturuma eklenmez). Okuma kilidi altında çağrılır.
 func (bc *Blockchain) checkHeaderOnly(h *BlockHeader, parentHeight int64, lookup lookupFn) error {
-	if !IsHashHex(h.Hash) || !IsHashHex(h.PrevHash) || !IsHashHex(h.MerkleRoot) {
-		return ErrBadHash
-	}
-	if h.Version != BlockVersion {
-		return ErrBadVersion
+	hdr, err := h.asBlock().checkedHeader()
+	if err != nil {
+		return err
 	}
 	want, err := bc.expectedBitsLocked(h.PrevHash, lookup)
 	if err != nil {
 		return err
 	}
 	if h.Bits != want {
-		return ErrBadDifficulty // PoW'dan önce: kolay hedef ilan eden başlık özet hesaplatamaz
-	}
-	if !MeetsTarget(h.Hash, h.Bits) {
-		return ErrInsufficientPoW
-	}
-	if h.Hash != h.asBlock().CalculateHash() {
-		return ErrBadHash
+		return ErrBadDifficulty
 	}
 	if h.Index != parentHeight+1 {
 		return ErrBadIndex
@@ -494,7 +491,27 @@ func (bc *Blockchain) checkHeaderOnly(h *BlockHeader, parentHeight int64, lookup
 	if h.Timestamp > bc.now()+MaxFutureDrift {
 		return ErrTimestampFuture
 	}
-	return nil
+	return checkPoW(bc.params, &hdr, parentHeight+1)
+}
+
+// CheckOrphanHeader ebeveyni bilinmeyen başlığın iş taşıdığını denetler. Uç beklemesi
+// (network/tippoll.go) böyle bir başlıkla senkronizasyonu ancak bu denetim nil dönerse tetikler
+// (docs/MAINNET-ONCESI.md madde 7: PoW'dan önce dönen ret durum değiştirmez). Ebeveyni bilinmeyen
+// bloğun kuralının (AcceptBlock: orphanGateLocked, checkOrphan) başlık yoludur: biçim → sürüm → kimlik
+// → zorluk kapısı → ilan edilen yükseklikte PoW. Beklenen bits, yükseklik ve zaman ebeveyn bilinmeden
+// denetlenemez: başlık bu denetimle kabul edilmez, saklanmaz ve hiçbir şey önbelleğe alınmaz.
+func (bc *Blockchain) CheckOrphanHeader(h BlockHeader) error {
+	hdr, err := h.asBlock().checkedHeader()
+	if err != nil {
+		return err
+	}
+	bc.mu.RLock()
+	err = bc.orphanGateLocked(h.Bits)
+	bc.mu.RUnlock()
+	if err != nil {
+		return err
+	}
+	return checkPoWDeclaredHeight(bc.params, &hdr)
 }
 
 // Full oturum başlık sınırına ulaştıysa true döner: gövdeler indirilmeli, kalan başlıklar

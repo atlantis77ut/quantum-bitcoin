@@ -29,10 +29,11 @@ import (
 //
 // İstemci: yanıttaki başlık ana zincirimizde değilse önce doğrulanır (HeaderSync: zorluk, PoW,
 // zaman; gerçek iş ister). Ucumuzu uzatan ve daha çok işli başlığın gövdesi aynı eşten getblock
-// ile alınır (bir tur daha). Ebeveyni bilinmeyen başlık PoW'dan önce, bedavaya reddedilir:
-// senkronizasyonu bu ve daha çok işli başka dal tetikler, tetik bütün eşler için tipSyncFloor'da
-// en çok bir kezdir. Ağ hatası, eski sürümlü eş (bilinmeyen türü yanıtsız kapatır) ve geçersiz
-// yanıt üstel ertelemeye girer.
+// ile alınır (bir tur daha). Ebeveyni bilinmeyen başlığı HeaderSync hiçbir denetim yapmadan
+// reddeder; böyle bir başlık senkronizasyonu ancak iş taşıyorsa tetikler (core.CheckOrphanHeader:
+// kimlik, zorluk kapısı, ilan edilen yükseklikte PoW; docs/MAINNET-ONCESI.md madde 7). Daha çok
+// işli başka dal da tetikler; tetik bütün eşler için tipSyncFloor'da en çok bir kezdir. Ağ hatası,
+// eski sürümlü eş (bilinmeyen türü yanıtsız kapatır) ve geçersiz yanıt üstel ertelemeye girer.
 const (
 	msgWaitTip = "waittip" // Hash: eşin bildiğimiz ucu (ilk istekte boş) → tip
 	msgTip     = "tip"     // Headers: eşin uç başlığı; boşsa eş şimdi bekletemiyor
@@ -272,10 +273,14 @@ func (ps *P2PServer) adoptTip(peer string, h core.BlockHeader) tipOutcome {
 	if _, err := s.Add([]core.BlockHeader{h}); err != nil {
 		switch {
 		case errors.Is(err, core.ErrBadPrevHash):
-			// Eş birden çok blok önde ya da başka dalda: atalar senkronizasyonla gelir. Bu başlık
-			// PoW'dan önce, bedavaya reddedilir; yalnızca yapılandırılmış eşinki tetikler (yedek ve
-			// çıkarılmış yedeğin durmakta olan döngüsü tetiklemez; ES-KESFI.md §4.4).
-			if ps.isConfigured(peer) {
+			// Eş birden çok blok önde ya da başka dalda: atalar senkronizasyonla gelir. HeaderSync bu
+			// başlığı hiçbir denetim yapmadan reddeder; tetik ise iş ister (docs/MAINNET-ONCESI.md
+			// madde 7: PoW'dan önce dönen ret durum değiştirmez): başlık kimliğini, zorluk kapısını ve
+			// ilan ettiği yükseklikte PoW'unu geçmelidir (itilen bloktaki kuralın başlık yolu). Yalnızca
+			// yapılandırılmış eşinki tetikler (yedek ve çıkarılmış yedeğin durmakta olan döngüsü
+			// tetiklemez; ES-KESFI.md §4.4); tetik bütün eşler için tipSyncFloor'da en çok bir kezdir.
+			// İş taşımayan başlıkta sonuç yine nötrdür: eş tipPollMinGap sonra yeniden yoklanır.
+			if ps.isConfigured(peer) && bc.CheckOrphanHeader(h) == nil {
 				ps.triggerTipSync(time.Now())
 			}
 			return tipNeutral

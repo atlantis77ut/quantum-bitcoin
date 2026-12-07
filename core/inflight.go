@@ -7,9 +7,10 @@ import "sync"
 // senkronizasyon) imzalar bir kez doğrulanır; diğer çağrılar bitmesini bekleyip AcceptBlock'u
 // baştan dener: blok kabul edildiyse ErrKnownBlock, gövdesi geçersizse ErrKnownInvalid alır.
 //
-// Anahtar olarak özet yeterlidir: kayıt checkHeader'dan sonra alınır ve orada gövde Merkle
-// köküyle özete bağlanır (yapraklar imzayı da kapsayan işlem kimlikleridir). Aynı özetli farklı
-// bir gövde kayda hiç ulaşamaz. Kendi kilidi vardır ve bc.mu tutulurken alınmaz.
+// Anahtar olarak özet yeterlidir: kayıt kimlik, PoW ve gövde bağı (checkedHeader, checkPoW,
+// checkBodyBinding) doğrulandıktan sonra alınır; gövde orada Merkle köküyle özete bağlanır
+// (yapraklar imzayı da kapsayan işlem kimlikleridir). Aynı özetli farklı bir gövde kayda hiç
+// ulaşamaz. Kendi kilidi vardır ve bc.mu tutulurken alınmaz.
 type inflightSet struct {
 	mu sync.Mutex
 	m  map[string]chan struct{}
