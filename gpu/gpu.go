@@ -1,5 +1,11 @@
 // Package gpu Q-BTC başlığı için OpenCL 1.2 referans kazıcısıdır.
 //
+// PoW geçişinin ara durumu (docs/MAINNET-ONCESI.md madde 7): zincirin iş ispatı Autolykos v2'dir.
+// Bu dosyadaki ve opencl.go'daki arka uç (Open, sha256d.cl) eski SHA256d çekirdeğidir; zincir için
+// geçerli nonce bulamaz ve düğüm onu kurmayı reddeder (kökteki gpurefuse.go). Kaldırılması ve
+// Autolykos v2 arka ucunun (autolykos.go, OpenAutolykos) düğüme bağlanması geçişin sonraki adımıdır.
+// Aşağıdaki açıklama eski çekirdeği anlatır.
+//
 // Varsayılan derlemede yalnızca saplama vardır (ErrNoOpenCL); OpenCL desteği `-tags opencl`
 // ile derlenir ve sistemde OpenCL ICD yükleyicisi ile bir sürücü gerektirir (Linux:
 // ocl-icd-libopencl1 + üretici sürücüsü ya da pocl). Kazıcı core.MineBackend'i uygular;

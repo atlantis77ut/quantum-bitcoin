@@ -54,19 +54,29 @@ func TestRejectsForgedTransactions(t *testing.T) {
 	redirected := signedTx(t, alice, bob.Address, 10, 1)
 	redirected.Receiver = mallory.Address // alıcı imzadan sonra değiştirildi
 
-	for name, tx := range map[string]Transaction{
-		"tutar değiştirilmiş": tampered,
-		"başkasının adresi":   stolen,
-		"imzasız":             unsigned,
-		"alıcı değiştirilmiş": redirected,
+	// Her sahtecilik belirli hatayla düşer; blok iş ispatı taşır (craftBlock), ret nedeni işlemdir.
+	// Başkasının adresi biçim denetiminde (açık anahtar göndericinin adresini vermiyor), diğerleri
+	// imza doğrulamasında reddedilir.
+	for _, c := range []struct {
+		name string
+		tx   Transaction
+		want error
+	}{
+		{"tutar değiştirilmiş", tampered, ErrBadSignature},
+		{"başkasının adresi", stolen, ErrBadSender},
+		{"imzasız", unsigned, ErrBadSignature},
+		{"alıcı değiştirilmiş", redirected, ErrBadSignature},
 	} {
-		t.Run(name, func(t *testing.T) {
-			if err := tx.VerifyStateless(testParams); err == nil {
-				t.Fatal("sahte işlem doğrulandı")
+		t.Run(c.name, func(t *testing.T) {
+			if err := c.tx.VerifyStateless(testParams); !errors.Is(err, c.want) {
+				t.Fatalf("sahte işlem: %v, beklenen %v", err, c.want)
 			}
-			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address), tx})
-			if err := bc.AcceptBlock(b); err == nil {
-				t.Fatal("sahte işlem içeren blok kabul edildi")
+			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address), c.tx})
+			if err := bc.AcceptBlock(b); !errors.Is(err, c.want) {
+				t.Fatalf("sahte işlem içeren blok: %v, beklenen %v", err, c.want)
+			}
+			if !bc.rejected.has(b.Hash) {
+				t.Fatal("iş ispatı taşıyan, gövdesi geçersiz blok ret önbelleğine yazılmadı")
 			}
 		})
 	}
@@ -101,17 +111,16 @@ func TestRejectsInvalidBlocks(t *testing.T) {
 			return b
 		}, ErrBadMerkleRoot},
 		"PoW yok": {func() *Block {
+			return withoutPoW(t, craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)}))
+		}, ErrInsufficientPoW},
+		"PoW başka dönemin tohumuyla": {func() *Block {
 			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)})
-			for b.Nonce = 0; ; b.Nonce++ {
-				b.Hash = b.CalculateHash()
-				if !MeetsTarget(b.Hash, bc.Bits()) {
-					return b
-				}
-			}
+			grindWrongSeed(bc.params, b, b.Index+bc.params.PowEpochBlocks)
+			return b
 		}, ErrInsufficientPoW},
 		"zorluk düşürülmüş": {func() *Block {
 			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)})
-			if err := b.MineBlock(easierThanLimitBits()); err != nil {
+			if err := b.MineBlock(bc.params, easierThanLimitBits()); err != nil {
 				t.Fatal(err)
 			}
 			return b
@@ -213,9 +222,10 @@ func TestRejectsNonPositiveAmounts(t *testing.T) {
 		if err := tx.VerifyStateless(testParams); !errors.Is(err, ErrNonPositiveAmount) {
 			t.Fatalf("tutar %d: hata %v", amt, err)
 		}
+		// Blok iş ispatı taşır (craftBlock); ret nedeni işlemin tutarıdır.
 		b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx})
-		if err := bc.AcceptBlock(b); err == nil {
-			t.Fatalf("tutar %d kabul edildi", amt)
+		if err := bc.AcceptBlock(b); !errors.Is(err, ErrNonPositiveAmount) {
+			t.Fatalf("tutar %d: blok hatası %v, beklenen ErrNonPositiveAmount", amt, err)
 		}
 	}
 	if mustBalance(t, bc, alice.Address) != testReward || mustBalance(t, bc, bob.Address) != 0 {

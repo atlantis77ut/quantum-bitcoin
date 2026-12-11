@@ -40,7 +40,7 @@ func main() {
 	clearDataAlarm := flag.Bool("clear-data-alarm", false, "Kalıcı eksik veri alarmını (diskte olmayan ya da başlığıyla tutmayan blok gövdesi, diskte olmayan undo ya da indeks geri alma kaydı) temizler ve çıkar (disk ve bellek incelendikten sonra)")
 	mineThreads := flag.Int("mine-threads", 0, "Kazım iş parçacığı sayısı (0: tüm çekirdekler)")
 	benchHashrate := flag.Duration("bench-hashrate", 0, "Q-BTC başlığında hashrate'i bu süre ölçer, yazdırır ve çıkar (ör. 30s)")
-	mineGPU := flag.Bool("mine-gpu", false, "Kazımı OpenCL aygıtında yapar (-tags opencl ile derlenmiş olmalı)")
+	mineGPU := flag.Bool("mine-gpu", false, "Kazımı OpenCL aygıtında yapar (-tags opencl ile derlenmiş olmalı). Şu an kapalı: Autolykos v2 GPU arka ucu bağlanana kadar reddedilir")
 	gpuDevice := flag.Int("gpu-device", 0, "Kazım için OpenCL aygıtı (-gpu-list ile listelenir)")
 	gpuBatch := flag.Uint64("gpu-batch", 0, "GPU turundaki nonce sayısı (0: ~100 ms'ye ölçülerek seçilir)")
 	gpuList := flag.Bool("gpu-list", false, "OpenCL aygıtlarını listeler ve çıkar")
@@ -54,8 +54,8 @@ func main() {
 	propMbit := flag.Float64("bench-prop-mbit", 20, "-bench-propagation her düğümün yükleme hızı (Mbit/sn)")
 	propLatency := flag.Duration("bench-prop-latency", 50*time.Millisecond, "-bench-propagation bağlantı başına tek yön gecikme")
 	propTimeout := flag.Duration("bench-prop-timeout", 2*time.Minute, "-bench-propagation bir ölçümde bloğun bütün düğümlere ulaşması için beklenen en uzun süre")
-	mineGenesis := flag.Bool("mine-genesis", false, "Mainnet genesis'ini GPU ile kazar, lansman dosyasını ve lansman kaydını yazar ve çıkar (docs/LANSMAN.md §4.1; -network mainnet ve -tags opencl ister)")
-	launchPreflight := flag.Bool("launch-preflight", false, "-mine-genesis denetimlerini genesis kazmadan çalıştırır, kısa bir hashrate ölçümü yapar ve çıkar (lansmandan saatler önce ve hemen önce)")
+	mineGenesis := flag.Bool("mine-genesis", false, "Mainnet genesis'ini GPU ile kazar, lansman dosyasını ve lansman kaydını yazar ve çıkar (docs/LANSMAN.md §4.1; -network mainnet ve -tags opencl ister). Şu an kapalı: Autolykos v2 GPU arka ucu bağlanana kadar reddedilir")
+	launchPreflight := flag.Bool("launch-preflight", false, "-mine-genesis denetimlerini genesis kazmadan çalıştırır, kısa bir hashrate ölçümü yapar ve çıkar (lansmandan saatler önce ve hemen önce). Şu an kapalı: Autolykos v2 GPU arka ucu bağlanana kadar reddedilir")
 	launchBlock := flag.String("launch-block", "", "-mine-genesis: genesis mesajına girecek, bir onay almış Bitcoin bloğunun 80 baytlık başlığı (160 küçük harf hex)")
 	launchConfirmation := flag.String("launch-confirmation", "", "-mine-genesis: o bloğu onaylayan Bitcoin bloğunun 80 baytlık başlığı (160 küçük harf hex)")
 	launchReport := flag.String("launch-report", "", "-mine-genesis: yayımlanan ölçüm raporu (scripts/gpu-olcum.sh çıktısı; docs/GPU-OLCUM.md)")
@@ -84,12 +84,19 @@ func main() {
 		os.Exit(runPropBench(network.PropConfig{Txs: *propTxs, Hops: *propHops, Topology: *propTopo, Mbit: *propMbit,
 			Latency: *propLatency, Timeout: *propTimeout}, *benchRuns, *benchOut))
 	}
+	if *mineGenesis && *launchPreflight {
+		slog.Error("-mine-genesis ve -launch-preflight birlikte verilemez: ön-uçuş genesis kazmaz")
+		os.Exit(2)
+	}
+	// PoW geçişinin ara durumu (gpurefuse.go): bağlı OpenCL arka ucu eski SHA256d çekirdeğidir ve
+	// Autolykos v2 için geçerli nonce bulamaz. GPU'ya bağlı kipler aygıt açılmadan, zincir açılmadan
+	// ve hiçbir dosya yazılmadan reddedilir.
+	if msg := gpuPowRefusal(*mineGPU, *mineGenesis, *launchPreflight); msg != "" {
+		slog.Error(msg, "ipucu", "işlemciyle kazım (-mine) ve işlemci ölçümü (-bench-hashrate) çalışır; -gpu-list aygıtları listeler")
+		os.Exit(2)
+	}
 	if *mineGenesis || *launchPreflight {
 		// Genesis kazım aracı ve ön-uçuşu (genesismine.go): zincir açılmaz, -db kullanılmaz.
-		if *mineGenesis && *launchPreflight {
-			slog.Error("-mine-genesis ve -launch-preflight birlikte verilemez: ön-uçuş genesis kazmaz")
-			os.Exit(2)
-		}
 		os.Exit(runLaunchTool(launchConfig{Preflight: *launchPreflight, Network: *netName, Block: *launchBlock,
 			Confirmation: *launchConfirmation, Report: *launchReport, Out: *launchOut, Record: *launchRecordPath,
 			Device: *gpuDevice, Batch: *gpuBatch}))
@@ -151,7 +158,7 @@ func main() {
 	if *benchHashrate != 0 {
 		// Ölçüm kazımla aynı turları kullanır; zincir açılmaz. Lansmanda açıklanan hashrate
 		// aynı komutla yeniden üretilebilir (docs/MAINNET-ONCESI.md madde 6a).
-		measure := func() (float64, error) { return core.MeasureHashrate(threads, *benchHashrate) }
+		measure := func() (float64, error) { return core.MeasureHashrate(params, threads, *benchHashrate) }
 		var round uint64
 		if backend != nil {
 			measure = func() (float64, error) { return core.MeasureBackendHashrate(backend, *benchHashrate) }

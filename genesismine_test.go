@@ -23,7 +23,7 @@ import (
 const (
 	testBitcoinHash      = "00000000000000000001fbea30dad96a9449de2ac465309922f20cfe2b09eb86"
 	testConfirmationHash = "00000000000000000001f07afd7e1e27a7d64535f3d62d4a98bf6156a7ad453d"
-	testGenesisHash      = "074584d485fbb4d09d5c5c9dc97f30698d46e466baee649014be8556a38bce49"
+	testGenesisHash      = "d6935fd608dd325ec2c114c36abf2fe526d0500b49509b40d0dc779da18dd05c"
 	testBitcoinTime      = 1795102857
 	testGenesisTime      = 1795103757
 )
@@ -158,7 +158,7 @@ func newLaunchFixture(t *testing.T) *launchFixture {
 		info: core.LaunchInfo{Network: "mainnet", Bits: start, PowLimitBits: floor,
 			Message: "Q-BTC mainnet genesis | BTC " + testBitcoinHash, BitcoinHash: testBitcoinHash, BitcoinTime: testBitcoinTime,
 			BitcoinConfirmationHash: testConfirmationHash, BitcoinConfirmationTime: testBitcoinTime + 343},
-		mined: &core.MinedGenesis{File: file, Hash: testGenesisHash, Timestamp: testGenesisTime, Nonce: 6, Tried: 7, Headers: 1,
+		mined: &core.MinedGenesis{File: file, Hash: testGenesisHash, Timestamp: testGenesisTime, Nonce: 2, Tried: 3, Headers: 1,
 			Started: testGenesisTime - 40, Found: testGenesisTime + 3},
 	}
 	f.cfg = launchConfig{Network: "mainnet", Block: "blok", Confirmation: "onay", Report: filepath.Join(dir, "olcum.json"),
@@ -288,11 +288,11 @@ func TestRunLaunchMine(t *testing.T) {
 	reportSum, fileSum := sha256.Sum256(reportRaw), sha256.Sum256(mined.File)
 	want := launchRecord{
 		Schema: 1, TimeUTC: "2026-11-19T15:56:02Z", Network: "mainnet", GenesisHash: testGenesisHash,
-		Timestamp: testGenesisTime, TimestampUTC: "2026-11-19T15:55:57Z", Nonce: 6,
+		Timestamp: testGenesisTime, TimestampUTC: "2026-11-19T15:55:57Z", Nonce: 2,
 		Bits: fmt.Sprintf("%08x", info.Bits), PowLimitBits: fmt.Sprintf("%08x", info.PowLimitBits),
 		Message: "Q-BTC mainnet genesis | BTC " + testBitcoinHash, BitcoinHash: testBitcoinHash, BitcoinTime: testBitcoinTime,
 		BitcoinConfirmationHash: testConfirmationHash, BitcoinConfirmationTime: testBitcoinTime + 343,
-		GenesisLagSeconds: 900, SearchStarted: testGenesisTime - 40, SearchSeconds: 43, NoncesTried: 7, HeadersTried: 1,
+		GenesisLagSeconds: 900, SearchStarted: testGenesisTime - 40, SearchSeconds: 43, NoncesTried: 3, HeadersTried: 1,
 		Device: f.devices[1], RoundSize: 1 << 24, KernelSHA256: gpu.KernelSHA256(), Commit: testCommit,
 		GoVersion: rec.GoVersion, OS: rec.OS, Arch: rec.Arch, Liboqs: rec.Liboqs,
 		ReportSHA256: hex.EncodeToString(reportSum[:]), ReportMedian: 3e9, LaunchFileSHA256: hex.EncodeToString(fileSum[:]),

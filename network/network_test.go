@@ -2,6 +2,7 @@ package network
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -143,8 +144,13 @@ func TestP2PRejectsForgedCoinbase(t *testing.T) {
 			Amount: 21_000_000 * core.Coin, IsCoinbase: true, Commitment: make([]byte, core.CoinbaseCommitmentSize),
 		}},
 	}
-	if err := forged.MineBlock(bc.Bits()); err != nil {
+	if err := forged.MineBlock(core.RegtestParams, bc.Bits()); err != nil {
 		t.Fatal(err)
+	}
+	// Blok iş ispatı taşır ve tek kusuru coinbase'idir: aynı kurallı başka bir zincir onu ErrBadCoinbase
+	// ile reddeder. Ret nedeni iş ispatı ya da zorluk olsaydı aşağıdaki denetimler yanlış nedenle geçerdi.
+	if err := newChain(t).AcceptBlock(forged); !errors.Is(err, core.ErrBadCoinbase) {
+		t.Fatalf("sahte coinbase'li blok: %v, beklenen ErrBadCoinbase", err)
 	}
 
 	conn, err := net.Dial("tcp", ln.Addr().String())
@@ -195,7 +201,7 @@ func TestP2PAcceptsValidBlock(t *testing.T) {
 		Transactions: []core.Transaction{{Sender: core.CoinbaseSender, Receiver: miner.Address, Amount: core.RegtestParams.InitialSubsidy,
 			Nonce: uint64(prev.Index + 1), IsCoinbase: true, Commitment: make([]byte, core.CoinbaseCommitmentSize)}},
 	}
-	if err := b.MineBlock(dst.Bits()); err != nil {
+	if err := b.MineBlock(core.RegtestParams, dst.Bits()); err != nil {
 		t.Fatal(err)
 	}
 

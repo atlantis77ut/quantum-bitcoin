@@ -49,8 +49,8 @@ type Params struct {
 
 	// PoW tablosu (bkz. pow.go; kararlar 2026-12-04). PowEpochBlocks tablo tohumunun değiştiği
 	// dönemin blok sayısıdır (E): tohum yükseklik / E'dir. PowTableSize Autolykos tablosunun eleman
-	// sayısıdır (N). İkisi de ağ adından ve TargetSpacing'den withPow ile türetilir. Henüz
-	// uzlaşmaya bağlı değildir: doğrulama ve kazım bugün SHA256d'dir (docs/MAINNET-ONCESI.md madde 7).
+	// sayısıdır (N). İkisi de ağ adından ve TargetSpacing'den withPow ile türetilir. Uzlaşmaya
+	// bağlıdır: isabet bu tohum ve tablo boyuyla hesaplanır (docs/MAINNET-ONCESI.md madde 7).
 	PowEpochBlocks int64
 	PowTableSize   uint32
 }
@@ -269,14 +269,20 @@ var (
 
 	// TestnetParams: herkese açık test ağı (hedef eski zorluk 4'e eşdeğer). Taban başlangıçtan
 	// 2^8 kat kolaydır: kırpma ve başlangıcın altına kolaylaşma yolu testnette sınanır.
+	//
+	// Genesis nonce'ları (testnet ve regtest) PoW geçişinde Autolykos v2 isabetine göre yeniden
+	// kazıldı (bağımsız betikle; 0'dan başlayan ilk geçerli nonce). GenesisHash blok kimliğidir
+	// (SHA256d) ve artık hedefi karşılaması gerekmez; hedefi karşılayan isabettir (vektördeki pow_hit).
+	// Hedefler (Bits, PowLimitBits) SHA256d döneminden bilerek aynen korundu: testnet başlangıç hedefi
+	// yaklaşık 2^16 isabettir.
 	TestnetParams = withEmission(&Params{
 		Name:             "testnet",
 		Bits:             0x1f00ffff,
 		PowLimitBits:     0x2000ffff,
 		GenesisTimestamp: 1794096000, // 2026-11-08T00:00:00Z
 		GenesisMessage:   "Q-BTC testnet genesis 2026-11-08",
-		GenesisNonce:     168553,
-		GenesisHash:      "00009ece2400256262b63f068e80aea26f7f6a5682a6688428783a01ace7b34c",
+		GenesisNonce:     31135,
+		GenesisHash:      "115ee75cfd0e4ab13498244a5d9f6a2ee9fd972706cf04b6a7f0254c272d07e2",
 		TargetSpacing:    60,
 	})
 
@@ -292,8 +298,8 @@ var (
 		PowLimitBits:     0x200fffff,
 		GenesisTimestamp: 1794096000,
 		GenesisMessage:   "Q-BTC regtest genesis",
-		GenesisNonce:     2,
-		GenesisHash:      "0c9f0d89a173a869e2293a062ddbf9c2a1c3c71c8dc4f7a0d2d8828ebcf6e79d",
+		GenesisNonce:     8,
+		GenesisHash:      "1d1ac86e67c7bce3d53e9b83eb2bb8a9eda21a8e46874712034e604a4ac4c2a5",
 		TargetSpacing:    60,
 	}))
 )

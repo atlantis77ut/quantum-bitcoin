@@ -4,7 +4,7 @@ Bu not borsalar, entegrasyonlar ve kamuya yapılan iletişim içindir. Q-BTC'nin
 
 **Sorumluluk reddi.** Bu not bir güvence değildir; proje ekibinin bilinen riskler hakkındaki değerlendirmesidir. Öneriler, her entegrasyonun kendi risk değerlendirmesinin yerini tutmaz. Pazarlama iletişiminde (ör. AB'de MiCA kapsamında) kullanılmadan önce hukuki görüş alınmalıdır.
 
-**Geçiş notu (2026-11-29).** İş ispatının SHA256d'den Autolykos v2'ye (zincire özgü sabitlerle) geçirilmesine karar verildi ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7). Kod geçiş bitene kadar SHA256d'dir; bu not bugünkü kodu anlatır ve geçiş PR'ında yeniden yazılacaktır. Geçişten sonra da geçerli kalacak olan: küçük bir ağ, hangi algoritma seçilirse seçilsin, kiralık hashrate ile ucuza saldırıya açıktır. Zincire özgü sabitler bir güvenlik önlemi değildir ve iletişimde öyle sunulmaz.
+**Geçiş notu (2026-11-29; güncelleme 2026-12-12).** İş ispatının SHA256d'den Autolykos v2'ye (zincire özgü sabitlerle) geçirilmesine karar verildi ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7). Düğüm artık Autolykos v2 ile doğrular ve kazar (madde 7, A2b); blok kimliği SHA256d(başlık) olarak kalır. Bu notun aşağıdaki gövdesi ise henüz yeniden yazılmadı ve SHA256d dönemini anlatır: kısa özetteki "SHA256d karma fonksiyonunu kullanır" cümlesi ile SHA256d donanımına ve kiralık SHA256d hashrate'ine dayanan değerlendirmeler bugünkü kodu anlatmaz. Gövde geçişin doküman adımında yeniden yazılacaktır; o zamana kadar kısa özet bu hâliyle kullanılmamalıdır. Geçişten sonra da geçerli kalan: küçük bir ağ, hangi algoritma seçilirse seçilsin, kiralık hashrate ile ucuza saldırıya açıktır. Zincire özgü sabitler bir güvenlik önlemi değildir ve iletişimde öyle sunulmaz.
 
 ## Kısa özet (iletişimde kullanılacak metin)
 

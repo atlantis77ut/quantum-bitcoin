@@ -80,24 +80,35 @@ jobs:
           go vet ./...
           go test -race -count=1 ./...
 
-      - name: Autolykos v2 ve PoW bağlaması (testler adlarıyla; başlık başına doğrulama süresi yalnızca bilgi, yarış denetimsiz)
+      - name: Autolykos v2, PoW bağlaması ve algoritma değişimi (testler adlarıyla; doğrulama süreleri yalnızca bilgi, yarış denetimsiz)
         run: |
           export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
-          # Testler yukarıdaki adımda yarış denetimiyle de koşar; burada adlarıyla görünürler ve
-          # benchmark başlık başına doğrulama süresini (ns/op) yazar. Koşucu paylaşımlı bir sanal
-          # makinedir: sayı mertebe verir, donanım ölçümü değildir. Fonksiyon ve bağlaması (core/pow.go)
-          # uzlaşmaya bağlı değildir (docs/MAINNET-ONCESI.md madde 7).
-          go test -count=1 -v -run 'Autolykos|^TestPow(ChainM|Message|Seed|HitRejects|HitConcurrent|VectorFile|Params)$' \
-            -bench Autolykos ./core/ > /tmp/autolykos.log 2>&1 || { cat /tmp/autolykos.log; exit 1; }
+          # Testler yukarıdaki adımda yarış denetimiyle de koşar; burada adlarıyla görünürler.
+          # Benchmark'lar başlık başına doğrulama süresini (ns/op) ve bir senkronizasyon oturumunun en
+          # büyük penceresinin (20.000 başlık) doğrulama süresini (s/window, us/header) yazar. Koşucu
+          # paylaşımlı bir sanal makinedir: sayılar mertebe verir, donanım ölçümü değildir. Düğüm bu
+          # fonksiyonla doğrular ve kazar (docs/MAINNET-ONCESI.md madde 7, A2b); paket başına test süreleri
+          # yukarıdaki adımın "ok" satırlarındadır.
+          go test -count=1 -v \
+            -run 'Autolykos|^TestPow(ChainM|Message|Seed|HitRejects|HitConcurrent|VectorFile|Params|TestHelpers)$|^Test(CheckPoW|ChainAcrossPowEpochs|ScanNonces|MineBlock|MineRound)$' \
+            -bench 'Autolykos|PowWindow' ./core/ > /tmp/autolykos.log 2>&1 || { cat /tmp/autolykos.log; exit 1; }
           cat /tmp/autolykos.log
           # Testler ya da benchmark yeniden adlandırılıp sessizce atlanırsa adım kırmızıya döner.
           grep -F -e '--- PASS: TestAutolykosV2ErgoVector' /tmp/autolykos.log
           grep -F -e '--- PASS: TestAutolykosV2VectorFile' /tmp/autolykos.log
           grep -E '^BenchmarkAutolykosV2Hit.*ns/op' /tmp/autolykos.log
+          grep -E '^BenchmarkPowWindow.*s/window' /tmp/autolykos.log
           for test in TestPowChainM TestPowMessage TestPowSeed TestPowHitRejects TestPowHitConcurrent \
-            TestPowVectorFile TestPowParams; do
+            TestPowVectorFile TestPowParams TestPowTestHelpers TestCheckPoW TestChainAcrossPowEpochs \
+            TestScanNonces TestMineBlock TestMineRound; do
             grep -F -e "--- PASS: $test " /tmp/autolykos.log
           done
+          # Ağ katmanının ve düğüm girişinin bu geçişle gelen sınamaları da adlarıyla görünür.
+          go test -count=1 -v -run '^TestGrindMatchesConsensus$' ./network/ > /tmp/pow-diger.log 2>&1 || { cat /tmp/pow-diger.log; exit 1; }
+          go test -count=1 -v -run '^TestGPUPowRefusal$' . >> /tmp/pow-diger.log 2>&1 || { cat /tmp/pow-diger.log; exit 1; }
+          cat /tmp/pow-diger.log
+          grep -F -e '--- PASS: TestGrindMatchesConsensus ' /tmp/pow-diger.log
+          grep -F -e '--- PASS: TestGPUPowRefusal ' /tmp/pow-diger.log
 
       - name: Genesis vektörleri (Go kodunu çağırmayan Python hesabı; betiğin kendi sınamaları)
         run: |
@@ -183,7 +194,8 @@ jobs:
         run: |
           export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
           # Testler yukarıdaki adımda yarış denetimiyle de koşar; burada adlarıyla görünürler. Çekirdek
-          # düğümün kazımına ve uzlaşmaya bağlı değildir (docs/MAINNET-ONCESI.md madde 7).
+          # henüz düğümün kazımına bağlı değildir: bağlamak PoW geçişinin sonraki adımıdır
+          # (docs/MAINNET-ONCESI.md madde 7).
           go test -tags opencl -count=1 -v -run Autolykos ./gpu/ > /tmp/autolykos-gpu.log 2>&1 || { cat /tmp/autolykos-gpu.log; exit 1; }
           cat /tmp/autolykos-gpu.log
           # Testler yeniden adlandırılıp ya da aygıt bulunamayıp sessizce atlanırsa adım kırmızıya döner.
@@ -195,55 +207,83 @@ jobs:
           python3 -I scripts/autolykos_cl.py --aygit 0 --n 5000 --parca-us 10
           python3 -I scripts/autolykos_cl.py --aygit 0 --n 4099
 
-      - name: GPU çekirdeği üreteci (Python'da SHA256d doğrulaması + depodakiyle aynı mı)
+      # PoW geçişinin ara durumu (docs/MAINNET-ONCESI.md madde 7, A2b): zincirin iş ispatı Autolykos
+      # v2'dir, düğüme bağlı OpenCL arka ucu ise eski SHA256d çekirdeğidir. Çekirdeğin doğruluk testleri
+      # ve üreteci, çekirdek depodan kaldırılana kadar koşmaya devam eder; hızını ölçen adım kaldırıldı
+      # (o hız zincirin hashrate'i değildir). GPU'ya bağlı kipler (GPU ile kazım, GPU ölçümü, genesis
+      # kazım aracı ve ön-uçuşu) aşağıdaki iki adımda "açık hatayla reddedilir" diye sınanır; uçtan uca
+      # ölçüm (A/B dahil) ve lansman denetimlerinin uçtan uca sınaması Autolykos v2 arka ucu düğüme
+      # bağlanınca geri gelir.
+      - name: Eski SHA256d GPU çekirdeği üreteci (Python'da SHA256d doğrulaması + depodakiyle aynı mı)
         run: |
           python3 gpu/gen/genkernel.py /tmp/sha256d.cl
           diff -u gpu/sha256d.cl /tmp/sha256d.cl
 
-      - name: GPU çekirdeği hızı (pocl, yalnızca bilgi; gerçek GPU ölçümü değil)
-        run: |
-          export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
-          go test -tags opencl -run '^$' -bench Kernel -benchtime 3x ./gpu/
-
-      - name: Ölçüm betiği uçtan uca (pocl, kısa; A/B dahil; gerçek GPU ölçümü değil)
+      - name: Ölçüm betiği GPU ölçümünde açık hatayla durur (PoW geçişinin ara durumu; rapor yazılmaz)
         env:
           QBTC_OLCUM_SURE: 2s
           QBTC_OLCUM_TEKRAR: "2"
           QBTC_OLCUM_IZIN_CPU: "1"
           QBTC_OLCUM_CIKTI: /tmp/qbtc-olcum.json
         run: |
-          bash scripts/gpu-olcum.sh
-          python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["gpu_hashrate_mi"] is False and r["gpu"]["non_gpu_allowed"] is True, r; print(json.dumps(r, ensure_ascii=False, indent=2))' /tmp/qbtc-olcum.json
+          # Betik derler, aygıtları listeler ve GPU ölçümünde düğümün reddiyle (çıkış kodu 2) durur:
+          # eski çekirdeğin hızı ölçülmez, rapor dosyası oluşmaz.
+          # GPU arka ucu bağlanınca (ret kalkınca bu adım kırmızıya döner) yerine eski uçtan uca denetim
+          # geri gelir: betik sonuna kadar koşar (GPU, çekirdek A/B ve CPU ölçümü, rapor birleştirme) ve
+          # rapor pocl/CPU hızını GPU diye etiketlemez (gpu_hashrate_mi false, gpu.non_gpu_allowed true).
+          rc=0
+          bash scripts/gpu-olcum.sh > /tmp/qbtc-olcum.log 2>&1 || rc=$?
+          cat /tmp/qbtc-olcum.log
+          test "$rc" -eq 2
+          grep -F 'Autolykos v2 GPU arka ucu' /tmp/qbtc-olcum.log
+          grep -F -e '-mine-gpu kullan' /tmp/qbtc-olcum.log
+          grep -F '== GPU' /tmp/qbtc-olcum.log
+          if grep -F '== CPU' /tmp/qbtc-olcum.log; then exit 1; fi
+          test ! -e /tmp/qbtc-olcum.json
 
-      - name: Genesis kazım aracı bugün kazmaz (hedefler seçilmeden, bayat Bitcoin bloğuyla ya da lansmandan sonra)
+      - name: GPU ile kazım, genesis kazım aracı ve ön-uçuşu açık hatayla reddedilir (PoW geçişinin ara durumu; hiçbir şey yazılmaz)
         run: |
           export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
           go build -tags opencl -o /tmp/qbtc-launch .
           # 976600 ve 976601. Bitcoin blokları (core/launch_test.go'daki başlıklar): gerçek ve birbirine
-          # bağlı, ama artık bayat. Araç hangi durumda olursa olsun bir lansman denetiminde durmalı
-          # (çıkış kodu 2): hedefler seçilmedi, blok bayat ya da genesis zaten tanımlı.
+          # bağlı. Genesis kazım aracı ve ön-uçuşu GPU kazıcısına bağlıdır; ikisi de lansman denetimlerine
+          # girmeden, aygıt açmadan reddedilir (çıkış kodu 2). Lansman denetimlerinin kendisi (yer tutucu
+          # hedefler, bayat Bitcoin bloğu, tanımlı genesis) Go testlerinde sınanmaya devam eder.
+          # GPU arka ucu bağlanınca (ret kalkınca bu adım kırmızıya döner) yerine eski uçtan uca denetim
+          # geri gelir: iki kip de bir lansman denetiminde durur (çıkış kodu 2 ve "yer tutucu", "bayat" ya
+          # da "zaten") ve araç mainnet dışında reddedilir ("-network mainnet").
           BLOK=00800e2013576923c649c2b677f84b358bdfb2761a914377515c01000000000000000000b39d9a5eab3b9edae48949c0e6b48d3a00f04e89972146d055219f711c47cde78918ff6a73160217df4de7ca
           ONAY=0040002086eb092bfe0cf222993065c42ade49946ad9da30eafb0100000000000000000080590567edbccfab0ecc4939f86f5ff690425e8349d61ddf418abcb5a138d03de019ff6a7316021786be3bf6
           for kip in -launch-preflight -mine-genesis; do
             rc=0
-            /tmp/qbtc-launch -network mainnet "$kip" -launch-block "$BLOK" -launch-confirmation "$ONAY" \
+            timeout 120 /tmp/qbtc-launch -network mainnet "$kip" -launch-block "$BLOK" -launch-confirmation "$ONAY" \
               -launch-report /tmp/qbtc-olcum.json -launch-record /tmp/qbtc-genesis-kaydi.json > /tmp/launch.log 2>&1 || rc=$?
             cat /tmp/launch.log
             test "$rc" -eq 2
-            grep -E 'yer tutucu|bayat|zaten' /tmp/launch.log
+            grep -F 'Autolykos v2 GPU arka ucu' /tmp/launch.log
+            grep -F -e "$kip kullan" /tmp/launch.log
             test ! -e /tmp/qbtc-genesis-kaydi.json
           done
-          # Araç yalnızca mainnet içindir (varsayılan ağ testnet'tir) ve iki kip birlikte verilemez.
+          # İki kip birlikte verilemez; bu denetim retten önce gelir.
           rc=0
-          /tmp/qbtc-launch -mine-genesis -launch-block "$BLOK" -launch-confirmation "$ONAY" > /tmp/launch.log 2>&1 || rc=$?
-          cat /tmp/launch.log
-          test "$rc" -eq 2
-          grep -F -e '-network mainnet' /tmp/launch.log
-          rc=0
-          /tmp/qbtc-launch -network mainnet -mine-genesis -launch-preflight > /tmp/launch.log 2>&1 || rc=$?
+          timeout 120 /tmp/qbtc-launch -network mainnet -mine-genesis -launch-preflight > /tmp/launch.log 2>&1 || rc=$?
           cat /tmp/launch.log
           test "$rc" -eq 2
           grep -F 'birlikte verilemez' /tmp/launch.log
+          # GPU ile kazım: düğüm veri dizinini açmadan durur. Ret durdurmasaydı düğüm çalışmayı
+          # sürdürür, timeout 124 döndürürdü.
+          rc=0
+          timeout 120 /tmp/qbtc-launch -network regtest -mine-gpu -db /tmp/qbtc-gpu-ret-db > /tmp/launch.log 2>&1 || rc=$?
+          cat /tmp/launch.log
+          test "$rc" -eq 2
+          grep -F 'Autolykos v2 GPU arka ucu' /tmp/launch.log
+          grep -F -e '-mine-gpu kullan' /tmp/launch.log
+          test ! -e /tmp/qbtc-gpu-ret-db
+          # Etkilenmeyenler: aygıt listesi ve işlemci ölçümü (GPU istemeyen çalıştırma reddedilmez).
+          /tmp/qbtc-launch -gpu-list
+          /tmp/qbtc-launch -network regtest -bench-hashrate 1s -bench-runs 1 -bench-out /tmp/qbtc-cpu-olcum.json > /tmp/launch.log 2>&1 || { cat /tmp/launch.log; exit 1; }
+          cat /tmp/launch.log
+          python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["backend"] == "cpu" and r["median_hash_per_sec"] > 0, r; print(json.dumps(r, ensure_ascii=False, indent=2))' /tmp/qbtc-cpu-olcum.json
           # Hiçbir çalıştırma lansman dosyasına dokunmadı.
           git diff --exit-code -- core/mainnet.json
 

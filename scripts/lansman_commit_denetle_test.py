@@ -35,6 +35,11 @@ EASY = {"mainnet": gv.NETWORKS["mainnet"]._replace(max_target=gv.decode_bits(0x2
 LAUNCH = (ROOT / "core" / "testdata" / "launch" / "easy_mainnet.json").read_bytes().replace(b"\r\n", b"\n")
 VECTOR = (ROOT / "core" / "testdata" / "launch" / "easy_mainnet_vector.json").read_bytes().replace(b"\r\n", b"\n")
 GENESIS_HASH = json.loads(LAUNCH.decode("ascii"))["hash"]
+# Örnekteki nonce'un bir fazlasını taşıyan lansman dosyası: o nonce'ta genesis'in isabeti hedefi
+# karşılamaz (örnek 0'dan başlayan ilk geçerli nonce'u taşır; bir sonraki geçerli değildir).
+_NONCE = json.loads(LAUNCH.decode("ascii"))["nonce"]
+OTHER_NONCE = LAUNCH.replace(b'"nonce": %d,' % _NONCE, b'"nonce": %d,' % (_NONCE + 1))
+assert OTHER_NONCE != LAUNCH and json.loads(OTHER_NONCE.decode("ascii"))["nonce"] == _NONCE + 1
 SUBJECT = guard.SUBJECT_PREFIX + GENESIS_HASH
 MESSAGE = (SUBJECT + "\n").encode("ascii")
 BASE_FILES = {"core/mainnet.json": b"{}\n", "README.md": b"Q-BTC\n"}
@@ -162,7 +167,7 @@ class LaunchCommitTest(GuardTestCase):
                 self.check(base, commit)
 
     def test_base_must_hold_the_empty_launch_file(self):
-        for name, base_launch in (("satır sonu yok", b"{}"), ("CRLF", b"{}\r\n"), ("dolu", LAUNCH.replace(b'"nonce": 6', b'"nonce": 7')),
+        for name, base_launch in (("satır sonu yok", b"{}"), ("CRLF", b"{}\r\n"), ("dolu", OTHER_NONCE),
                                   ("boşluklu", b"{ }\n")):
             base, commit = self.repo.launch(base_files=dict(BASE_FILES, **{guard.LAUNCH_PATH: base_launch}))
             with self.assertRaisesRegex(guard.GuardError, "tabandaki core/mainnet.json boş lansman dosyası", msg=name):
@@ -187,8 +192,7 @@ class LaunchCommitTest(GuardTestCase):
             ("eksik alan", {guard.LAUNCH_PATH: missing}, "alanları tam olarak"),
             ("boş nesne", {guard.LAUNCH_PATH: b"{}\n"}, "mainnet.json dosyasını değiştirmiyor"),
             ("JSON değil", {guard.LAUNCH_PATH: b"genesis\n"}, "bağımsız betikten geçmedi: JSON çözülemedi"),
-            ("başka nonce", {guard.LAUNCH_PATH: LAUNCH.replace(b'"nonce": 6', b'"nonce": 7')},
-             "bağımsız betikten geçmedi: genesis özeti"),
+            ("başka nonce", {guard.LAUNCH_PATH: OTHER_NONCE}, "bağımsız betikten geçmedi: genesis isabeti"),
             ("başka özet", {guard.LAUNCH_PATH: LAUNCH.replace(GENESIS_HASH.encode("ascii"), b"0" * 64)},
              "bağımsız betikten geçmedi: hash: dosyada"),
             ("vektörde başka alıcı", {guard.VECTOR_PATH: VECTOR.replace(b'"receiver": "QBTC', b'"receiver": "QBTD')},

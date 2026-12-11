@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"math/big"
+	"math"
 )
 
 // BlockVersion desteklenen tek başlık sürümüdür.
@@ -15,18 +15,18 @@ const BlockVersion uint32 = 1
 //
 // Düzen (büyük-endian):
 //
-//	[0:8]   nonce        ┐
-//	[8:12]  version      │ ilk 64 baytlık SHA-256 bloğu: madencinin değiştirdiği
-//	[12:20] height       │ her alan (nonce, zaman) burada
-//	[20:28] timestamp    │
+//	[0:8]   nonce        ─ PoW girdisine (msg) girmez; Autolykos v2'ye nonce olarak verilir
+//	[8:12]  version      ┐
+//	[12:20] height       │
+//	[20:28] timestamp    │ PoW girdisi: msg = SHA256(etiket ‖ başlık[8:96]) (pow.go)
 //	[28:32] bits         │
-//	[32:64] prev_hash    ┘
-//	[64:96] merkle_root  ─ ikinci blok: yalnızca merkle kökü + dolgu
+//	[32:64] prev_hash    │
+//	[64:96] merkle_root  ┘
 //
-// Bitcoin ASIC'leri ilk 64 baytın ara durumunu (midstate) bir kez hesaplayıp yalnızca
-// ikinci bloktaki 4 baytlık nonce'u döndürür ve 80 baytlık mesaj dolgusu varsayar.
-// Burada nonce ilk bloktadır ve toplam uzunluk 96 bayttır; bu bir donanım testi değil,
-// tasarım gerekçesidir.
+// Blok kimliği 96 baytın tamamının SHA256d özetidir (hashHeader). İş ispatı kimlikten ayrıdır:
+// Autolykos v2 isabeti aynı 96 bayttan üretilir (pow.go) ve hedefle karşılaştırılan odur. Düzen
+// SHA256d kazımı dönemindendir (nonce ilk 64 baytlık SHA-256 bloğunda, toplam 96 bayt); PoW
+// geçişinde (docs/MAINNET-ONCESI.md madde 7) değiştirilmemiştir.
 const HeaderSize = 96
 
 var (
@@ -114,10 +114,17 @@ func (b *Block) CalculateHash() string {
 	return hex.EncodeToString(h[:])
 }
 
-// MineBlock sürümü, hedefi ve Merkle kökünü ayarlar; ardından başlık hedefi karşılayana
-// kadar nonce'u artırır. Hedef çözülemezse ErrBadBits döner. Testlerin kural dışı
-// (powLimit'ten kolay) hedeflerle blok üretebilmesi için yalnızca compact çözümü şarttır.
-func (b *Block) MineBlock(bits uint32) error {
+// MineBlock sürümü, hedefi ve Merkle kökünü ayarlar; ardından p ağında, bloğun kendi yüksekliğinde
+// (Index) isabeti hedefi karşılayan ilk nonce'u b.Nonce'tan başlayarak arar ve kimliği (Hash) yazar.
+// Tarama işlemci kazımıyla aynıdır (scanNonces: tablosuz, isabet powHitHeader'dan); tek parçacıkla
+// ve durdurulmadan çalışır, bu yüzden yalnızca kolay hedefler içindir (testler ve araçlar; düğüm Mine
+// ile kazar). Bulunan nonce burada checkPoW'dan geçirilmez: blok zincire girerken geçer.
+//
+// Hedef çözülemezse ErrBadBits, özet alanları kanonik değilse ErrBadHash, PoW girdileri geçersizse
+// (parametreler, tohum alanının dışındaki yükseklik) powHitHeader'ın hatası, b.Nonce'tan sonraki hiçbir
+// nonce hedefi karşılamıyorsa ErrInsufficientPoW döner. Testlerin kural dışı (powLimit'ten kolay)
+// hedeflerle blok üretebilmesi için yalnızca compact çözümü şarttır.
+func (b *Block) MineBlock(p *Params, bits uint32) error {
 	target, ok := compactToBig(bits)
 	if !ok {
 		return ErrBadBits
@@ -129,14 +136,17 @@ func (b *Block) MineBlock(bits uint32) error {
 	if !ok {
 		return ErrBadHash
 	}
-	v := new(big.Int)
-	for nonce := b.Nonce; ; nonce++ {
-		binary.BigEndian.PutUint64(hdr[0:8], nonce)
-		h := hashHeader(hdr[:])
-		if v.SetBytes(h[:]).Cmp(target) <= 0 {
-			b.Nonce = nonce
-			b.Hash = hex.EncodeToString(h[:])
-			return nil
-		}
+	tgt := targetBytes(target)
+	// b.Nonce'tan 2^64 - 2'ye kadar: sayaç sarmaz, aynı nonce iki kez denenmez (deneme sayısı uint64'e
+	// sığsın diye son nonce dışarıda kalır).
+	nonce, found, _, err := scanNonces(p, hdr, b.Index, b.Nonce, math.MaxUint64-b.Nonce, &tgt, nil)
+	if err != nil {
+		return err
 	}
+	if !found {
+		return ErrInsufficientPoW
+	}
+	b.Nonce = nonce
+	b.Hash = b.CalculateHash()
+	return nil
 }

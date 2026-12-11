@@ -131,8 +131,8 @@ func TestTxIndexFailedAndPrefixSwitch(t *testing.T) {
 	}
 	err := bc.activateLocked(bc.index[b3.Hash])
 	bc.mu.Unlock()
-	if err == nil || tipHash(t, bc) != b2.Hash {
-		t.Fatalf("öneke geçilmedi: %v", err)
+	if !errors.Is(err, ErrInsufficientBal) || tipHash(t, bc) != b2.Hash {
+		t.Fatalf("öneke geçilmedi: %v (beklenen ErrInsufficientBal)", err)
 	}
 	mustTx(t, bc, b1.Transactions[0].ID())
 	mustTx(t, bc, b2.Transactions[0].ID())
@@ -147,8 +147,8 @@ func TestTxIndexFailedAndPrefixSwitch(t *testing.T) {
 	storeOnly(t, bc, c1)
 	err = bc.activateLocked(bc.index[c1.Hash])
 	bc.mu.Unlock()
-	if err == nil {
-		t.Fatal("geçersiz dal kabul edildi")
+	if !errors.Is(err, ErrInsufficientBal) {
+		t.Fatalf("geçersiz dal: %v, beklenen ErrInsufficientBal", err)
 	}
 	after := chainDump(t, bc)
 	if len(before) != len(after) {

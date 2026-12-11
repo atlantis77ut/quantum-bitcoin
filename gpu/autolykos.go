@@ -49,8 +49,10 @@ type AutolykosTable struct {
 	M []byte
 }
 
-// AutolykosBackend Autolykos v2 için kapatılabilen bir tarama arka ucudur. Düğümün kazımına bağlı
-// değildir: core.MineBackend bugünkü SHA256d başlığı içindir ve bağlama uzlaşma geçişinin işidir.
+// AutolykosBackend Autolykos v2 için kapatılabilen bir tarama arka ucudur. Zincirin iş ispatı bu
+// fonksiyondur (core/pow.go), ama arka uç düğümün kazımına henüz bağlı değildir: core.MineBackend'e
+// bağlanması geçişin sonraki adımıdır (docs/MAINNET-ONCESI.md madde 7). O zamana kadar düğüm GPU ile
+// kazmaz.
 type AutolykosBackend interface {
 	// SetTable tabloyu kurar; kurulu tabloyla aynı kimlik verilirse bir şey yapmaz. Kimlik geçersizse
 	// ya da tablo aygıta sığmıyorsa hata döner ve kurulu tablo yerinde kalır. Kurma aygıtta
