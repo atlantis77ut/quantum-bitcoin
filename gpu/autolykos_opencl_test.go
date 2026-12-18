@@ -24,13 +24,7 @@ const autolykosSmallAlloc = 32 << 10
 // (QBTC_REQUIRE_OPENCL) aygıt yoksa test başarısız olur; yerelde atlanır.
 func openAutolykosTest(t *testing.T) *autolykosMiner {
 	t.Helper()
-	devs, err := Devices()
-	if err != nil || len(devs) == 0 {
-		if os.Getenv("QBTC_REQUIRE_OPENCL") != "" {
-			t.Fatalf("OpenCL aygıtı yok: %v", err)
-		}
-		t.Skipf("OpenCL aygıtı yok: %v", err)
-	}
+	requireDevices(t)
 	b, err := OpenAutolykos(testDevice(t), MinBatch)
 	if err != nil {
 		t.Fatal(err)

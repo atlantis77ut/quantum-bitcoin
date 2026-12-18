@@ -150,7 +150,7 @@ func newLaunchFixture(t *testing.T) *launchFixture {
 		dir:     dir,
 		backend: &fakeGPU{},
 		devices: []gpu.Device{{Index: 0, Name: "pocl", Type: gpu.TypeCPU, Driver: "5.0"}, dev},
-		report:  measurementReport{Schema: 1, GPUHashrate: true, CleanTree: true, GPU: &bench},
+		report:  measurementReport{Schema: measurementReportSchema, GPUHashrate: true, CleanTree: true, GPU: &bench},
 		commit:  testCommit,
 		rate:    3e9,
 	}
@@ -687,7 +687,8 @@ func TestCheckLaunchReport(t *testing.T) {
 	}{
 		{"birleşik rapor değil", func(r *measurementReport) { r.Schema = 0 }, "tanınmıyor"},
 		{"GPU bölümü yok", func(r *measurementReport) { r.GPU = nil }, "tanınmıyor"},
-		{"GPU bölümünün şeması başka", func(r *measurementReport) { r.GPU.Schema = 2 }, "tanınmıyor"},
+		{"birleşik rapor eski şemada (SHA256d çekirdeği, A/B)", func(r *measurementReport) { r.Schema = 1 }, "tanınmıyor"},
+		{"GPU bölümünün şeması başka", func(r *measurementReport) { r.GPU.Schema = 1 }, "tanınmıyor"},
 		{"CPU ölçümü", func(r *measurementReport) { r.GPU.Backend = "cpu" }, "GPU ölçümü yok"},
 		{"aygıt bilgisi yok", func(r *measurementReport) { r.GPU.Device = nil }, "GPU ölçümü yok"},
 		{"gerçek GPU ölçümü işareti yok", func(r *measurementReport) { r.GPUHashrate = false }, "gerçek bir GPU ölçümü değil"},
@@ -699,6 +700,10 @@ func TestCheckLaunchReport(t *testing.T) {
 		{"commit bilinmiyor", func(r *measurementReport) { r.GPU.Commit = "bilinmiyor" }, "temiz bir commit"},
 		{"başka çekirdek", func(r *measurementReport) { r.GPU.KernelSHA256 = strings.Repeat("0", 64) }, "çekirdek özeti"},
 		{"çekirdek özeti yok", func(r *measurementReport) { r.GPU.KernelSHA256 = "" }, "çekirdek özeti"},
+		{"regtest tablosuyla ölçülmüş", func(r *measurementReport) {
+			r.GPU.Network, r.GPU.PowTableSize = "regtest", core.RegtestParams.PowTableSize
+		}, "tablo boyu"},
+		{"tablo boyu yok", func(r *measurementReport) { r.GPU.PowTableSize = 0 }, "tablo boyu"},
 		{"tur boyu yok", func(r *measurementReport) { r.GPU.RoundSize = 0 }, "tur boyu"},
 		{"tur boyu sınırın üstünde", func(r *measurementReport) { r.GPU.RoundSize = gpu.MaxBatch + 1 }, "tur boyu"},
 		{"tur ortanca hashrate'te bir saniyeden uzun sürer", func(r *measurementReport) {
@@ -751,9 +756,8 @@ func TestLoadLaunchReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := `{"schema": 1, "not": "Q-BTC hashrate ölçümü", "gpu_hashrate_mi": true, "temiz_agac": true, "kernel": "Linux 6.8",` +
-		` "liboqs": "0.15.0", "gpu": ` + string(bench) + `, "cpu": {"schema": 1, "backend": "cpu"},` +
-		` "kernel_ab": {"ratio": 1.2}, "kernel_ab_karar": "açılmış çekirdek kalır"}` + "\n"
+	text := `{"schema": 2, "not": "Q-BTC hashrate ölçümü", "gpu_hashrate_mi": true, "temiz_agac": true, "kernel": "Linux 6.8",` +
+		` "liboqs": "0.15.0", "gpu": ` + string(bench) + `, "cpu": {"schema": 2, "backend": "cpu"}}` + "\n"
 	path := filepath.Join(f.dir, "birlesik.json")
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
@@ -763,7 +767,7 @@ func TestLoadLaunchReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := sha256.Sum256([]byte(text))
-	if sum != hex.EncodeToString(want[:]) || rep.Schema != 1 || !rep.GPUHashrate || !rep.CleanTree || rep.GPU == nil ||
+	if sum != hex.EncodeToString(want[:]) || rep.Schema != measurementReportSchema || !rep.GPUHashrate || !rep.CleanTree || rep.GPU == nil ||
 		rep.GPU.Median != 3e9 || rep.GPU.Device == nil || rep.GPU.Device.Name != "kart" || rep.GPU.RoundSize != 1<<24 {
 		t.Fatalf("rapor %+v, özet %s", rep, sum)
 	}

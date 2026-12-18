@@ -1,8 +1,11 @@
 package gpu
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"quantum-bitcoin/core"
@@ -107,9 +110,10 @@ func TestAutolykosHitBytes(t *testing.T) {
 	}
 }
 
+// Ölçüm raporundaki ve lansman kaydındaki çekirdek özeti gömülü Autolykos çekirdeğininkidir.
 func TestAutolykosKernelSHA256(t *testing.T) {
-	sum := AutolykosKernelSHA256()
-	if len(sum) != 64 || sum == KernelSHA256() {
+	want := sha256.Sum256([]byte(autolykosKernelSource))
+	if sum := KernelSHA256(); sum != hex.EncodeToString(want[:]) || !strings.Contains(autolykosKernelSource, "__kernel") {
 		t.Fatalf("çekirdek özeti %q", sum)
 	}
 }

@@ -240,6 +240,26 @@ func checkPoWDeclaredHeight(p *Params, hdr *[HeaderSize]byte) error {
 	return checkPoW(p, hdr, int64(binary.BigEndian.Uint64(hdr[headerHeightStart:headerHeightEnd])))
 }
 
+// PowJob kazım arka uçlarının (gpu paketi) girdisidir: hdr başlığının PoW girdisi (msg) ve başlıktaki
+// yükseklik alanının dönemine ait tablo tohumu. Kazım arka ucu yüksekliği taşımaz (MineBackend): yükseklik
+// başlıktan okunur ve girdi denetimi isabetle aynıdır (powInputs: yükseklik negatifse ya da tohum alanının
+// dışındaysa ErrPowHeight, dönem tanımsızsa ErrBadParams). msg ve tohum isabetin kullandığı fonksiyonlardan
+// (powMessage, PowSeed) gelir; ikinci bir serileştirici yoktur. Hata yolunda dönen tohum nil'dir.
+//
+// Uzlaşma kararı değildir: arka ucun bu girdilerle bulduğu nonce blok sayılmadan önce tek PoW giriş
+// noktasından (checkPoW, doğrulanmış yükseklikle) geçer (checkNonce).
+func PowJob(p *Params, hdr *[HeaderSize]byte) (msg [AutolykosMsgSize]byte, seed []byte, err error) {
+	if hdr == nil {
+		return msg, nil, fmt.Errorf("%w: başlık yok", ErrBadHash)
+	}
+	// 2^63'ten büyük alan negatif yüksekliğe döner ve powInputs onu ErrPowHeight ile reddeder.
+	declared := int64(binary.BigEndian.Uint64(hdr[headerHeightStart:headerHeightEnd]))
+	if seed, err = powInputs(p, hdr, declared); err != nil {
+		return msg, nil, err
+	}
+	return powMessage(hdr), seed, nil
+}
+
 // PowHit b'nin başlığının p ağında, height yüksekliğindeki Autolykos v2 isabetidir (powHitHeader).
 // Başlığı blok kimliğini üreten fonksiyon (headerBytes) kodlar; işlemler okunmaz. Blok yoksa ya da özet
 // alanları kanonik değilse (başlık kodlanamıyor) ErrBadHash döner; diğer hatalar powHitHeader'ınkilerdir.

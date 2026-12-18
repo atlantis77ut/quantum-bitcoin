@@ -19,7 +19,7 @@ import (
 // çekirdekten (powHitHeader) baştan hesaplar; tablonun 2 GiB'lık kopyası kurulmaz ve kazıcının ayrı
 // bir PoW hesabı yoktur. Bir deneme 33 adet 8200 baytlık Blake2b256'dır (CI'da çekirdek başına
 // yaklaşık 0,3 ms) ve süresi tablo boyundan bağımsızdır. İşlemci kazımı bu yüzden regtest ve küçük
-// test ağları içindir; tabloyu kuran kazıcı GPU'dadır (gpu paketi).
+// test ağları içindir; tabloyu kuran kazıcı GPU'dadır (gpu paketi, MineBackend olarak bağlanır).
 
 // MaxMineWorkers kazım iş parçacığı sayısının üst sınırıdır.
 const MaxMineWorkers = 1024
@@ -34,10 +34,9 @@ var (
 // turlar arasında aynen sürer. Bulunan her nonce CPU'da yeniden doğrulanır (checkNonce: tek PoW giriş
 // noktası); hata ya da doğrulanamayan sonuç arka ucu kalıcı olarak devre dışı bırakır.
 //
-// Bugünkü tek gerçek arka uç (gpu/opencl.go) eski SHA256d çekirdeğidir ve bu zincirin PoW'u (Autolykos
-// v2) için geçerli nonce bulamaz; düğüm onu kurmayı reddeder (main.go). Autolykos v2 arka ucunun
-// bağlanması madde 7'nin sonraki adımıdır; tasarım arayüzü değiştirmez (Scan yüksekliği ve ağı
-// taşımaz: arka uç yüksekliği başlıktaki alandan okur, ağın tablo parametrelerini kurulurken alır).
+// Gerçek arka uç Autolykos v2 OpenCL kazıcısıdır (gpu.Open, gpu/miner.go). Scan yüksekliği ve ağı
+// taşımaz: arka uç yüksekliği başlıktaki alandan okur (PowJob), ağın tablo parametrelerini kurulurken
+// alır ve tabloyu dönem değişince yeniden kurar (docs/MAINNET-ONCESI.md madde 7, B).
 type MineBackend interface {
 	// Scan başlığı [start, start+count) nonce'larıyla (taşma sarar) dener ve hedefi
 	// (büyük-endian, isabet <= hedef) karşılayan bir nonce bulursa döndürür.

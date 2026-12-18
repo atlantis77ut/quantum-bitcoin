@@ -40,7 +40,7 @@ func main() {
 	clearDataAlarm := flag.Bool("clear-data-alarm", false, "Kalıcı eksik veri alarmını (diskte olmayan ya da başlığıyla tutmayan blok gövdesi, diskte olmayan undo ya da indeks geri alma kaydı) temizler ve çıkar (disk ve bellek incelendikten sonra)")
 	mineThreads := flag.Int("mine-threads", 0, "Kazım iş parçacığı sayısı (0: tüm çekirdekler)")
 	benchHashrate := flag.Duration("bench-hashrate", 0, "Q-BTC başlığında hashrate'i bu süre ölçer, yazdırır ve çıkar (ör. 30s)")
-	mineGPU := flag.Bool("mine-gpu", false, "Kazımı OpenCL aygıtında yapar (-tags opencl ile derlenmiş olmalı). Şu an kapalı: Autolykos v2 GPU arka ucu bağlanana kadar reddedilir")
+	mineGPU := flag.Bool("mine-gpu", false, "Kazımı OpenCL aygıtında yapar (-tags opencl ile derlenmiş olmalı). Açılışta ağın Autolykos tablosunu aygıtta kurar (N = 2^26'da 2 GiB; regtest 1024 eleman)")
 	gpuDevice := flag.Int("gpu-device", 0, "Kazım için OpenCL aygıtı (-gpu-list ile listelenir)")
 	gpuBatch := flag.Uint64("gpu-batch", 0, "GPU turundaki nonce sayısı (0: ~100 ms'ye ölçülerek seçilir)")
 	gpuList := flag.Bool("gpu-list", false, "OpenCL aygıtlarını listeler ve çıkar")
@@ -54,8 +54,8 @@ func main() {
 	propMbit := flag.Float64("bench-prop-mbit", 20, "-bench-propagation her düğümün yükleme hızı (Mbit/sn)")
 	propLatency := flag.Duration("bench-prop-latency", 50*time.Millisecond, "-bench-propagation bağlantı başına tek yön gecikme")
 	propTimeout := flag.Duration("bench-prop-timeout", 2*time.Minute, "-bench-propagation bir ölçümde bloğun bütün düğümlere ulaşması için beklenen en uzun süre")
-	mineGenesis := flag.Bool("mine-genesis", false, "Mainnet genesis'ini GPU ile kazar, lansman dosyasını ve lansman kaydını yazar ve çıkar (docs/LANSMAN.md §4.1; -network mainnet ve -tags opencl ister). Şu an kapalı: Autolykos v2 GPU arka ucu bağlanana kadar reddedilir")
-	launchPreflight := flag.Bool("launch-preflight", false, "-mine-genesis denetimlerini genesis kazmadan çalıştırır, kısa bir hashrate ölçümü yapar ve çıkar (lansmandan saatler önce ve hemen önce). Şu an kapalı: Autolykos v2 GPU arka ucu bağlanana kadar reddedilir")
+	mineGenesis := flag.Bool("mine-genesis", false, "Mainnet genesis'ini GPU ile kazar, lansman dosyasını ve lansman kaydını yazar ve çıkar (docs/LANSMAN.md §4.1; -network mainnet ve -tags opencl ister)")
+	launchPreflight := flag.Bool("launch-preflight", false, "-mine-genesis denetimlerini genesis kazmadan çalıştırır, kısa bir hashrate ölçümü yapar ve çıkar (lansmandan saatler önce ve hemen önce)")
 	launchBlock := flag.String("launch-block", "", "-mine-genesis: genesis mesajına girecek, bir onay almış Bitcoin bloğunun 80 baytlık başlığı (160 küçük harf hex)")
 	launchConfirmation := flag.String("launch-confirmation", "", "-mine-genesis: o bloğu onaylayan Bitcoin bloğunun 80 baytlık başlığı (160 küçük harf hex)")
 	launchReport := flag.String("launch-report", "", "-mine-genesis: yayımlanan ölçüm raporu (scripts/gpu-olcum.sh çıktısı; docs/GPU-OLCUM.md)")
@@ -86,13 +86,6 @@ func main() {
 	}
 	if *mineGenesis && *launchPreflight {
 		slog.Error("-mine-genesis ve -launch-preflight birlikte verilemez: ön-uçuş genesis kazmaz")
-		os.Exit(2)
-	}
-	// PoW geçişinin ara durumu (gpurefuse.go): bağlı OpenCL arka ucu eski SHA256d çekirdeğidir ve
-	// Autolykos v2 için geçerli nonce bulamaz. GPU'ya bağlı kipler aygıt açılmadan, zincir açılmadan
-	// ve hiçbir dosya yazılmadan reddedilir.
-	if msg := gpuPowRefusal(*mineGPU, *mineGenesis, *launchPreflight); msg != "" {
-		slog.Error(msg, "ipucu", "işlemciyle kazım (-mine) ve işlemci ölçümü (-bench-hashrate) çalışır; -gpu-list aygıtları listeler")
 		os.Exit(2)
 	}
 	if *mineGenesis || *launchPreflight {
@@ -130,7 +123,6 @@ func main() {
 		}
 		return
 	}
-	var backend gpu.Backend
 	var benchDev *gpu.Device
 	if *mineGPU && *benchHashrate != 0 {
 		// Aygıt türü açılmadan önce denetlenir: GPU olmayan aygıtın sonucu GPU hashrate'i değildir.
@@ -146,18 +138,18 @@ func main() {
 		}
 		benchDev = &d
 	}
-	if *mineGPU {
-		backend, err = gpu.Open(*gpuDevice, *gpuBatch)
-		if err != nil {
-			slog.Error("GPU kazıcısı açılamadı", "err", err)
-			os.Exit(2)
-		}
-		defer backend.Close()
-		slog.Info("GPU kazıcısı hazır", "aygit", backend.Name(), "tur", backend.RoundSize())
-	}
 	if *benchHashrate != 0 {
 		// Ölçüm kazımla aynı turları kullanır; zincir açılmaz. Lansmanda açıklanan hashrate
-		// aynı komutla yeniden üretilebilir (docs/MAINNET-ONCESI.md madde 6a).
+		// aynı komutla yeniden üretilebilir (docs/MAINNET-ONCESI.md madde 6a). GPU ölçümü 0
+		// yüksekliğinin tablosuyla yapılır (ölçüm sıfır başlıkla tarar); tablonun kurulma süresi
+		// ölçüme girmez.
+		var backend gpu.Backend
+		if *mineGPU {
+			if backend, err = openGPU(params, *gpuDevice, *gpuBatch, 0); err != nil {
+				os.Exit(2)
+			}
+			defer backend.Close()
+		}
 		measure := func() (float64, error) { return core.MeasureHashrate(params, threads, *benchHashrate) }
 		var round uint64
 		if backend != nil {
@@ -186,8 +178,8 @@ func main() {
 		}
 		return
 	}
-	if backend != nil && *mineTo == "" {
-		slog.Warn("-mine-gpu verildi ama -mine yok: kazım yapılmayacak")
+	if *mineGPU && *mineTo == "" {
+		slog.Warn("-mine-gpu verildi ama -mine yok: kazım yapılmayacak, GPU açılmayacak")
 	}
 	if *dbPath == "" {
 		*dbPath = "qbtc_" + params.Name + "_db"
@@ -212,7 +204,15 @@ func main() {
 		slog.Error("kazım iş parçacığı sayısı ayarlanamadı", "err", err)
 		os.Exit(2)
 	}
-	if backend != nil {
+	if *mineGPU && *mineTo != "" {
+		// İlk tablo ucun bir üstündeki bloğun dönemi içindir; dönem değişince kazıcı yeniden kurar
+		// (gpu/miner.go). Tablo aygıta sığmazsa düğüm burada durur, sessizce işlemciye düşmez.
+		backend, err := openGPU(params, *gpuDevice, *gpuBatch, bc.TipHeader().Index+1)
+		if err != nil {
+			bc.Close()
+			os.Exit(2)
+		}
+		defer backend.Close()
 		bc.SetMineBackend(backend)
 	}
 	if *mineWhileBehind {
@@ -371,6 +371,22 @@ func main() {
 	} else if saved {
 		slog.Info("havuz kaydedildi")
 	}
+}
+
+// openGPU GPU kazıcısını açar ve p ağının height yüksekliğinin tablosunu kurar; açılamazsa hatayı
+// günlüğe yazar ve döndürür (çağıran çıkış kodu 2 ile durur).
+func openGPU(p *core.Params, device int, batch uint64, height int64) (gpu.Backend, error) {
+	slog.Info("GPU kazıcısı açılıyor; Autolykos tablosu kuruluyor", "network", p.Name, "aygit", device,
+		"tablo_eleman", p.PowTableSize, "yukseklik", height)
+	start := time.Now()
+	backend, err := gpu.Open(p, device, batch, height)
+	if err != nil {
+		slog.Error("GPU kazıcısı açılamadı", "err", err, "ipucu", "-gpu-list ile aygıtları görün; tablo aygıt belleğine sığmalı")
+		return nil, err
+	}
+	slog.Info("GPU kazıcısı hazır", "aygit", backend.Name(), "tur", backend.RoundSize(),
+		"kurulum_sn", time.Since(start).Seconds())
+	return backend, nil
 }
 
 // backendClose os.Exit'ten önce (ertelenmiş çağrılar çalışmaz) GPU kaynaklarını bırakır.

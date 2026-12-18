@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Q-BTC GPU ve CPU hashrate ölçümü (docs/GPU-OLCUM.md, docs/MAINNET-ONCESI.md madde 6a).
 #
-# GEÇİŞ NOTU (docs/MAINNET-ONCESI.md madde 7, A2b): zincirin iş ispatı Autolykos v2'dir; düğüme bağlı
-# OpenCL arka ucu eski SHA256d çekirdeğidir ve düğüm -mine-gpu'yu reddeder. Betik bu yüzden GPU
-# ölçümü adımında düğümün hata iletisiyle ve çıkış kodu 2 ile durur, rapor yazmaz. Autolykos v2 GPU
-# arka ucu düğüme bağlanınca bu not kaldırılır.
+# Ölçülen, zincirin iş ispatıdır: Autolykos v2 (docs/MAINNET-ONCESI.md madde 7). GPU ölçümü ağın
+# tablosunu aygıtta kurar (testnet ve mainnet: 2^26 eleman, 2 GiB); hashrate tablo boyuna bağlıdır ve
+# lansman aracı yalnızca mainnet'in tablo boyuyla yapılmış ölçümü kabul eder. CPU ölçümü tablosuz
+# taramanın hızıdır (karşılaştırma içindir, lansman hedefi GPU ölçümünden seçilir).
 #
 # Kullanım (depo kökünden ya da herhangi bir yerden):
 #   bash scripts/gpu-olcum.sh
@@ -16,6 +16,9 @@
 #   QBTC_OLCUM_CIKTI       rapor dosyası (varsayılan ./qbtc-olcum-<UTC zaman>.json)
 #   QBTC_OLCUM_IZIN_CPU    1 ise GPU olmayan OpenCL aygıtına izin verilir (yalnızca CI/pocl;
 #                          sonuç GPU hashrate'i DEĞİLDİR ve raporda öyle işaretlenir)
+#   QBTC_OLCUM_AG          ölçülen ağ (varsayılan testnet; mainnet'in tablo boyu). Yalnızca CI regtest
+#                          verir: 1024 elemanlık tablo pocl'da hızla kurulur, ama o rapor lansmanda
+#                          kabul edilmez
 #
 # Betik sistem paketi kurmaz; yalnızca Go modüllerini (go.sum ile doğrulanarak) indirir ve eksik
 # önkoşulda Türkçe ipucuyla durur. Rapor
@@ -27,6 +30,7 @@ SURE="${QBTC_OLCUM_SURE:-60s}"
 TEKRAR="${QBTC_OLCUM_TEKRAR:-5}"
 CIKTI="${QBTC_OLCUM_CIKTI:-$PWD/qbtc-olcum-$(date -u +%Y%m%dT%H%M%SZ).json}"
 IZIN_CPU="${QBTC_OLCUM_IZIN_CPU:-}"
+AG="${QBTC_OLCUM_AG:-testnet}"
 case "$CIKTI" in /*) ;; *) CIKTI="$PWD/$CIKTI" ;; esac # depo köküne geçmeden önce mutlak yap
 
 hata() {
@@ -52,6 +56,7 @@ case "$KUTUPHANELER" in
 esac
 case "$DEV" in '' | *[!0-9]*) hata "QBTC_GPU_DEVICE negatif olmayan bir tamsayı olmalı: $DEV" ;; esac
 case "$TEKRAR" in '' | *[!0-9]*) hata "QBTC_OLCUM_TEKRAR pozitif bir tamsayı olmalı: $TEKRAR" ;; esac
+case "$AG" in testnet | regtest) ;; *) hata "QBTC_OLCUM_AG testnet ya da regtest olmalı: $AG" ;; esac
 
 KOK="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$KOK"
@@ -75,19 +80,15 @@ if [ -n "$IZIN_CPU" ]; then
 	echo "UYARI: QBTC_OLCUM_IZIN_CPU ayarlı; GPU olmayan aygıtın sonucu GPU hashrate'i değildir."
 fi
 
-echo "== GPU ölçümü: aygıt $DEV, 1 ısınma + $TEKRAR × $SURE"
-"$GECICI/qbtc" -network testnet -bench-hashrate "$SURE" -bench-runs "$TEKRAR" \
+echo "== GPU ölçümü ($AG): aygıt $DEV, tablo kurulumu + 1 ısınma + $TEKRAR × $SURE"
+"$GECICI/qbtc" -network "$AG" -bench-hashrate "$SURE" -bench-runs "$TEKRAR" \
 	-mine-gpu -gpu-device "$DEV" "${izin[@]}" -bench-out "$GECICI/gpu.json"
 
-echo "== CPU ölçümü: tüm çekirdekler, 1 ısınma + $TEKRAR × $SURE"
-"$GECICI/qbtc" -network testnet -bench-hashrate "$SURE" -bench-runs "$TEKRAR" -bench-out "$GECICI/cpu.json"
-
-echo "== Çekirdek A/B (döngülü / açılmış, aynı aygıt)"
-QBTC_KERNEL_AB=1 QBTC_REQUIRE_OPENCL=1 QBTC_GPU_DEVICE="$DEV" QBTC_KERNEL_AB_OUT="$GECICI/ab.json" \
-	go test -tags opencl -count=1 -run '^TestKernelAB$' -v ./gpu/
+echo "== CPU ölçümü ($AG): tüm çekirdekler, 1 ısınma + $TEKRAR × $SURE"
+"$GECICI/qbtc" -network "$AG" -bench-hashrate "$SURE" -bench-runs "$TEKRAR" -bench-out "$GECICI/cpu.json"
 
 LIBOQS="$(pkg-config --modversion liboqs 2>/dev/null || echo bilinmiyor)"
-python3 -I scripts/olcum_birlestir.py "$CIKTI" "$GECICI/gpu.json" "$GECICI/cpu.json" "$GECICI/ab.json" \
+python3 -I scripts/olcum_birlestir.py "$CIKTI" "$GECICI/gpu.json" "$GECICI/cpu.json" \
 	"$(uname -sr)" "$LIBOQS"
 echo "== Rapor: $CIKTI"
 echo "Bu dosyayı gönderin. Makine adı, kullanıcı adı ya da yol içermez."
