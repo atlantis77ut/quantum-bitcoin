@@ -243,7 +243,7 @@ jobs:
           PID=$!
           ok=0
           for _ in $(seq 1 180); do
-            if grep -F '"component":"miner"' /tmp/gpu-kazim.log | grep -qF '"index":10,'; then ok=1; break; fi
+            if grep -F '"msg":"blok kazıldı"' /tmp/gpu-kazim.log | grep -qF '"index":10,'; then ok=1; break; fi
             if ! kill -0 "$PID" 2>/dev/null; then break; fi
             sleep 1
           done
