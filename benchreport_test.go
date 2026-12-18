@@ -75,7 +75,8 @@ func TestBenchReport(t *testing.T) {
 	}
 	start, floor, _ := core.LaunchTargets(3e9, core.MainnetParams.TargetSpacing)
 	if rep.Backend != "gpu" || rep.Median != 3e9 || rep.Device == nil || rep.Device.Driver != "1.0" ||
-		rep.RoundSize != 1<<24 || rep.WarmupRuns != 1 || len(rep.KernelSHA256) != 64 ||
+		rep.RoundSize != 1<<24 || rep.WarmupRuns != 1 || rep.KernelSHA256 != gpu.KernelSHA256() ||
+		rep.Schema != 2 || rep.Network != "testnet" || rep.PowTableSize != core.TestnetParams.PowTableSize ||
 		rep.StartBits != fmt.Sprintf("0x%08x", start) || rep.FloorBits != fmt.Sprintf("0x%08x", floor) || rep.Threads != 0 {
 		t.Fatalf("rapor %+v", rep)
 	}
@@ -98,7 +99,7 @@ func TestBenchReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range []string{"schema", "commit", "device", "runs_hash_per_sec", "median_hash_per_sec",
-		"mainnet_start_bits", "mainnet_floor_bits", "reproduce", "non_gpu_allowed", "kernel_sha256"} {
+		"mainnet_start_bits", "mainnet_floor_bits", "reproduce", "non_gpu_allowed", "kernel_sha256", "pow_table_size"} {
 		if _, ok := back[k]; !ok {
 			t.Fatalf("raporda %s yok", k)
 		}
@@ -109,6 +110,7 @@ func TestBenchReport(t *testing.T) {
 
 	cpu, err := newBenchReport(core.TestnetParams, nil, false, 8, 0, time.Second, []float64{1e6}, 0)
 	if err != nil || cpu.Backend != "cpu" || cpu.Device != nil || cpu.Threads != 8 || cpu.KernelSHA256 != "" ||
+		cpu.PowTableSize != core.TestnetParams.PowTableSize ||
 		!strings.Contains(cpu.Reproduce, "-mine-threads 8") || strings.Contains(cpu.Reproduce, "-mine-gpu") {
 		t.Fatalf("CPU raporu %+v %v", cpu, err)
 	}

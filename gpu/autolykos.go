@@ -1,10 +1,8 @@
 package gpu
 
 import (
-	"crypto/sha256"
 	_ "embed"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/bits"
@@ -12,15 +10,10 @@ import (
 	"quantum-bitcoin/core"
 )
 
+// autolykosKernelSource çekirdeğin kaynağıdır; özeti KernelSHA256'dır.
+//
 //go:embed autolykos.cl
 var autolykosKernelSource string
-
-// AutolykosKernelSHA256 Autolykos çekirdeğinin kaynağının (gpu/autolykos.cl) SHA-256'sıdır; ölçüm
-// raporunda commit'in yanında yer alır.
-func AutolykosKernelSHA256() string {
-	s := sha256.Sum256([]byte(autolykosKernelSource))
-	return hex.EncodeToString(s[:])
-}
 
 // Tablonun aygıttaki düzeni (gpu/autolykos.cl ile aynı olmalıdır). Eleman 32 bayttır: Blake2b256
 // çıktısının tamamı; ilk bayt saklanır ama elemana girmez. Tablo en çok autolykosMaxChunks parçaya
@@ -49,10 +42,9 @@ type AutolykosTable struct {
 	M []byte
 }
 
-// AutolykosBackend Autolykos v2 için kapatılabilen bir tarama arka ucudur. Zincirin iş ispatı bu
-// fonksiyondur (core/pow.go), ama arka uç düğümün kazımına henüz bağlı değildir: core.MineBackend'e
-// bağlanması geçişin sonraki adımıdır (docs/MAINNET-ONCESI.md madde 7). O zamana kadar düğüm GPU ile
-// kazmaz.
+// AutolykosBackend Autolykos v2 için kapatılabilen bir tarama arka ucudur (zincirin iş ispatı,
+// core/pow.go). Düğüme doğrudan bağlanmaz: Open onu core.MineBackend'i uygulayan yüze (miner.go) sarar;
+// o yüz msg'yi ve tablo tohumunu başlıktan türetir ve tabloyu SetTable ile kurar.
 type AutolykosBackend interface {
 	// SetTable tabloyu kurar; kurulu tabloyla aynı kimlik verilirse bir şey yapmaz. Kimlik geçersizse
 	// ya da tablo aygıta sığmıyorsa hata döner ve kurulu tablo yerinde kalır. Kurma aygıtta

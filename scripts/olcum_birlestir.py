@@ -1,6 +1,9 @@
 """Ölçüm parçalarını tek rapora birleştirir ve doğrular (scripts/gpu-olcum.sh çağırır).
 
-Kullanım: python3 -I olcum_birlestir.py CIKTI GPU_JSON CPU_JSON AB_JSON "UNAME -SR" LIBOQS_SURUMU
+Kullanım: python3 -I olcum_birlestir.py CIKTI GPU_JSON CPU_JSON "UNAME -SR" LIBOQS_SURUMU
+
+Şema 2: Autolykos v2 ölçümü. Parçalar ağın tablo boyunu (pow_table_size) taşır; hashrate tablo boyuna
+bağlıdır. Eski SHA256d çekirdeğinin A/B ölçümü kaldırıldı (docs/MAINNET-ONCESI.md madde 7, B).
 
 Doğrulama başarısızsa rapor yazılmaz ve çıkış kodu 1 olur: yanlış biçimli ya da anlamsız bir
 sayı sessizce yayımlanmasın.
@@ -12,6 +15,9 @@ import re
 import sys
 
 HEX_BITS = re.compile(r"^0x[0-9a-f]{8}$")
+BENCH_SCHEMA = 2  # parçaların şeması (benchreport.go benchReportSchema)
+REPORT_SCHEMA = 2  # birleşik raporun şeması (genesismine.go measurementReportSchema)
+MAINNET_TABLE_SIZE = 1 << 26  # core/params.go powTableSize; lansman aracı yalnızca bunu kabul eder
 
 
 def fail(msg):
@@ -33,7 +39,7 @@ def positive(name, v):
 
 
 def check_bench(name, r, backend):
-    if r.get("schema") != 1:
+    if r.get("schema") != BENCH_SCHEMA:
         fail("%s: bilinmeyen şema %r" % (name, r.get("schema")))
     if r.get("backend") != backend:
         fail("%s: arka uç %r, beklenen %r" % (name, r.get("backend"), backend))
@@ -51,13 +57,16 @@ def check_bench(name, r, backend):
             fail("%s: %s 0x ile 8 hex hane değil: %r" % (name, k, r.get(k)))
     if not r.get("commit") or not r.get("reproduce"):
         fail("%s: commit ya da yeniden üretme komutu yok" % name)
+    n = r.get("pow_table_size")
+    if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+        fail("%s: tablo boyu pozitif bir tamsayı değil: %r" % (name, n))
 
 
 def main():
-    if len(sys.argv) != 7:
-        fail("kullanım: olcum_birlestir.py CIKTI GPU_JSON CPU_JSON AB_JSON UNAME LIBOQS")
-    out, gpu_path, cpu_path, ab_path, uname, liboqs = sys.argv[1:]
-    gpu, cpu, ab = load(gpu_path), load(cpu_path), load(ab_path)
+    if len(sys.argv) != 6:
+        fail("kullanım: olcum_birlestir.py CIKTI GPU_JSON CPU_JSON UNAME LIBOQS")
+    out, gpu_path, cpu_path, uname, liboqs = sys.argv[1:]
+    gpu, cpu = load(gpu_path), load(cpu_path)
 
     check_bench("GPU", gpu, "gpu")
     check_bench("CPU", cpu, "cpu")
@@ -68,15 +77,13 @@ def main():
         fail("aygıt türü %r, GPU değil ve izin verilmemiş" % dev.get("type"))
     if not re.match(r"^[0-9a-f]{64}$", str(gpu.get("kernel_sha256", ""))):
         fail("çekirdek özeti eksik")
-    for k in ("loop_hash_per_sec", "unrolled_hash_per_sec", "ratio", "ratio_min", "ratio_max"):
-        positive("A/B " + k, ab.get(k))
-    if ab.get("device") != dev.get("index"):
-        fail("A/B aygıtı %r, ölçülen aygıt %r" % (ab.get("device"), dev.get("index")))
     if gpu.get("commit") != cpu.get("commit"):
         fail("GPU ve CPU ölçümleri farklı commit'lerden")
+    if gpu.get("network") != cpu.get("network") or gpu["pow_table_size"] != cpu["pow_table_size"]:
+        fail("GPU ve CPU ölçümleri farklı ağlarda (%r, %r)" % (gpu.get("network"), cpu.get("network")))
 
     report = {
-        "schema": 1,
+        "schema": REPORT_SCHEMA,
         "not": "Q-BTC hashrate ölçümü (docs/GPU-OLCUM.md). Rakamlar ortanca; ilk ölçüm ısınma olarak atıldı.",
         "gpu_hashrate_mi": dev.get("type") == "GPU" and not gpu.get("non_gpu_allowed"),
         "temiz_agac": not (gpu.get("modified") or cpu.get("modified")),
@@ -84,18 +91,18 @@ def main():
         "liboqs": liboqs,
         "gpu": gpu,
         "cpu": cpu,
-        "kernel_ab": ab,
-        "kernel_ab_karar": "açılmış çekirdek kalır" if ab["ratio"] >= 1 else
-        "oran 1'in altında: döngülü çekirdeğe dönülmeli (PR #29 karar kuralı)",
     }
     with open(out, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    print("GPU ortanca: %.4g hash/sn (yayılım %%%.1f), CPU ortanca: %.4g hash/sn, A/B oranı %.3f"
-          % (gpu["median_hash_per_sec"], gpu.get("spread_pct", 0), cpu["median_hash_per_sec"], ab["ratio"]))
+    print("GPU ortanca: %.4g hash/sn (yayılım %%%.1f), CPU ortanca (tablosuz): %.4g hash/sn, ağ %s, tablo %d eleman"
+          % (gpu["median_hash_per_sec"], gpu.get("spread_pct", 0), cpu["median_hash_per_sec"], gpu.get("network"),
+             gpu["pow_table_size"]))
     print("Mainnet önerisi: başlangıç %s, taban %s" % (gpu["mainnet_start_bits"], gpu["mainnet_floor_bits"]))
     if not report["temiz_agac"]:
         print("UYARI: derlenen ağaçta commit edilmemiş değişiklik vardı; bu rapor yayımlanmamalı, temiz commit'te yeniden ölçün.")
+    if gpu["pow_table_size"] != MAINNET_TABLE_SIZE:
+        print("UYARI: ölçüm mainnet'in tablo boyuyla (%d) yapılmadı; lansman aracı bu raporu kabul etmez." % MAINNET_TABLE_SIZE)
     if gpu.get("spread_pct", 0) > 10:
         print("UYARI: GPU ölçümleri arasında yayılım %%%.1f; makineyi boşaltıp yeniden ölçün." % gpu["spread_pct"])
 

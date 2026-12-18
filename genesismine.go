@@ -30,6 +30,11 @@ import (
 
 const launchRecordSchema = 1
 
+// measurementReportSchema scripts/olcum_birlestir.py'nin yazdığı birleşik raporun şemasıdır. 2: Autolykos
+// v2 çekirdeğinin ölçümü (GPU bölümü tablo boyunu taşır, SHA256d çekirdeğinin A/B ölçümü yok); şema 1
+// raporlar eski SHA256d çekirdeğinindir ve reddedilir.
+const measurementReportSchema = 2
+
 // Ön-uçuştaki kısa hashrate ölçümü: ısınma ölçümü atılır, ölçüm rapordaki ortancanın ±%10'u içinde
 // olmalıdır (docs/LANSMAN.md §3.4).
 const (
@@ -198,8 +203,9 @@ func loadLaunchReport(path string) (*measurementReport, string, error) {
 // (rapor da ikili de başlatıcının elindedir). Kamusal kanıt, başkalarının aynı modelde ölçümü
 // yeniden üretmesidir.
 func checkLaunchReport(rep *measurementReport, bits, limitBits uint32, kernel string) error {
-	if rep == nil || rep.Schema != 1 || rep.GPU == nil || rep.GPU.Schema != benchReportSchema {
-		return refuse("ölçüm raporu tanınmıyor: scripts/gpu-olcum.sh'in yazdığı birleşik rapor (şema 1) verilmeli")
+	if rep == nil || rep.Schema != measurementReportSchema || rep.GPU == nil || rep.GPU.Schema != benchReportSchema {
+		return refuse("ölçüm raporu tanınmıyor: scripts/gpu-olcum.sh'in yazdığı birleşik rapor (şema %d) verilmeli",
+			measurementReportSchema)
 	}
 	g := rep.GPU
 	if g.Backend != "gpu" || g.Device == nil {
@@ -214,6 +220,10 @@ func checkLaunchReport(rep *measurementReport, bits, limitBits uint32, kernel st
 	if g.KernelSHA256 != kernel {
 		return refuse("ölçüm raporundaki çekirdek özeti %q, bu ikilinin çekirdeği %s: ölçülen kazıcı bu değil", g.KernelSHA256,
 			kernel)
+	}
+	if g.PowTableSize != core.MainnetParams.PowTableSize {
+		return refuse("ölçüm raporundaki tablo boyu %d (ağ %s), mainnet'inki %d: hashrate tablo boyuna bağlıdır, ölçüm mainnet'in tablo boyunu kullanan ağda (testnet) yapılmalı",
+			g.PowTableSize, g.Network, core.MainnetParams.PowTableSize)
 	}
 	if g.RoundSize < gpu.MinBatch || g.RoundSize > gpu.MaxBatch {
 		return refuse("ölçüm raporundaki tur boyu %d geçersiz", g.RoundSize)
@@ -617,6 +627,13 @@ func launchExitCode(rec *launchRecord, err error) int {
 	return 1
 }
 
+// openMainnetGPU genesis kazımı ve ön-uçuşu için GPU kazıcısını mainnet'in 0 yüksekliğindeki tablosuyla
+// açar: genesis 0 yüksekliğindedir, ön-uçuşun ölçümü de sıfır başlıkla tarar. Tablo arama başlamadan
+// kurulur; kurma süresi T_g'den ve ölçümden önce biter.
+func openMainnetGPU(device int, batch uint64) (gpu.Backend, error) {
+	return gpu.Open(core.MainnetParams, device, batch, 0)
+}
+
 // runLaunchTool aracı gerçek ortamla çalıştırır ve çıkış kodunu döndürür.
 func runLaunchTool(cfg launchConfig) int {
 	stop := make(chan struct{})
@@ -634,7 +651,7 @@ func runLaunchTool(cfg launchConfig) int {
 		vcs:     vcsInfo,
 		newPlan: mainnetLaunchPlan,
 		devices: gpu.Devices,
-		open:    gpu.Open,
+		open:    openMainnetGPU,
 		measure: core.MeasureBackendHashrate,
 		stop:    stop,
 	}

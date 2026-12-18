@@ -17,8 +17,10 @@ import (
 // Hashrate ölçüm raporu (docs/MAINNET-ONCESI.md madde 6a, docs/GPU-OLCUM.md). Rapor kamuya
 // açıklanabilir: makine adı, kullanıcı adı, yol ya da adres içermez.
 
+// benchReportSchema 2: Autolykos v2 ölçümü, rapor ağın tablo boyunu (pow_table_size) taşır; hashrate tablo
+// boyuna bağlıdır (regtest'in 1024 elemanlık tablosu önbelleğe sığar). Şema 1 SHA256d dönemindendir.
 const (
-	benchReportSchema = 1
+	benchReportSchema = 2
 	maxBenchRuns      = 100
 )
 
@@ -32,6 +34,7 @@ type benchReport struct {
 	Arch          string      `json:"arch"`
 	KernelSHA256  string      `json:"kernel_sha256,omitempty"`
 	Network       string      `json:"network"`
+	PowTableSize  uint32      `json:"pow_table_size"`
 	Backend       string      `json:"backend"` // "gpu" ya da "cpu"
 	Device        *gpu.Device `json:"device,omitempty"`
 	NonGPUAllowed bool        `json:"non_gpu_allowed"` // true ise sonuç GPU hashrate'i değildir
@@ -135,7 +138,7 @@ func newBenchReport(params *core.Params, dev *gpu.Device, allowNonGPU bool, thre
 	r := benchReport{
 		Schema: benchReportSchema, TimeUTC: time.Now().UTC().Format(time.RFC3339),
 		Commit: commit, Modified: modified, GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Network: params.Name, RunSeconds: d.Seconds(), WarmupRuns: warmup, Runs: rates,
+		Network: params.Name, PowTableSize: params.PowTableSize, RunSeconds: d.Seconds(), WarmupRuns: warmup, Runs: rates,
 		Median: med, Min: lo, Max: hi, SpreadPct: spread,
 		StartBits: fmt.Sprintf("0x%08x", start), FloorBits: fmt.Sprintf("0x%08x", floor),
 	}

@@ -2,7 +2,7 @@
 
 Bu ölçüm, mainnet başlangıç hedefini ve tabanını seçmek için gereken hashrate'i gerçek donanımda üretir ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 6a). CI yalnızca pocl'da, yani CPU üzerinde çalışır. Oradaki rakamlar GPU hashrate'i değildir.
 
-**Geçiş notu (2026-12-12).** Zincirin iş ispatı Autolykos v2'ye geçti ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7, A2b). Düğüme bağlı OpenCL arka ucu hâlâ eski SHA256d çekirdeğidir ve bu zincir için geçerli nonce bulamaz. Bu yüzden düğüm `-mine-gpu`'yu reddeder ve `scripts/gpu-olcum.sh` GPU ölçümü adımında çıkış kodu 2 ile durur, rapor yazmaz: aşağıdaki adımlar Autolykos v2 GPU arka ucu düğüme bağlanana kadar tamamlanamaz ve bu belge o adımda güncellenecektir. İşlemci ölçümü (`-bench-hashrate`, `-mine-gpu` olmadan) çalışır, ama tablosuz taramanın hızını verir; lansman hedefinin seçileceği GPU hashrate'i değildir.
+**Geçiş notu (2026-12-18).** Zincirin iş ispatı Autolykos v2'dir ve GPU kazıcısı düğüme bağlandı ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7, B): ölçüm ağın tablosunu aygıtta kurar (testnet ve mainnet 2^26 eleman, 2 GiB; kartta en az bu kadar boş bellek gerekir) ve tablo kurulumu ölçüme girmez. Hashrate tablo boyuna bağlıdır: rapor tablo boyunu taşır (`pow_table_size`, birleşik rapor şeması 2) ve lansman aracı mainnet'in tablo boyuyla yapılmamış ölçümü reddeder; varsayılan ağ testnet'tir (`QBTC_OLCUM_AG`, yalnızca CI regtest verir). Eski SHA256d çekirdeği ve onun A/B ölçümü kaldırıldı. İşlemci ölçümü tablosuz taramanın hızıdır; lansman hedefi GPU ölçümünden seçilir. Belgenin geri kalanı D adımında yeniden yazılır.
 
 ## Ne gerekir
 
@@ -39,7 +39,7 @@ Depo kökünde, makinede başka yük yokken:
 bash scripts/gpu-olcum.sh
 ```
 
-- **Süre:** yaklaşık 15 dakika. GPU ve CPU için ayrı ayrı 1 ısınma + 5 × 60 sn, ardından çekirdek A/B ölçümü.
+- **Süre:** yaklaşık 12 dakika. GPU tablosunun kurulumu (4 GB'lık bir kartta ~10 sn), ardından GPU ve CPU için ayrı ayrı 1 ısınma + 5 × 60 sn.
 - **Birden çok aygıt:** önce `-gpu-list` çıktısına bakın, sonra aygıtı seçin:
 
   ```bash
@@ -60,8 +60,6 @@ Betik `qbtc-olcum-<UTC zaman>.json` dosyasını yazar. Bu dosyayı gönderin. Ra
   - commit (`modified` true ise ağaç kirliydi; böyle bir rapor yayımlanmaz, temiz commit'te yeniden ölçülür), Go sürümü, çekirdek kaynağının SHA-256'sı;
   - sabit tur boyuyla yeniden üretme komutu (`reproduce`);
   - mainnet önerisi: `mainnet_start_bits` (hashrate'ten, 0x1d00ffff'e kırpılmış) ve `mainnet_floor_bits`, hedef cinsinden min(başlangıç · 2^16, 0x1d00ffff).
-- **`kernel_ab`:** açılmış ve döngülü çekirdeğin aynı aygıttaki hız oranı.
-  - Karar kuralı (PR #29): oran 1'in altındaysa döngülü çekirdeğe dönülür.
 - **`gpu_hashrate_mi`:** yalnızca gerçek bir GPU ölçüldüyse true.
 
 ## Yorum
@@ -72,6 +70,7 @@ Betik `qbtc-olcum-<UTC zaman>.json` dosyasını yazar. Bu dosyayı gönderin. Ra
 - Rapor lansmanda genesis kazım aracına `-launch-report` ile verilir ([LANSMAN.md](LANSMAN.md) §4.1). Araç şu durumlarda genesis kazmaz:
   - rapor temiz bir commit'ten ya da gerçek bir GPU'dan değilse;
   - çekirdek özeti çalışan ikilininkinden farklıysa;
+  - ölçüm mainnet'in tablo boyuyla yapılmamışsa (ör. regtest);
   - mainnet hedefleri rapordaki ortancadan hesaplananlar değilse;
   - açılan aygıtın modeli ya da sürücü sürümü rapordakinden farklıysa. Bu yüzden ölçümden sonra lansmana kadar sürücü güncellenmez.
   - Araç genesis'i rapordaki tur boyuyla (`round_size`) kazar.

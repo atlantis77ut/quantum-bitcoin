@@ -1,38 +1,30 @@
-// Package gpu Q-BTC başlığı için OpenCL 1.2 referans kazıcısıdır.
-//
-// PoW geçişinin ara durumu (docs/MAINNET-ONCESI.md madde 7): zincirin iş ispatı Autolykos v2'dir.
-// Bu dosyadaki ve opencl.go'daki arka uç (Open, sha256d.cl) eski SHA256d çekirdeğidir; zincir için
-// geçerli nonce bulamaz ve düğüm onu kurmayı reddeder (kökteki gpurefuse.go). Kaldırılması ve
-// Autolykos v2 arka ucunun (autolykos.go, OpenAutolykos) düğüme bağlanması geçişin sonraki adımıdır.
-// Aşağıdaki açıklama eski çekirdeği anlatır.
+// Package gpu Q-BTC'nin iş ispatı (Autolykos v2, zincirin kendi sabitleriyle) için OpenCL 1.2
+// referans kazıcısıdır (docs/MAINNET-ONCESI.md madde 7).
 //
 // Varsayılan derlemede yalnızca saplama vardır (ErrNoOpenCL); OpenCL desteği `-tags opencl`
 // ile derlenir ve sistemde OpenCL ICD yükleyicisi ile bir sürücü gerektirir (Linux:
-// ocl-icd-libopencl1 + üretici sürücüsü ya da pocl). Kazıcı core.MineBackend'i uygular;
-// bulduğu her nonce core tarafından CPU'da yeniden doğrulanır.
+// ocl-icd-libopencl1 + üretici sürücüsü ya da pocl).
 //
-// Çekirdek (sha256d.cl, gen/genkernel.py ile üretilir) tamamen açılmıştır ve durumu
-// yazmaçlarda tutar; şablon başına sabit olan ikinci başlık bloğunun mesaj takvimini
-// konakta bir kez hesaplar ve ilk bloğun W2–W15 sözcüklerini tur başına verir. Midstate
-// yoktur: nonce ilk SHA-256 bloğundadır (core/header.go).
+// Katmanlar: çekirdek gpu/autolykos.cl'dir (tabloyu kurar, nonce tarar); AutolykosBackend onu msg,
+// hedef ve tablo kimliğiyle sürer (autolykos_opencl.go) ve bulduğu isabeti konakta
+// core.AutolykosV2Hit ile yeniden hesaplar. Düğüme bağlanan yüz Open'ın döndürdüğü Backend'dir
+// (miner.go): core.MineBackend'i uygular, msg'yi ve tablo tohumunu başlıktan türetir (core.PowJob) ve
+// dönem değişince tabloyu yeniden kurar. Bulduğu her nonce core tarafından tek PoW giriş noktasından
+// (checkPoW) yeniden doğrulanır.
 package gpu
 
 import (
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"errors"
 
 	"quantum-bitcoin/core"
 )
 
-//go:embed sha256d.cl
-var kernelSource string
-
-// KernelSHA256 kazıcının kullandığı çekirdek kaynağının (gpu/sha256d.cl) SHA-256'sıdır; ölçüm
-// raporunda commit'in yanında yer alır.
+// KernelSHA256 kazıcının kullandığı çekirdek kaynağının (gpu/autolykos.cl) SHA-256'sıdır; ölçüm
+// raporunda ve lansman kaydında commit'in yanında yer alır.
 func KernelSHA256() string {
-	s := sha256.Sum256([]byte(kernelSource))
+	s := sha256.Sum256([]byte(autolykosKernelSource))
 	return hex.EncodeToString(s[:])
 }
 
