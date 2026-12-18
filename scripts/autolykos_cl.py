@@ -12,10 +12,19 @@ GPU'da çalışır.
   python3 scripts/autolykos_cl.py --aygit 0 --n 5000 --parca-us 10
   python3 scripts/autolykos_cl.py --aygit 0 --n 67108864 --olcum 10
   python3 scripts/autolykos_cl.py --aygit 0 --ergo-vektoru
+  python3 scripts/autolykos_cl.py --aygit 0 --zincir mainnet --olcum 10
 
-Tablo tohumu ve M Ergo'nunkilerdir (zincirin kendi sabitleri kararlaştırılmadı:
-docs/MAINNET-ONCESI.md madde 7). Çıkış kodu: 0 tamam, 1 doğrulama tutmadı, 2 ortam ya da kullanım
-hatası.
+--zincir verilmezse tablo tohumu verilen yükseklik, M Ergo'nunkidir (çekirdeğin Ergo'ya karşı
+sınaması). --zincir AĞ zincirin kendi sabitleriyle sınar (docs/MAINNET-ONCESI.md madde 7): tablo boyu
+ağınkidir (mainnet ve testnet 2^26 eleman, 2 GiB; regtest 1024), M zincirin M'sidir ve tohumlar ile
+vektörler bağımsız betikten (scripts/pow_vektor.py) alınır. O ağın her vektörü için çekirdek aynı
+isabeti vermeli, tarama o nonce'u hedef = isabet ile bulmalı, hedef = isabet - 1 ile bulmamalıdır;
+vektörlerin her tohumu için tablo yeniden kurulur (mainnet'te üç tohum, ilki genesis ile 1. ve 2.
+bloğun dönemi). Lansman kartında mainnet tablosunun kurulup kurulmadığı, kurma süresi ve zincirin
+sabitleriyle hashrate düğüm derlenmeden bununla görülür; lansman ölçümünün yerini tutmaz
+(scripts/gpu-olcum.sh).
+
+Çıkış kodu: 0 tamam, 1 doğrulama tutmadı, 2 ortam ya da kullanım hatası.
 """
 import argparse
 import ctypes
@@ -50,6 +59,10 @@ MAX_N = 2 ** 31 - 1
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_KERNEL = os.path.join(os.path.dirname(HERE), "gpu", "autolykos.cl")
 DEFAULT_REFERENCE = os.path.join(HERE, "autolykos_vektor.py")
+DEFAULT_CHAIN = os.path.join(HERE, "pow_vektor.py")
+CHAIN_NETWORKS = ("mainnet", "testnet", "regtest")
+DEFAULT_N = 5000
+DEFAULT_HEIGHT = 614400
 
 
 class CLError(Exception):
@@ -301,12 +314,56 @@ class Miner:
         return [raw[32 * i:32 * i + 32] for i in range(count)]
 
 
-def load_reference(path):
-    sys.dont_write_bytecode = True  # referansı yüklemek depoda scripts/__pycache__ bırakmasın
-    spec = importlib.util.spec_from_file_location("autolykos_vektor", path)
+def load_module(name, path):
+    sys.dont_write_bytecode = True  # betiği yüklemek depoda scripts/__pycache__ bırakmasın
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError("Python betiği değil: %s" % path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def load_reference(path):
+    return load_module("autolykos_vektor", path)
+
+
+def chain_cases(pv, network):
+    """Zincirin bir ağı için kurulacak tabloları ve sınanacak vektörleri bağımsız betikten (pv:
+    scripts/pow_vektor.py) alır: (N, M, [(tohum, [(ad, msg, nonce, isabet), ...]), ...]). Tohumlar
+    vektörlerde ilk görüldükleri sırayladır; ilki 0 yüksekliğinin, yani genesis'in dönemidir."""
+    sizes = {name: table_size for name, _, table_size in pv.NETWORKS}
+    if network not in sizes:
+        raise CLError("bilinmeyen ağ: %r" % (network,))
+    groups = {}
+    for vector in pv.build()["vectors"]:
+        if vector["network"] != network:
+            continue
+        case = (vector["name"], bytes.fromhex(vector["msg"]), int(vector["nonce"], 16), bytes.fromhex(vector["hit"]))
+        groups.setdefault(bytes.fromhex(vector["seed"]), []).append(case)
+    if not groups:
+        raise CLError("%s için vektör yok" % network)
+    return sizes[network], pv.CHAIN_M, list(groups.items())
+
+
+def verify_chain_vectors(miner, cases):
+    """Kurulu tabloda zincirin vektörlerini sınar: çekirdek her vektörün isabetini vermeli, tarama o
+    nonce'u hedef = isabet ile bulmalı, hedef = isabet - 1 ile bulmamalıdır. Hata sayısını döndürür."""
+    bad = 0
+    for name, msg, nonce, want in cases:
+        if miner.hits(msg, nonce, 1)[0] != want:
+            bad += 1
+            print("  ZİNCİR VEKTÖRÜ TUTMUYOR: %s isabet" % name)
+        found, got_nonce, hit = miner.scan(msg, want, nonce, 1)
+        if not found or got_nonce != nonce or hit != want:
+            bad += 1
+            print("  ZİNCİR VEKTÖRÜ TUTMUYOR: %s tarama %r %d" % (name, found, got_nonce))
+        value = int.from_bytes(want, "big")
+        if value > 0 and miner.scan(msg, (value - 1).to_bytes(32, "big"), nonce, 1)[0]:
+            bad += 1
+            print("  ZİNCİR VEKTÖRÜ: %s isabetin altındaki hedef karşılandı" % name)
+    print("  zincir vektörleri: %d vektör denetlendi (%s)" % (len(cases), ", ".join(case[0] for case in cases)))
+    return bad
 
 
 def verify(miner, ref, n, h, m, rng):
@@ -408,17 +465,25 @@ def main(argv=None):
     parser.add_argument("--referans", default=DEFAULT_REFERENCE, metavar="DOSYA", help="bağımsız Python referansı")
     parser.add_argument("--liste", action="store_true", help="aygıtları listele ve çık")
     parser.add_argument("--aygit", type=int, default=0, metavar="I", help="aygıt indeksi (--liste)")
-    parser.add_argument("--n", type=int, default=5000, metavar="N", help="tablo boyu (eleman)")
-    parser.add_argument("--yukseklik", type=int, default=614400, metavar="H",
-                        help="tablo tohumu: 4 baytlık büyük-endian yükseklik")
+    parser.add_argument("--n", type=int, metavar="N", help="tablo boyu (eleman; varsayılan %d)" % DEFAULT_N)
+    parser.add_argument("--yukseklik", type=int, metavar="H",
+                        help="tablo tohumu: 4 baytlık büyük-endian yükseklik (varsayılan %d)" % DEFAULT_HEIGHT)
     parser.add_argument("--parca-us", type=int, metavar="K", help="parça boyunu 2^K elemana zorla")
     parser.add_argument("--dilim", type=int, default=1 << 16, metavar="E", help="kurma dilimi (eleman)")
     parser.add_argument("--tohum", type=int, default=1, help="rastgele sınama girdilerinin tohumu")
     parser.add_argument("--dogrulamasiz", action="store_true", help="referansla karşılaştırmayı atla")
     parser.add_argument("--ergo-vektoru", action="store_true",
                         help="Ergo'nun resmî vektörünü sına (N = 70.464.240, 2,1 GiB tablo)")
+    parser.add_argument("--zincir", choices=CHAIN_NETWORKS, metavar="AĞ",
+                        help="zincirin sabitleriyle sına (%s): ağın tablo boyu, zincirin M'si, bağımsız betiğin "
+                             "tohumları ve vektörleri; --n, --yukseklik ve --ergo-vektoru ile birlikte verilmez"
+                             % ", ".join(CHAIN_NETWORKS))
+    parser.add_argument("--zincir-betigi", default=DEFAULT_CHAIN, metavar="DOSYA",
+                        help="zincirin PoW vektör betiği (--zincir için)")
     parser.add_argument("--olcum", type=float, default=0.0, metavar="SN", help="tarama hızını SN saniye ölç")
     args = parser.parse_args(argv)
+    if args.zincir and (args.n is not None or args.yukseklik is not None or args.ergo_vektoru):
+        parser.error("--zincir tablo boyunu ve tohumları ağdan alır: --n, --yukseklik ve --ergo-vektoru ile birlikte verilmez")
 
     try:
         lib = load_library()
@@ -436,27 +501,53 @@ def main(argv=None):
     ref = load_reference(args.referans)
     with open(args.cekirdek, encoding="utf-8") as f:
         source = f.read()
-    n, height = args.n, args.yukseklik
+    n = DEFAULT_N if args.n is None else args.n
+    height = DEFAULT_HEIGHT if args.yukseklik is None else args.yukseklik
     if args.ergo_vektoru:
         n, height = ref.ERGO_N, ref.ERGO_HEIGHT
+    # Kurulacak tablolar: (tohum, o tabloda sınanacak zincir vektörleri ya da None).
+    m, tables = ref.ergo_m(), [(height.to_bytes(4, "big"), None)]
+    if args.zincir:
+        try:
+            pv = load_module("pow_vektor", args.zincir_betigi)
+        except (OSError, ImportError, SyntaxError) as e:
+            # Yüklenemeyen betik bir ortam ya da kullanım hatasıdır (2), doğrulama hatası (1) değil.
+            print("zincirin vektör betiği yüklenemedi (%s): %s" % (args.zincir_betigi, e), file=sys.stderr)
+            return 2
+        try:
+            n, m, tables = chain_cases(pv, args.zincir)
+        except (CLError, pv.VectorError) as e:
+            print("zincirin vektörleri alınamadı: %s" % e, file=sys.stderr)
+            return 2
+        if args.dogrulamasiz:
+            tables = tables[:1]  # yalnızca ölçüm: genesis döneminin tablosu yeter
     rng = random.Random(args.tohum)
     try:
         miner = Miner(lib, devs[args.aygit], source)
         print("aygıt %d: %s | bellek %d MiB | tek ayırma sınırı %d MiB | derleme %.1f sn" % (
             args.aygit, miner.name, miner.mem >> 20, miner.max_alloc >> 20, miner.compile_seconds))
-        h, m = height.to_bytes(4, "big"), ref.ergo_m()
-        took = miner.build_table(n, h, m, args.parca_us, args.dilim)
-        print("tablo: N = %d (%.1f MiB), 2^%d elemanlık %d parça, kurma %.2f sn (%.2f M eleman/sn)" % (
-            n, n * ELEM_BYTES / 2 ** 20, miner.shift, len(miner.chunks), took, n / took / 1e6))
-        bad = 0
+        if args.zincir:
+            print("zincir: %s, N = %d, zincirin M'si, %d tohum" % (args.zincir, n, len(tables)))
+        bad, rate_line = 0, None
+        for index, (h, cases) in enumerate(tables):
+            took = miner.build_table(n, h, m, args.parca_us, args.dilim)
+            print("tablo: tohum %s, N = %d (%.1f MiB), 2^%d elemanlık %d parça, kurma %.2f sn (%.2f M eleman/sn)" % (
+                h.hex(), n, n * ELEM_BYTES / 2 ** 20, miner.shift, len(miner.chunks), took, n / took / 1e6))
+            if not args.dogrulamasiz:
+                if index == 0:
+                    bad += verify(miner, ref, n, h, m, rng)
+                    if args.ergo_vektoru:
+                        bad += verify_ergo_vector(miner, ref)
+                if cases is not None:
+                    bad += verify_chain_vectors(miner, cases)
+            if index == 0 and args.olcum > 0:
+                # Ölçüm ilk tabloda yapılır: zincir kipinde bu genesis döneminin tablosudur.
+                batch, rate = bench(miner, args.olcum, rng)
+                rate_line = "tarama: tur boyu %d, %.2f MH/s" % (batch, rate / 1e6)
         if not args.dogrulamasiz:
-            bad = verify(miner, ref, n, h, m, rng)
-            if args.ergo_vektoru:
-                bad += verify_ergo_vector(miner, ref)
             print("doğrulama:", "TAMAM" if bad == 0 else "%d HATA" % bad)
-        if args.olcum > 0:
-            batch, rate = bench(miner, args.olcum, rng)
-            print("tarama: tur boyu %d, %.2f MH/s" % (batch, rate / 1e6))
+        if rate_line is not None:
+            print(rate_line)
     except CLError as e:
         print("hata: %s" % e, file=sys.stderr)
         return 2

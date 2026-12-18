@@ -494,6 +494,9 @@ class Launch:
             raise LaunchError("commit'teki lansman dosyası aracın kaydındaki dosya değil")
         if info["bitcoin_headers"] != [block, confirmation]:
             raise LaunchError("commit'teki Bitcoin başlıkları verilen başlıklar değil")
+        # Genesis'in kimliği (yukarıdaki özet) hedefle karşılaştırılmaz ve baştaki sıfırları taşımaz; iş
+        # ispatı isabettir. Onu bağımsız betik hesaplayıp hedefle karşılaştırdı (koruma); burada yalnızca söylenir.
+        say(self.guard.pow_line(info))
         self.check_tree(commit)
         attempt.update(durum="hazir", commit=commit)
         self.save_state(state)
@@ -516,6 +519,9 @@ class Launch:
         self.git("fetch", "-q", "origin", "+%s:%s" % (CANDIDATE_REF, CANDIDATE_REF), cwd=clone)
         commit = self.git("rev-parse", "--verify", CANDIDATE_REF + "^{commit}", cwd=clone)
         info = self.guard.check_launch_commit(str(clone), base, commit, self.networks)
+        # İkinci makinede GPU gerekmez: isabeti bağımsız betik işlemcide, tablo kurmadan hesaplar (koruma);
+        # Go testleri de vektördeki isabeti düğümün koduyla yeniden hesaplar. Sonuç satırından önce söylenir.
+        say(self.guard.pow_line(info))
         ahead = info["timestamp"] - self.shell.now()
         if ahead > MAX_AHEAD:
             raise LaunchError("T_g bu makinenin saatinden %d sn ileride (en çok %d): iki makinenin saati tutmuyor" % (ahead, MAX_AHEAD))

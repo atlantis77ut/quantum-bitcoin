@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -201,6 +203,65 @@ func (f *launchFixture) writeReport(t *testing.T) {
 	if err := os.WriteFile(f.cfg.Report, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// remeasure ölçüm raporunu verilen tur boyu ve ölçümlerle yeniden kurar; planın hedefleri o rapordan
+// hesaplanır (araç ikisinin tutmasını ister).
+func (f *launchFixture) remeasure(t *testing.T, round uint64, rates []float64) {
+	t.Helper()
+	dev := f.devices[1]
+	bench, err := newBenchReport(core.TestnetParams, &dev, false, 0, round, time.Minute, rates, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bench.Commit, bench.Modified = testCommit, false
+	start, floor, err := core.LaunchTargets(bench.Median, core.MainnetParams.TargetSpacing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.report.GPU, f.rate = &bench, bench.Median
+	f.plan.info.Bits, f.plan.info.PowLimitBits = start, floor
+	f.writeReport(t)
+}
+
+// captureLogs varsayılan günlükçüyü sınama süresince bir arabelleğe yönlendirir; dönen fonksiyon o ana
+// kadar yazılan kayıtları (JSON satırları) verir. Bu paketin sınamaları eşzamanlı koşmaz.
+func captureLogs(t *testing.T) func() []map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	prev, out, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() {
+		// SetDefault log paketinin çıktısını da yönlendirir; eski günlükçüyü geri koymak onu geri almaz.
+		slog.SetDefault(prev)
+		log.SetOutput(out)
+		log.SetFlags(flags)
+	})
+	return func() []map[string]any {
+		t.Helper()
+		var recs []map[string]any
+		for _, line := range bytes.Split(buf.Bytes(), []byte("\n")) {
+			if len(line) == 0 {
+				continue
+			}
+			var rec map[string]any
+			if err := json.Unmarshal(line, &rec); err != nil {
+				t.Fatalf("günlük satırı çözülemedi: %q: %v", line, err)
+			}
+			recs = append(recs, rec)
+		}
+		return recs
+	}
+}
+
+// logIndex mesajı prefix ile başlayan ilk kaydın sırasıdır; yoksa -1.
+func logIndex(recs []map[string]any, prefix string) int {
+	for i, r := range recs {
+		if msg, _ := r["msg"].(string); strings.HasPrefix(msg, prefix) {
+			return i
+		}
+	}
+	return -1
 }
 
 // untouched aracın hiçbir dosya yazmadığını denetler: lansman dosyası boş kalmış, kayıt ve geçici
@@ -603,6 +664,191 @@ func TestRunLaunchCheckOrder(t *testing.T) {
 	f.untouched(t, "son adımdan sonra")
 	if rec, err := runLaunch(f.cfg, f.env); err != nil || rec == nil || f.plan.mines != 1 {
 		t.Fatalf("bütün denetimler düzeltildikten sonra kazım: %+v %v", rec, err)
+	}
+}
+
+// Bir bloğun beklenen arama süresi hedeften ve hashrate'ten hesaplanır: 2^256 / (hedef + 1) / hız.
+// 0x1d00ffff hedefinde (≈ 2^224) beklenen deneme sayısı 2^48 / 65535 ≈ 4,295 milyardır: 60 sn için
+// ~71,6 MH/s gerekir, 17,4 MH/s'lik bir kartta (GTX 1050 Ti ölçümü) arama ortalama ~247 sn sürer.
+func TestLaunchSearchSeconds(t *testing.T) {
+	const tries = 4295032833.0000153 // 2^48 / 65535
+	for _, c := range []struct {
+		bits uint32
+		rate float64
+		want float64
+	}{
+		{0x1d00ffff, 17.4e6, 246.840967},
+		{0x1d00ffff, tries / 60, 60},
+		{0x1c00ffff, 256 * 17.4e6, 246.840967},
+		{0x200fffff, 16, 1.000001},
+	} {
+		if got := launchSearchSeconds(c.bits, c.rate); math.Abs(got-c.want) > 1e-6*c.want {
+			t.Errorf("bits %08x, %v hash/sn: %v sn, beklenen %v", c.bits, c.rate, got, c.want)
+		}
+	}
+	// Çözülemeyen hedef ya da geçersiz hız: süre bilinmiyor (0). Günlük içindir, hata döndürmez.
+	for _, c := range []struct {
+		bits uint32
+		rate float64
+	}{{0, 1e6}, {0x207fffff, 1e6}, {0x1d00ffff, 0}, {0x1d00ffff, -1}, {0x1d00ffff, math.NaN()}, {0x1d00ffff, math.Inf(1)}} {
+		if got := launchSearchSeconds(c.bits, c.rate); got != 0 {
+			t.Errorf("geçersiz girdi (bits %08x, %v hash/sn): %v sn", c.bits, c.rate, got)
+		}
+	}
+	// LaunchTargets ile bağ: tavanın gerektirdiğinden hızlı bir kartta başlangıç hedefi blok aralığını verir
+	// (compact kesmesi hedefi en çok 2^-15 oranında zorlaştırır) ve taban ondan kolaydır; yavaş kartta
+	// hedef tavana kırpılır (başlangıç = taban = 0x1d00ffff) ve süre aralıktan uzundur.
+	spacing := core.MainnetParams.TargetSpacing
+	fast, fastFloor, err := core.LaunchTargets(3e9, spacing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := launchSearchSeconds(fast, 3e9); fast == fastFloor || got < 0.9999*float64(spacing) || got > 1.0001*float64(spacing) {
+		t.Errorf("3e9 hash/sn: başlangıç %08x, taban %08x, %v sn; beklenen ~%d sn ve tabandan zor hedef", fast, fastFloor, got, spacing)
+	}
+	slow, slowFloor, err := core.LaunchTargets(17.4e6, spacing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := launchSearchSeconds(slow, 17.4e6); slow != 0x1d00ffff || slowFloor != slow || math.Round(got) != 247 {
+		t.Errorf("17,4e6 hash/sn: başlangıç %08x, taban %08x, %v sn; beklenen kırpılmış hedef ve ~247 sn", slow, slowFloor, got)
+	}
+}
+
+// Araç aygıtı açmadan önce tablo boyunu günlüğe yazar (açılış çekirdeği derler ve 2 GiB'lık tabloyu kurar;
+// araç o sırada sessiz kalmaz) ve aramanın beklenen süresini hedeften hesaplar. Tavana kırpılmamış hedefte
+// süre blok aralığıdır ve uyarı yoktur. Açılış süresi T_g'ye girmez ama günlükte görünür.
+func TestRunLaunchLogsTableAndSearchTime(t *testing.T) {
+	logs := captureLogs(t)
+	f := newLaunchFixture(t)
+	clock := int64(testGenesisTime + 5)
+	f.env.now = func() time.Time { return time.Unix(clock, 0) }
+	open := f.env.open
+	f.env.open = func(device int, batch uint64) (gpu.Backend, error) {
+		clock += 12 // çekirdek derlemesi ve tablo kurma
+		return open(device, batch)
+	}
+	if rec, err := runLaunch(f.cfg, f.env); err != nil || rec == nil {
+		t.Fatalf("kazım: %+v %v", rec, err)
+	}
+	recs := logs()
+	opening, passed, search := logIndex(recs, "GPU kazıcısı açılıyor"), logIndex(recs, "lansman denetimleri geçti"),
+		logIndex(recs, "genesis aranıyor")
+	if opening < 0 || passed <= opening || search <= passed {
+		t.Fatalf("günlük sırası: açılış %d, denetimler %d, arama %d", opening, passed, search)
+	}
+	table := core.MainnetParams.PowTableSize
+	if r := recs[opening]; r["tablo_eleman"] != float64(table) || r["tablo_bayt"] != float64(gpu.TableBytes(table)) ||
+		r["aygit"] != "kart" || !strings.Contains(fmt.Sprint(r["durdurma"]), "geride kalır") {
+		t.Fatalf("açılış kaydı %v", r)
+	}
+	spacing := float64(core.MainnetParams.TargetSpacing)
+	if r := recs[passed]; r["beklenen_arama_sn"] != spacing || r["gpu_acilis_sn"] != float64(12) ||
+		r["yerel_saat_eksi_t_b_sn"] != float64(testGenesisTime+5+12-testBitcoinTime) {
+		t.Fatalf("denetim kaydı %v", r)
+	}
+	if r := recs[search]; r["beklenen_sure_sn"] != spacing || r["blok_araligi_sn"] != spacing {
+		t.Fatalf("arama kaydı %v", r)
+	}
+	if i := logIndex(recs, "başlangıç hedefi mainnet tavanında"); i >= 0 {
+		t.Fatalf("kırpılmamış hedefte uyarı: %v", recs[i])
+	}
+
+	// Aygıt açılamazsa (ör. tablo aygıta sığmıyor) açılış kaydı yine yazılmıştır ve hata tablo boyunu söyler.
+	before := len(logs())
+	g := newLaunchFixture(t)
+	g.openErr = errTestOpen
+	_, err := runLaunch(g.cfg, g.env)
+	if !errors.Is(err, errTestOpen) || !strings.Contains(err.Error(), fmt.Sprintf("%d bayt", gpu.TableBytes(table))) ||
+		!strings.Contains(err.Error(), "aygıt belleğine sığmalıdır") {
+		t.Fatalf("açılamayan aygıt: %v", err)
+	}
+	if recs := logs()[before:]; logIndex(recs, "GPU kazıcısı açılıyor") < 0 || logIndex(recs, "lansman denetimleri geçti") >= 0 {
+		t.Fatalf("açılamayan aygıtın günlüğü: %v", recs)
+	}
+}
+
+// Yavaş kartta başlangıç hedefi mainnet tavanına kırpılır (başlangıç = taban): hedefi hashrate değil
+// tavan belirler ve arama blok aralığından uzun sürer. 17,4 MH/s'lik kartta (GTX 1050 Ti ölçümü) hedef
+// 0x1d00ffff, beklenen süre ~247 sn'dir. Araç bunu kazımda da ön-uçuşta da uyarıyla söyler ve beklenen
+// süreyi hedeften yazar. Uyarı bir ret değildir: araç yine kazar, ön-uçuş yine geçer.
+func TestRunLaunchWarnsWhenStartTargetIsClamped(t *testing.T) {
+	logs := captureLogs(t)
+	const (
+		round = 1 << 20
+		rate  = 17.4e6
+		want  = 247.0
+	)
+	spacing := float64(core.MainnetParams.TargetSpacing)
+	for _, preflight := range []bool{false, true} {
+		before := len(logs())
+		f := newLaunchFixture(t)
+		f.remeasure(t, round, []float64{rate, 17.3e6, 17.5e6})
+		f.cfg.Preflight = preflight
+		if info := f.plan.info; info.Bits != 0x1d00ffff || info.PowLimitBits != info.Bits {
+			t.Fatalf("%v hash/sn'de başlangıç hedefi kırpılmadı: %08x, taban %08x", rate, info.Bits, info.PowLimitBits)
+		}
+		rec, err := runLaunch(f.cfg, f.env)
+		if err != nil || (rec == nil) != preflight {
+			t.Fatalf("ön-uçuş %v: %+v %v", preflight, rec, err)
+		}
+		recs := logs()[before:]
+		warn, passed := logIndex(recs, "başlangıç hedefi mainnet tavanında"), logIndex(recs, "lansman denetimleri geçti")
+		if warn < 0 || passed < 0 {
+			t.Fatalf("ön-uçuş %v: uyarı %d, denetimler %d", preflight, warn, passed)
+		}
+		if r := recs[warn]; r["level"] != "WARN" || r["beklenen_arama_sn"] != want || r["blok_araligi_sn"] != spacing ||
+			r["rapor_ortanca_hash_per_sn"] != rate || r["baslangic_bits"] != "1d00ffff" {
+			t.Fatalf("ön-uçuş %v: uyarı kaydı %v", preflight, r)
+		}
+		if recs[passed]["beklenen_arama_sn"] != want {
+			t.Fatalf("ön-uçuş %v: denetim kaydı %v", preflight, recs[passed])
+		}
+		search := logIndex(recs, "genesis aranıyor")
+		if preflight {
+			if search >= 0 || logIndex(recs, "ön-uçuş geçti") < 0 || f.plan.mines != 0 {
+				t.Fatalf("ön-uçuş: arama kaydı %d, %d kazım", search, f.plan.mines)
+			}
+			continue
+		}
+		if search < 0 || recs[search]["beklenen_sure_sn"] != want || recs[search]["blok_araligi_sn"] != spacing ||
+			f.plan.mines != 1 || !reflect.DeepEqual(f.opened, []uint64{round}) {
+			t.Fatalf("kazım: arama kaydı %d, %d kazım, açılan tur boyları %v", search, f.plan.mines, f.opened)
+		}
+	}
+}
+
+// Aygıt açılırken (çekirdek derlemesi ve tablo kurma; kesilemeyen aygıt çağrısı) gelen durdurma açılış
+// bitince işlenir: genesis aranmaz, ön-uçuş ölçümü yapılmaz, ayrılan çıktılar geri alınır ve aygıt kapatılır.
+func TestRunLaunchStoppedWhileOpening(t *testing.T) {
+	for _, preflight := range []bool{false, true} {
+		f := newLaunchFixture(t)
+		f.cfg.Preflight = preflight
+		stop := make(chan struct{})
+		f.env.stop = stop
+		open := f.env.open
+		f.env.open = func(device int, batch uint64) (gpu.Backend, error) {
+			close(stop) // açılış sürerken Ctrl+C
+			return open(device, batch)
+		}
+		rec, err := runLaunch(f.cfg, f.env)
+		if rec != nil || !errors.Is(err, core.ErrMiningStopped) || !strings.Contains(err.Error(), "aygıt açılırken") ||
+			launchExitCode(rec, err) != 1 {
+			t.Errorf("ön-uçuş %v: %+v %v", preflight, rec, err)
+		}
+		if f.plan.mines != 0 || len(f.measured) != 0 || len(f.opened) != 1 {
+			t.Errorf("ön-uçuş %v: %d kazım, %d ölçüm, %d açılış", preflight, f.plan.mines, len(f.measured), len(f.opened))
+		}
+		f.untouched(t, "açılış sırasında durdurma")
+	}
+	// Durdurulmamış kanal aramayı engellemez.
+	f := newLaunchFixture(t)
+	f.env.stop = make(chan struct{})
+	if rec, err := runLaunch(f.cfg, f.env); err != nil || rec == nil || f.plan.mines != 1 {
+		t.Fatalf("açık kanalla kazım: %+v %v", rec, err)
+	}
+	if stopRequested(nil) {
+		t.Fatal("nil kanal durdurma sayıldı")
 	}
 }
 

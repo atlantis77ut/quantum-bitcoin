@@ -67,6 +67,26 @@ func TestAutolykosPlan(t *testing.T) {
 	}
 }
 
+// Tablonun bayt boyu eleman başına 32 bayttır: mainnet ve testnet tablosu 2 GiB, regtest tablosu 32 KiB.
+// En büyük tablo boyu 64 bitte taşmaz.
+func TestTableBytes(t *testing.T) {
+	for _, c := range []struct {
+		n    uint32
+		want uint64
+	}{
+		{0, 0},
+		{1, 32},
+		{core.RegtestParams.PowTableSize, 32 << 10},
+		{core.TestnetParams.PowTableSize, 2 << 30},
+		{core.MainnetParams.PowTableSize, 2 << 30},
+		{core.AutolykosMaxN, 32 * (1<<31 - 1)},
+	} {
+		if got := TableBytes(c.n); got != c.want {
+			t.Errorf("N %d: %d bayt, beklenen %d", c.n, got, c.want)
+		}
+	}
+}
+
 // job arabelleği: msg küçük-endian, hedef büyük-endian sözcüklerdir (gpu/autolykos.cl).
 func TestAutolykosJob(t *testing.T) {
 	var msg [core.AutolykosMsgSize]byte

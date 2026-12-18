@@ -281,9 +281,33 @@ class FlowTest(WorldTestCase):
         self.assertNotIn(commit, self.public_refs())
         self.assertEqual(attempt["durum"], "hazir")
         self.assertEqual((attempt["bitcoin"], attempt["t_b"], attempt["bitcoin_yukseklik"]), (BLOCK_HASH, BLOCK_TIME, 976600))
+        # İş ispatı blok kimliği değil isabettir (Autolykos v2): betik adayı kurarken isabeti ve hedefi,
+        # bulunan genesis'in kimliğinden sonra söyler. İsabet bağımsız betiğin vektöründekidir.
+        hit = json.loads(VECTOR.decode("ascii"))["pow_hit"]
+        pow_line = "iş ispatı isabeti %s: başlangıç hedefini (%s) karşılar" % (hit, DOC["bits"])
+        said = self.out.getvalue()
+        self.assertIn("genesis bulundu: " + DOC["hash"], said)
+        self.assertIn(pow_line, said)
+        self.assertLess(said.index("genesis bulundu: " + DOC["hash"]), said.index(pow_line))
+        self.assertLess(said.index(pow_line), said.index("aday hazır: commit " + commit))
+        self.assertNotEqual(hit, DOC["hash"])
 
+        remote_outputs = []
+        ssh = world.ssh
+
+        def recording_ssh(args):
+            result = ssh(args)
+            remote_outputs.append(result[1])
+            return result
+
+        world.ssh = recording_ssh
         world.clock.value = T_G + 100
         published = launch.yayimla(SECOND)
+        # İkinci makine de isabeti söyler, sonuç satırından önce: GPU'suz, bağımsız betiğin hesabıyla.
+        verified = [o for o in remote_outputs if lansman.VERIFIED_MARK in o]
+        self.assertEqual(len(verified), 1)
+        self.assertIn(pow_line, verified[0])
+        self.assertLess(verified[0].index(pow_line), verified[0].index(lansman.VERIFIED_MARK))
         # İkinci makine doğruladı; ancak ondan sonra imza atıldı ve dal ile etiket birlikte itildi.
         launcher_calls = [" ".join(c) for c in world.shells["lansman"].calls]
         ssh_index = next(i for i, c in enumerate(launcher_calls) if c.startswith("ssh ") and " dogrula " in c)

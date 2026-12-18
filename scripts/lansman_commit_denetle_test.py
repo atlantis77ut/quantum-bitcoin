@@ -122,6 +122,16 @@ class LaunchCommitTest(GuardTestCase):
         self.assertEqual(self.check(base, "main")["commit"], commit)
         self.assertEqual(self.check(base, "HEAD")["commit"], commit)
         self.assertIn(GENESIS_HASH, guard.describe(info))
+        # İş ispatı blok kimliği değil isabettir: koruma onu bağımsız betiğin hesabından alır ve özetinde
+        # hedefle birlikte söyler. Örneğin isabeti vektör dosyasındakidir; kimliğinden farklıdır.
+        hit = json.loads(VECTOR.decode("ascii"))["pow_hit"]
+        self.assertEqual(info["pow_hit"], hit)
+        self.assertRegex(hit, "^[0-9a-f]{64}$")
+        self.assertNotEqual(hit, GENESIS_HASH)
+        self.assertEqual(hit, gv.pv.pow_hit(gv.genesis(info["message"], info["timestamp"], int(info["bits"], 16),
+                                                       info["nonce"])[3], 0, *gv.POW_PARAMS["mainnet"]).hex())
+        self.assertIn("iş ispatı isabeti %s: başlangıç hedefini (200fffff) karşılar" % hit, guard.describe(info))
+        self.assertIn("blok kimliği hedefle karşılaştırılmaz", guard.pow_line(info))
 
     def test_real_rules_reject_the_example(self):
         # Örnek mainnet biçimlidir ama gerçek kurallarla geçersizdir (tabanı gerçek tavandan kolay).

@@ -407,6 +407,14 @@ class MainnetRulesTest(unittest.TestCase):
         with self.assertRaisesRegex(gv.VectorError, r"^timestamp: T_g \(%d\) .*t_b = %d" % (
                 BTC_976600_TIME - 1, BTC_976600_TIME)):
             gv.build_vector(mainnet_input(timestamp=BTC_976600_TIME - 1), EASY_MAINNET)
+        # Şart gerçek mainnet kurallarında da vardır: hata, isabetin hedefi karşılamamasından önce gelir
+        # (gerçek hedefte nonce aramadan görülür).
+        with self.assertRaisesRegex(gv.VectorError, r"^timestamp: T_g \(%d\) .*t_b = %d" % (
+                BTC_976600_TIME - 1, BTC_976600_TIME)):
+            gv.build_vector(mainnet_input(timestamp=BTC_976600_TIME - 1, bits="1d00ffff", pow_limit_bits="1d00ffff"))
+        # T_g = t_b gerçek kurallarda zaman şartlarından geçer: geriye yalnızca iş ispatı kalır.
+        with self.assertRaisesRegex(gv.VectorError, "^genesis isabeti .* hedefi \\(1d00ffff\\) karşılamıyor"):
+            gv.build_vector(mainnet_input(timestamp=BTC_976600_TIME, bits="1d00ffff", pow_limit_bits="1d00ffff"))
 
     def test_genesis_time_not_long_after_bitcoin_block(self):
         # Bayat bir Bitcoin bloğu geçmez: T_g - t_b en çok MAX_GENESIS_LAG saniyedir. Sınırın kendisi
@@ -511,6 +519,43 @@ class LaunchExampleTest(unittest.TestCase):
                    "bits": doc["bits"], "pow_limit_bits": doc["pow_limit_bits"], "nonce": doc["nonce"],
                    "hash": mined_vector["hash"], "bitcoin_headers": doc["bitcoin_headers"]}
         self.assertEqual(gv.serialize(rebuilt), launch_text)
+
+    def test_example_is_mined_with_the_mainnet_table(self):
+        # Prova örneğinin hedefi regtest'inki kadar kolaydır ama iş ispatı mainnet'inkidir: isabet mainnet'in
+        # tablo boyuyla (N = 2^26), 0 yüksekliğinin tohumuyla (genesis ilk dönemdedir) ve zincirin M'siyle
+        # hesaplanır. Betik mainnet dosyasında başka tablo boyuyla kazılmış bir nonce'u kabul etmez.
+        launch, vector = json.loads(self.read("easy_mainnet.json")), json.loads(self.read("easy_mainnet_vector.json"))
+        pv, bits = gv.pv, int(launch["bits"], 16)
+        target = gv.decode_bits(bits, "sınama")
+        self.assertEqual(gv.POW_PARAMS["mainnet"], (1440, 1 << 26))
+        header = gv.genesis(launch["message"], launch["timestamp"], bits, launch["nonce"])[3]
+        self.assertEqual(int.from_bytes(header[12:20], "big"), 0)
+        self.assertEqual(pv.block_id(header).hex(), launch["hash"])
+        self.assertEqual(pv.seed(0, 1440), bytes(4))
+        direct = pv.av.hit(pv.pow_message(header), header[:8], bytes(4), 1 << 26, pv.CHAIN_M)
+        self.assertEqual(direct.hex(), vector["pow_hit"])
+        self.assertEqual(pv.pow_hit(header, 0, *gv.POW_PARAMS["mainnet"]).hex(), vector["pow_hit"])
+        # Aynı başlığın regtest tablosundaki (N = 1024) ve Ergo'nun M'siyle isabeti başkadır.
+        self.assertNotEqual(pv.pow_hit(header, 0, *gv.POW_PARAMS["regtest"]).hex(), vector["pow_hit"])
+        self.assertNotEqual(pv.av.hit(pv.pow_message(header), header[:8], bytes(4), 1 << 26, pv.av.ergo_m()).hex(),
+                            vector["pow_hit"])
+
+        # Regtest tablosuyla "kazılmış" bir nonce: o tabloda hedefi karşılar, mainnet tablosunda karşılamaz.
+        inputs = {key: launch[key] for key in INPUT_KEYS}
+        inputs["bitcoin_headers"] = launch["bitcoin_headers"]
+        wrong_table = None
+        for nonce in range(2000):
+            candidate = gv.genesis(launch["message"], launch["timestamp"], bits, nonce)[3]
+            small = int.from_bytes(pv.pow_hit(candidate, 0, *gv.POW_PARAMS["regtest"]), "big")
+            real = int.from_bytes(pv.pow_hit(candidate, 0, *gv.POW_PARAMS["mainnet"]), "big")
+            if small <= target < real:
+                wrong_table = nonce
+                break
+        self.assertIsNotNone(wrong_table)
+        with self.assertRaisesRegex(gv.VectorError, "^genesis isabeti .* hedefi \\(200fffff\\) karşılamıyor"):
+            gv.build_vector(dict(inputs, nonce=wrong_table), EASY_MAINNET)
+        # Örneğin kendi nonce'u aynı girdilerle geçer: reddeden yalnızca isabettir.
+        self.assertEqual(gv.build_vector(inputs, EASY_MAINNET), vector)
 
     def test_real_rules_reject_the_example(self):
         # Örnek mainnet biçimlidir ama gerçek kurallarla geçersizdir: tabanı gerçek tavandan kolaydır.
