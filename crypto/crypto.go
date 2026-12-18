@@ -15,7 +15,7 @@ import (
 	"github.com/open-quantum-safe/liboqs-go/oqs"
 )
 
-// Algorithm Q-BTC işlemlerinde kullanılan imza algoritmasıdır (FIPS 204).
+// Algorithm KuantBTC işlemlerinde kullanılan imza algoritmasıdır (FIPS 204).
 const Algorithm = "ML-DSA-65"
 
 // ML-DSA-65 sabit boyutları (FIPS 204).
@@ -25,7 +25,7 @@ const (
 	SignatureSize = 3309
 )
 
-// AddressPrefix tüm Q-BTC adreslerinin önekidir.
+// AddressPrefix tüm KuantBTC adreslerinin önekidir (ad değişikliğinden önceki "QBTC"; uzlaşma verisidir, değişmez).
 const AddressPrefix = "QBTC"
 
 // addressHexLen adresin önekten sonraki hex uzunluğudur (20 bayt).

@@ -220,7 +220,7 @@ func (api *APIServer) handleGetBalance(w http.ResponseWriter, r *http.Request) {
 			"spendable_in_pool": c.MaturesAt == info.TipHeight+1,
 		})
 	}
-	// Tutarlar taban birim cinsindendir (1 QBTC = 10^decimals); *_qbtc gösterim içindir.
+	// Tutarlar taban birim cinsindendir (1 KUANT = 10^decimals); *_qbtc gösterim içindir (alan adları ad değişikliğinden öncekidir, API uyumu için değişmez).
 	// balance onaylı ve harcanabilir bakiyedir; immature henüz olgunlaşmamış coinbase'lerdir
 	// (her biri matures_at yüksekliğindeki blokla balance'a geçer).
 	resp := map[string]interface{}{

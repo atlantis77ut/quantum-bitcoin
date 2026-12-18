@@ -37,7 +37,7 @@
   - Kopyalar paralel gider. Ev bağlantısından birkaç eşe itilen dolu blok hiçbirine ulaşmayabilir.
   - Başarısız blok itmesi yeniden kuyruğa girmez.
 - **Saldırgan dürüst blokları ucuza doldurabilir.**
-  - Bedeli: en düşük ücretle 250 işlem, blok başına ~0,0025 QBTC; gönderen başına havuz sınırı yüzünden ~10 fonlu hesap gerekir (madenci kendi bloğunu bedava doldurur).
+  - Bedeli: en düşük ücretle 250 işlem, blok başına ~0,0025 KUANT; gönderen başına havuz sınırı yüzünden ~10 fonlu hesap gerekir (madenci kendi bloğunu bedava doldurur).
   - Sonuç: ev madencilerinin blokları seçici olarak kaybolur.
 - **Korumasız alım payı küçüktür.** Açık çözümleme payı 5'tir, grup başına 1. 5 grup yavaş gönderimle korumasız itmeleri cezasız düşürebilir.
 - Lansmanda bloklar boş olduğu için sorun testte görünmez. 60/30 sn yayılım ölçümü dolu blokla ve bu düzeltmeden sonra yapılmalıdır.

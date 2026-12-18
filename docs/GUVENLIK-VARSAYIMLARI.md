@@ -1,6 +1,6 @@
 # Güvenlik varsayımları: selfish mining ve %51 saldırısı
 
-Bu not borsalar, entegrasyonlar ve kamuya yapılan iletişim içindir. Q-BTC'nin iş ispatı (PoW) güvenliği hakkında söylenebilecekleri ve söylenmemesi gerekenleri sabitler. Ayrıntılı uzlaşma kararları: [MAINNET-ONCESI.md](MAINNET-ONCESI.md).
+Bu not borsalar, entegrasyonlar ve kamuya yapılan iletişim içindir. KuantBTC'nin iş ispatı (PoW) güvenliği hakkında söylenebilecekleri ve söylenmemesi gerekenleri sabitler. Ayrıntılı uzlaşma kararları: [MAINNET-ONCESI.md](MAINNET-ONCESI.md).
 
 **Sorumluluk reddi.** Bu not bir güvence değildir; proje ekibinin bilinen riskler hakkındaki değerlendirmesidir. Öneriler, her entegrasyonun kendi risk değerlendirmesinin yerini tutmaz. Pazarlama iletişiminde (ör. AB'de MiCA kapsamında) kullanılmadan önce hukuki görüş alınmalıdır.
 
@@ -8,9 +8,9 @@ Bu not borsalar, entegrasyonlar ve kamuya yapılan iletişim içindir. Q-BTC'nin
 
 ## Kısa özet (iletişimde kullanılacak metin)
 
-> Q-BTC'nin iş ispatı Autolykos v2'dir (Ergo'nun bellek ağırlıklı GPU iş ispatı), zincire özgü sabitlerle. Güvenlik değerlendirmemiz en kötü durumu varsayar: Autolykos donanımı (Ergo'yu kazan GPU'lar ve olası özel donanım) ve kiralanabilir GPU hashrate'i yazılım uyarlamasıyla Q-BTC'ye yönelebilir ve ağın toplam hashrate'ini kolayca aşabilir. Hiçbir zorluk ayarlama algoritması (DAA) buna karşı koruma sağlamaz. Ağın çoğunluğunu kısa süreliğine kontrol eden biri zinciri yeniden yazabilir ve çift harcama yapabilir. Q-BTC'de uzlaşma kuralı olarak bir yeniden düzenleme (reorg) derinliği sınırı ya da kontrol noktası yoktur. Onay sayısı tek başına kesinlik vermez.
+> KuantBTC'nin iş ispatı Autolykos v2'dir (Ergo'nun bellek ağırlıklı GPU iş ispatı), zincire özgü sabitlerle. Güvenlik değerlendirmemiz en kötü durumu varsayar: Autolykos donanımı (Ergo'yu kazan GPU'lar ve olası özel donanım) ve kiralanabilir GPU hashrate'i yazılım uyarlamasıyla KuantBTC'ye yönelebilir ve ağın toplam hashrate'ini kolayca aşabilir. Hiçbir zorluk ayarlama algoritması (DAA) buna karşı koruma sağlamaz. Ağın çoğunluğunu kısa süreliğine kontrol eden biri zinciri yeniden yazabilir ve çift harcama yapabilir. KuantBTC'de uzlaşma kuralı olarak bir yeniden düzenleme (reorg) derinliği sınırı ya da kontrol noktası yoktur. Onay sayısı tek başına kesinlik vermez.
 >
-> Q-BTC zorluğu her blokta ayarlar (ASERT, yarı ömür 2 saat). Bu, hashrate dalgalanmalarına hızlı uyum sağlar. Ancak "selfish mining" (bulunan blokları saklayıp stratejik yayma) stratejisinin zorluk ayarlamasını beklerken katlandığı kayıp dönemini de kısaltır.
+> KuantBTC zorluğu her blokta ayarlar (ASERT, yarı ömür 2 saat). Bu, hashrate dalgalanmalarına hızlı uyum sağlar. Ancak "selfish mining" (bulunan blokları saklayıp stratejik yayma) stratejisinin zorluk ayarlamasını beklerken katlandığı kayıp dönemini de kısaltır.
 
 İletişimde **söylenmemesi** gerekenler:
 - "Bitcoin ile aynı iş ispatı" ya da "Bitcoin'in güvenliğini paylaşır"
@@ -18,7 +18,7 @@ Bu not borsalar, entegrasyonlar ve kamuya yapılan iletişim içindir. Q-BTC'nin
 - "N onaydan sonra işlem geri alınamaz"
 - "Derin reorg alarmı yoksa işlemler güvendedir"
 - "Kuantuma dayanıklı imzalar zinciri güvenli kılar"
-- "ASIC'e dirençli" ya da "Bitcoin ASIC'leri Q-BTC'yi kazamaz"
+- "ASIC'e dirençli" ya da "Bitcoin ASIC'leri KuantBTC'yi kazamaz"
 - "Zincire özgü sabitler (ya da hazır kazıcıların ve NiceHash'in çalışmaması) saldırıyı önler"
 - "Tablo boyu ASIC/FPGA'ya karşı korur" ya da "tablo gerekirse hard fork ile büyütülür"
 
@@ -26,15 +26,15 @@ Doğru ifade: ML-DSA-65 imzaları, kabul görmüş güvenlik varsayımları alt�
 
 ## Donanım uyumluluğu
 
-İş ispatı Autolykos v2'dir: her nonce için 2^26 elemanlık (2 GiB) bir tablodan 32 eleman okunur ve toplamlarının özeti (isabet) hedefle karşılaştırılır. Tablo tohumu günde bir değişir (yükseklik / 1440); PoW girdisi ve tablonun M'si zincire özgü etiketli SHA256 özetlerinden türetilir (`QBTC-POW-MSG-v1`, `QBTC-POW-M-v1`). Blok kimliği 96 baytlık başlığın SHA256d özetidir ve iş ispatı değildir. Zincire özgü sabitler yüzünden Ergo'nun hazır kazıcıları ve NiceHash'in Autolykos pazarı bu zinciri olduğu gibi kazamaz; ama bu **bir güvenlik önlemi değildir**: sabitleri değiştirmek bir yazılım uyarlamasıdır ve kazıcı yazılımlarının açık kaynak olması onu kolaylaştırır. Tablo boyu sabittir (büyümez) ve ASIC/FPGA'ya karşı bir önlem diye sunulmaz. Hiçbir yazılım testi bir donanımın Q-BTC'yi kazamayacağını kanıtlamaz.
+İş ispatı Autolykos v2'dir: her nonce için 2^26 elemanlık (2 GiB) bir tablodan 32 eleman okunur ve toplamlarının özeti (isabet) hedefle karşılaştırılır. Tablo tohumu günde bir değişir (yükseklik / 1440); PoW girdisi ve tablonun M'si zincire özgü etiketli SHA256 özetlerinden türetilir (`QBTC-POW-MSG-v1`, `QBTC-POW-M-v1`). Blok kimliği 96 baytlık başlığın SHA256d özetidir ve iş ispatı değildir. Zincire özgü sabitler yüzünden Ergo'nun hazır kazıcıları ve NiceHash'in Autolykos pazarı bu zinciri olduğu gibi kazamaz; ama bu **bir güvenlik önlemi değildir**: sabitleri değiştirmek bir yazılım uyarlamasıdır ve kazıcı yazılımlarının açık kaynak olması onu kolaylaştırır. Tablo boyu sabittir (büyümez) ve ASIC/FPGA'ya karşı bir önlem diye sunulmaz. Hiçbir yazılım testi bir donanımın KuantBTC'yi kazamayacağını kanıtlamaz.
 
-Kullanıcı kararı (2026-11-12): referans donanım, Q-BTC başlığında ölçülmüş açık kaynak bir GPU kazıcısıdır (bugün depodaki OpenCL kazıcısı, `-mine-gpu`). Lansmandan önce bu kazıcı ve çok çekirdekli bir CPU kazıcısı yayımlanır. Başlatıcı genesis'i ve 1.–2. bloğu yalnızca bu GPU kazıcısıyla kazar; açıkladığı hashrate aynı kazıcıyla herkesçe yeniden üretilebilir. (Yayın sırası kararı, 2026-11-18, [LANSMAN.md](LANSMAN.md) §7: genesis doğrulanır doğrulanmaz yayımlanır ve 1.–2. blok yayından sonra herkese açık kazılır; başlatıcı onları kazarsa yalnızca bu GPU ile kazar, kazanması garanti değildir.) Zorluk tabanı hedef cinsinden min(başlangıç · 2^16, 0x1d00ffff ≈ 2^224) seçilir (MAINNET-ONCESI.md).
+Kullanıcı kararı (2026-11-12): referans donanım, KuantBTC başlığında ölçülmüş açık kaynak bir GPU kazıcısıdır (bugün depodaki OpenCL kazıcısı, `-mine-gpu`). Lansmandan önce bu kazıcı ve çok çekirdekli bir CPU kazıcısı yayımlanır. Başlatıcı genesis'i ve 1.–2. bloğu yalnızca bu GPU kazıcısıyla kazar; açıkladığı hashrate aynı kazıcıyla herkesçe yeniden üretilebilir. (Yayın sırası kararı, 2026-11-18, [LANSMAN.md](LANSMAN.md) §7: genesis doğrulanır doğrulanmaz yayımlanır ve 1.–2. blok yayından sonra herkese açık kazılır; başlatıcı onları kazarsa yalnızca bu GPU ile kazar, kazanması garanti değildir.) Zorluk tabanı hedef cinsinden min(başlangıç · 2^16, 0x1d00ffff ≈ 2^224) seçilir (MAINNET-ONCESI.md).
 
 Sonuçları:
 - Kartta en az 2 GiB boş bellek gerekir (tablo); 4 GB'lık bir kart yeter. Depodaki çekirdek optimize edilmedi: bugün ölçülen tek kartta (GTX 1050 Ti) 17,4–18,7 MH/s. Ticari bir Autolykos kazıcısına karşı ölçüm yapılmadı; aradaki fark, açıklanan hashrate'in kiralık ya da optimize edilmiş donanıma göre ne kadar küçük kaldığını söyler.
 - GPU bulut kiralaması ilk günden erişilebilirdir. Lansman hashrate'i küçük olduğundan erken dönemde %51 saldırısı ucuzdur.
 - Taban tavanı (0x1d00ffff ≈ 2^224) SHA256d işine göre seçilmişti ve Autolykos için henüz dondurulmadı (kullanıcı kararı bekliyor). Bugünkü tavanla, tavanın gerektirdiğinden (60 sn için ~71,6 MH/s) yavaş bir lansman kartında başlangıç hedefi tavana kırpılır ve taban ona eşittir: zorluk başlangıçtan kolaya inemez, hashrate düştüğünde bloklar süresiz yavaş kalır; bugün ölçülen kartta bloklar ~230–247 sn'de bir gelir. Tavan seçilirken ölçütlerden biri lansman kartıyla başlangıç/taban oranının en az 2^4 olmasıdır (zincir takvimin ~8 saat gerisine düşmeden taban dolmaz).
-- Güvenlik varsayımı yine en kötü durumdur: uyumlu Autolykos hashrate'i (sabitleri uyarlanmış Ergo kazıcıları, kiralık GPU'lar, olası özel donanım) Q-BTC'ye yönelebilir.
+- Güvenlik varsayımı yine en kötü durumdur: uyumlu Autolykos hashrate'i (sabitleri uyarlanmış Ergo kazıcıları, kiralık GPU'lar, olası özel donanım) KuantBTC'ye yönelebilir.
 
 ## Selfish mining
 
@@ -50,21 +50,21 @@ Burada γ, iki dal yarıştığında dürüst hashrate'in saldırganın dalında
 - γ 1'e yaklaştıkça eşik **sıfıra iner**: ağa iyi bağlı bir saldırgan her büyüklükte kâr edebilir.
 - Optimal stratejiler üzerine sonraki çalışmalar (Sapirshtein vd.) eşiğin bu basit modeldekinden düşük olduğunu gösterir; ağ gecikmesi hesaba katıldığında kârlılık eşiği tamamen ortadan kalkabilir. İletişimde kesin bir güvenli yüzde verilmemelidir.
 
-**Q-BTC'de γ büyük olabilir.**
+**KuantBTC'de γ büyük olabilir.**
 - Ağ küçüktür ve eş keşfi yoktur (yalnızca `-peer`). Birçok düğümün yapılandırılmış eşi olan bir havuz operatörü, yarışlarda dürüst düğümlerin çoğuna önce ulaşabilir.
 - Korunan bağlantı yuvaları, ucu uzatan yeni bloğu ilk getiren 8 adres grubuna verilir (network/peers.go). Dürüst bloğu görür görmez saklı bloğunu yayan bir saldırgan bu yuvaları kazanabilir.
 - 60 sn blok süresi ve büyük ML-DSA imzaları yayılım gecikmesinin payını artırır. Bu madde ölçülmemiştir.
 
 **Eşitlik kuralı işe dayalıdır.**
-- Q-BTC dalları blok sayısıyla değil, birikmiş işle karşılaştırır. Tam eşit işte ilk görülen kalır (core/chain.go).
+- KuantBTC dalları blok sayısıyla değil, birikmiş işle karşılaştırır. Tam eşit işte ilk görülen kalır (core/chain.go).
 - Hedef yalnızca ebeveynin zaman damgasına bağlı olduğundan tam eşitlik pratikte yalnızca kardeş bloklarda oluşur.
 - İki ya da daha uzun eşit uzunluklu dalda hangisinin daha çok iş taşıdığını blokların zaman damgaları belirler. Saldırgan gizli bloklarının damgalarını MTP'ye doğru geriye atarak torunlarını zorlaştırabilir ve dalına birkaç yüzde fazla iş kazandırabilir. İleri, FTL'ye doğru atmak işi azaltır. Etki blok başına yaklaşık 2^(Δ/7200)'dür; Δ, damganın dürüst rakibine göre ne kadar geride olduğudur ve MTP ile sınırlıdır (60 sn'lik blokta birkaç dakika, ~%3–4). Etki birikmez, çünkü her bloğun hedefi yalnızca ebeveyninin damgasına bağlıdır. Kazanç bedava da değildir: daha zor blok orantılı olarak daha fazla hash ister. Kazanç yalnızca aynı blok sayısındaki işe dayalı eşitlik bozmada ortaya çıkar.
 - Bu, ısrarcı (stubborn) türü stratejilere yarar. Nicel etkisi ölçülmemiştir.
 
 **Hızlı DAA'nın etkisi.**
 - Selfish mining yetim bloklar yüzünden ağın blok üretim hızını düşürür. Zorluk uyum sağlayana kadar saldırganın birim zamandaki geliri, dürüst kazsaydı alacağından azdır. Strateji ancak zorluk düştükten sonra kâra geçer (Grunspan ve Pérez-Marco).
-- Bitcoin'de bu kayıp dönemi 2016 blokluk ayarlama aralığına (~2 hafta) bağlıdır. Q-BTC'de ASERT saatler içinde uyum sağlar, dolayısıyla kayıp dönemi çok daha kısadır.
-- Başa baş süresi saldırganın payına bağlıdır: eşiğin belirgin üstündeki bir saldırgan için kısadır, eşiğe yakın bir saldırgan için uzundur. Q-BTC için nicel hesap yapılmamıştır.
+- Bitcoin'de bu kayıp dönemi 2016 blokluk ayarlama aralığına (~2 hafta) bağlıdır. KuantBTC'de ASERT saatler içinde uyum sağlar, dolayısıyla kayıp dönemi çok daha kısadır.
+- Başa baş süresi saldırganın payına bağlıdır: eşiğin belirgin üstündeki bir saldırgan için kısadır, eşiğe yakın bir saldırgan için uzundur. KuantBTC için nicel hesap yapılmamıştır.
 
 **Zaman damgası manipülasyonunun sınırı.** ASERT mutlak bir formüldür (çapa 1. blok). Damga manipülasyonu birikmez (timewarp yok). Tek bir bloğun damgasını FTL (300 sn) kadar ileri atmanın zorluğa etkisi en çok ~%2,9'dur.
 

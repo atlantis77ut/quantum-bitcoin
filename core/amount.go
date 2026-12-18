@@ -2,10 +2,10 @@ package core
 
 import "fmt"
 
-// AmountDecimals, QBTC'nin ondalık basamak sayısıdır (Coin = 10^AmountDecimals).
+// AmountDecimals, KUANT'ın ondalık basamak sayısıdır (Coin = 10^AmountDecimals).
 const AmountDecimals = 8
 
-// FormatAmount taban birim cinsinden tutarı "12.34000000" biçiminde QBTC'ye çevirir.
+// FormatAmount taban birim cinsinden tutarı "12.34000000" biçiminde KUANT'a çevirir.
 // Kayan nokta kullanılmaz; math.MinInt64 dahil tüm int64 değerleri doğru biçimlenir.
 func FormatAmount(v int64) string {
 	sign := ""

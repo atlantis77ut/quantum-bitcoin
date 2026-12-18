@@ -23,7 +23,7 @@ import (
 const mempoolSaveInterval = 10 * time.Minute
 
 func main() {
-	fmt.Println("=== QUANTUM BITCOIN (Q-BTC) PRODUCTION NODE ===")
+	fmt.Println("=== KUANTBTC PRODUCTION NODE ===")
 
 	// 1. Komut satırı parametreleri
 	port := flag.String("port", "", "P2P dinleme adresi (boşsa ağın varsayılan portu: mainnet :8001, testnet :18001, regtest :28001)")
@@ -39,7 +39,7 @@ func main() {
 	clearAlarm := flag.Bool("clear-reorg-alarm", false, "Kalıcı derin reorg alarmını temizler ve çıkar (olay incelendikten sonra)")
 	clearDataAlarm := flag.Bool("clear-data-alarm", false, "Kalıcı eksik veri alarmını (diskte olmayan ya da başlığıyla tutmayan blok gövdesi, diskte olmayan undo ya da indeks geri alma kaydı) temizler ve çıkar (disk ve bellek incelendikten sonra)")
 	mineThreads := flag.Int("mine-threads", 0, "Kazım iş parçacığı sayısı (0: tüm çekirdekler)")
-	benchHashrate := flag.Duration("bench-hashrate", 0, "Q-BTC başlığında hashrate'i bu süre ölçer, yazdırır ve çıkar (ör. 30s)")
+	benchHashrate := flag.Duration("bench-hashrate", 0, "KuantBTC başlığında hashrate'i bu süre ölçer, yazdırır ve çıkar (ör. 30s)")
 	mineGPU := flag.Bool("mine-gpu", false, "Kazımı OpenCL aygıtında yapar (-tags opencl ile derlenmiş olmalı). Açılışta ağın Autolykos tablosunu aygıtta kurar (N = 2^26'da 2 GiB; regtest 1024 eleman)")
 	gpuDevice := flag.Int("gpu-device", 0, "Kazım için OpenCL aygıtı (-gpu-list ile listelenir)")
 	gpuBatch := flag.Uint64("gpu-batch", 0, "GPU turundaki nonce sayısı (0: ~100 ms'ye ölçülerek seçilir)")

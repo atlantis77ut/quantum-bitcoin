@@ -116,7 +116,7 @@ def main():
 
     report = {
         "schema": REPORT_SCHEMA,
-        "not": "Q-BTC hashrate ölçümü (docs/GPU-OLCUM.md). Rakamlar ortanca; ilk ölçüm ısınma olarak atıldı.",
+        "not": "KuantBTC hashrate ölçümü (docs/GPU-OLCUM.md). Rakamlar ortanca; ilk ölçüm ısınma olarak atıldı.",
         "gpu_hashrate_mi": dev.get("type") == "GPU" and not gpu.get("non_gpu_allowed"),
         "temiz_agac": not (gpu.get("modified") or cpu.get("modified")),
         "kernel": uname,

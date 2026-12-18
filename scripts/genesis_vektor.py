@@ -1,4 +1,4 @@
-"""Q-BTC genesis vektörünü Go kodunu çağırmadan hesaplar ve denetler.
+"""KuantBTC genesis vektörünü Go kodunu çağırmadan hesaplar ve denetler.
 
 Kullanım (depo kökünden):
   python3 -I scripts/genesis_vektor.py denetle core/testdata/*_vector.json
@@ -167,7 +167,7 @@ def target_to_compact(target):
 
 
 def decode_bits(bits, label):
-    """Kanonik compact hedefi çözer. Q-BTC ve Bitcoin başlıkları aynı kodlamayı kullanır."""
+    """Kanonik compact hedefi çözer. KuantBTC ve Bitcoin başlıkları aynı kodlamayı kullanır."""
     target = compact_to_target(bits)
     if target is None or target_to_compact(target) != bits:
         raise VectorError("%s: hedef kodlaması %08x geçersiz ya da kanonik değil" % (label, bits))
@@ -462,7 +462,7 @@ def main(argv=None):
         # newline: standart çıktıya yazılan vektör her platformda dosyadaki baytlarla aynı olsun.
         stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
     parser = argparse.ArgumentParser(
-        description="Q-BTC genesis vektörünü Go kodunu çağırmadan hesaplar ve denetler.")
+        description="KuantBTC genesis vektörünü Go kodunu çağırmadan hesaplar ve denetler.")
     commands = parser.add_subparsers(dest="command", required=True)
     check_parser = commands.add_parser("denetle", help="vektör dosyalarını baştan hesaplayıp karşılaştırır")
     check_parser.add_argument("files", nargs="+", metavar="VEKTOR")
