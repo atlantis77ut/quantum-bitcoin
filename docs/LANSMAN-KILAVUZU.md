@@ -55,6 +55,12 @@ python3 -I scripts/lansman.py on-ucus $ORTAK $IKINCI --blok <hex> --onay <hex> -
 
 `hazir` ve `on-ucus` şunları denetler: saat eşitlenmiş ve sapma 1 sn'nin altında; taban etiketi duyurulan anahtarla imzalı ve ağaç tam olarak onun commit'inde, temiz; derleme ve **bütün testler** (`go test ./...`) geçer. `on-ucus` ayrıca ikiliyi `-tags opencl` ile derler, başlıkların iki kaynakta en çok iş taşıyan zincirde olduğunu denetler, aracın ön-uçuşunu (`-launch-preflight`: saat, rapor, aygıt, kısa hashrate ölçümü) çalıştırır ve ikinci makinede `hazir`'ı çalıştırır. Ön-uçuş lansmandan hemen önce yinelenir.
 
+Aracın günlüğünde şunlara bakılır ([LANSMAN.md](LANSMAN.md) §4.1):
+
+- **Açılış kaydı:** aygıt açılmadan önce "GPU kazıcısı açılıyor" satırı tablo boyunu (`tablo_eleman` 67108864, `tablo_bayt` 2147483648) verir; açılış çekirdeği derler ve 2 GiB'lık tabloyu kurar (4 GB'lık bir kartta ~10 sn, ilk derlemeyle daha uzun). "lansman denetimleri geçti" satırı açılış süresini (`gpu_acilis_sn`) ve aramanın beklenen süresini (`beklenen_arama_sn`) verir. Açılış sırasında Ctrl+C açılış bitince işlenir.
+- **Açılamayan tablo:** aygıt açılamazsa ya da tablo aygıt belleğine sığmazsa araç genesis aramadan durur (çıkış kodu 1, hata metni tablo boyunu söyler). Kart değiştirilecekse ölçüm o kartta yinelenir.
+- **Tavan uyarısı:** "başlangıç hedefi mainnet tavanında (başlangıç = taban)" uyarısı ret değildir: hedefi ölçülen hashrate değil tavan belirler, genesis aramasının ve sonraki her bloğun bu kartla beklenen süresi `beklenen_arama_sn`'dir (blok aralığından uzun olabilir) ve zorluk bu hedeften kolaya inemez. Bu süre T_g − t_b ≤ 3600 sn payından yer: arama süresi üstel dağılır, ortalamanın birkaç katı sürebilir.
+
 ### 3.2 Bitcoin başlıkları
 
 ```bash
@@ -71,7 +77,7 @@ Başlatıcı, mesaja girecek bloğun her iki gezginde ilk göründüğü anı no
 python3 -I scripts/lansman.py kaz $ORTAK --blok <hex> --onay <hex> --rapor qbtc-olcum-<zaman>.json
 ```
 
-Betik başlıkları yeniden iki kaynakta denetler, aracı (`-mine-genesis`) çalıştırır, aracın kaydını okur ve şunları ister: kayıttaki commit tabandır, ağ mainnet'tir, rapor özeti verilen raporun SHA-256'sıdır. Sonra vektörü bağımsız betiğin koduyla üretir, lansman testlerini (`go test -run 'Launch|Genesis|Mainnet|Network|Params' ./core/ .`) çalıştırır, yalnızca iki veri dosyasını sabit mesajla (`launch: Q-BTC mainnet genesis <özet>`) commit'ler ve korumayı (`lansman_commit_denetle.py`) çalıştırır; commit'teki lansman dosyasının SHA-256'sı aracın kaydındakiyle aynı olmalıdır. **Etiket atılmaz, hiçbir şey itilmez.**
+Betik başlıkları yeniden iki kaynakta denetler, aracı (`-mine-genesis`) çalıştırır, aracın kaydını okur ve şunları ister: kayıttaki commit tabandır, ağ mainnet'tir, rapor özeti verilen raporun SHA-256'sıdır. Sonra vektörü bağımsız betiğin koduyla üretir, lansman testlerini (`go test -run 'Launch|Genesis|Mainnet|Network|Params' ./core/ .`) çalıştırır, yalnızca iki veri dosyasını sabit mesajla (`launch: Q-BTC mainnet genesis <özet>`) commit'ler ve korumayı (`lansman_commit_denetle.py`) çalıştırır; commit'teki lansman dosyasının SHA-256'sı aracın kaydındakiyle aynı olmalıdır. Betik iş ispatını ayrı bir satırda söyler: "iş ispatı isabeti …: başlangıç hedefini … karşılar". Hedefle karşılaştırılan bu isabettir (Autolykos v2, bağımsız betiğin hesabı); blok kimliği (genesis özeti, SHA256d) hedefle karşılaştırılmaz ve baştaki sıfırları aranmaz. **Etiket atılmaz, hiçbir şey itilmez.**
 
 ### 3.4 Doğrulama ve yayın
 
@@ -83,7 +89,7 @@ Sıra sabittir:
 
 1. Koruma lansman makinesinde yeniden çalışır.
 2. İmzasız aday ikinci makinedeki depoya `refs/lansman/aday` olarak aktarılır.
-3. İkinci makinede `dogrula` çalışır: saat eşitlemesi; ikinci makinenin ağacı tabanda ve temiz; adayın temiz bir klonu; koruma; T_g ikinci makinenin saatinden en çok 5 sn ileride; başlıklar iki kaynakta en çok iş taşıyan zincirde; derleme; **bütün testler**. Sonuç tek satırdır (`DOGRULANDI commit=… genesis=… T_g=… saat_farki=… sure=…`).
+3. İkinci makinede `dogrula` çalışır: saat eşitlemesi; ikinci makinenin ağacı tabanda ve temiz; adayın temiz bir klonu; koruma; T_g ikinci makinenin saatinden en çok 5 sn ileride; başlıklar iki kaynakta en çok iş taşıyan zincirde; derleme; **bütün testler**. İkinci makine de isabet satırını yazar. Sonuç tek satırdır (`DOGRULANDI commit=… genesis=… T_g=… saat_farki=… sure=…`).
 4. Lansman makinesi sonucu okur; iki makinenin T_g'ye uzaklığı en çok 10 sn farklı olabilir.
 5. Eşik denetimi: T_g'den bu yana en çok 570 sn geçmiş olmalıdır (600 sn eşik, 30 sn pay).
 6. Uzaktaki `main` tam olarak taban commit'tedir ve uzakta lansman etiketi yoktur.
@@ -132,7 +138,7 @@ Tam prova lansmandan önce en az bir kez, iki makinede yapılır: Bulgular ve s�
 3. Herkese açık depo yerine özel bir deneme deposu (`--uzak` ile verilir). Dal korumaları gerçek depodakiyle aynı ayarlanır.
 4. Gerçek başlangıç hedefi ve güncel Bitcoin başlıkları; betikteki ve araçtaki Bitcoin zorluk tabanı o günün zorluğuna göre yenilenmiştir ([LANSMAN.md](LANSMAN.md) §4.3).
 5. Bütün akış: `on-ucus`, `basliklar`, `kaz`, `yayimla`, `kayit`; en az bir deneme kasıtlı olarak `at` ile atılır.
-6. **Süreler ölçülür** ve kayda geçer: aracın genesis'i bulma süresi, `kaz`'ın toplamı, ikinci makinedeki tam test paketinin süresi (`dogrula` satırındaki `sure`), `yayimla`'nın toplamı. Toplam, T_g'den itmeye kadar 570 sn'nin rahatça altında kalmalıdır. Kalmıyorsa (ör. tam test paketi ikinci makinede çok uzun sürüyorsa) ikinci makine hızlandırılır; eşik gevşetilmez ve tam test paketi atlanmaz.
+6. **Süreler ölçülür** ve kayda geçer: aracın GPU açılış süresi (`gpu_acilis_sn`; T_g'ye girmez ama Bitcoin başlıklarının yaş payından yer), genesis'i bulma süresi (beklenen ortalama `beklenen_arama_sn`), `kaz`'ın toplamı, ikinci makinedeki tam test paketinin süresi (`dogrula` satırındaki `sure`), `yayimla`'nın toplamı. Toplam, T_g'den itmeye kadar 570 sn'nin rahatça altında kalmalıdır. Kalmıyorsa (ör. tam test paketi ikinci makinede çok uzun sürüyorsa) ikinci makine hızlandırılır; eşik gevşetilmez ve tam test paketi atlanmaz.
 7. Provadan sonra prova durum dizinleri, veri dizinleri ve deneme deposu silinir (kalan bir prova zinciri lansman günü düğümün açılmasını engeller).
 
 ## 6. Sonradan yapılan denetimler

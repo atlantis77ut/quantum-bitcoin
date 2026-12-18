@@ -2,7 +2,7 @@
 
 Bu ölçüm, mainnet başlangıç hedefini ve tabanını seçmek için gereken hashrate'i gerçek donanımda üretir ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 6a). CI yalnızca pocl'da, yani CPU üzerinde çalışır. Oradaki rakamlar GPU hashrate'i değildir.
 
-**Geçiş notu (2026-12-18).** Zincirin iş ispatı Autolykos v2'dir ve GPU kazıcısı düğüme bağlandı ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7, B): ölçüm ağın tablosunu aygıtta kurar (testnet ve mainnet 2^26 eleman, 2 GiB; kartta en az bu kadar boş bellek gerekir) ve tablo kurulumu ölçüme girmez. Hashrate tablo boyuna bağlıdır: rapor tablo boyunu taşır (`pow_table_size`, birleşik rapor şeması 2) ve lansman aracı mainnet'in tablo boyuyla yapılmamış ölçümü reddeder; varsayılan ağ testnet'tir (`QBTC_OLCUM_AG`, yalnızca CI regtest verir). Eski SHA256d çekirdeği ve onun A/B ölçümü kaldırıldı. İşlemci ölçümü tablosuz taramanın hızıdır; lansman hedefi GPU ölçümünden seçilir. Belgenin geri kalanı D adımında yeniden yazılır.
+**Geçiş notu (2026-12-18).** Zincirin iş ispatı Autolykos v2'dir ve GPU kazıcısı düğüme bağlandı ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7, B): ölçüm ağın tablosunu aygıtta kurar (testnet ve mainnet 2^26 eleman, 2 GiB; kartta en az bu kadar boş bellek gerekir) ve tablo kurulumu ölçüme girmez. Hashrate tablo boyuna bağlıdır: rapor tablo boyunu taşır (`pow_table_size`, birleşik rapor şeması 2) ve lansman aracı mainnet'in tablo boyuyla yapılmamış ölçümü reddeder; varsayılan ağ testnet'tir (`QBTC_OLCUM_AG`, yalnızca CI regtest verir). Eski SHA256d çekirdeği ve onun A/B ölçümü kaldırıldı. İşlemci ölçümü tablosuz taramanın hızıdır; lansman hedefi GPU ölçümünden seçilir.
 
 ## Ne gerekir
 
@@ -59,11 +59,15 @@ Betik `qbtc-olcum-<UTC zaman>.json` dosyasını yazar. Bu dosyayı gönderin. Ra
   - tur boyu;
   - commit (`modified` true ise ağaç kirliydi; böyle bir rapor yayımlanmaz, temiz commit'te yeniden ölçülür), Go sürümü, çekirdek kaynağının SHA-256'sı;
   - sabit tur boyuyla yeniden üretme komutu (`reproduce`);
+  - ağ ve tablo boyu (`network`, `pow_table_size`): hashrate tablo boyuna bağlıdır;
   - mainnet önerisi: `mainnet_start_bits` (hashrate'ten, 0x1d00ffff'e kırpılmış) ve `mainnet_floor_bits`, hedef cinsinden min(başlangıç · 2^16, 0x1d00ffff).
 - **`gpu_hashrate_mi`:** yalnızca gerçek bir GPU ölçüldüyse true.
 
 ## Yorum
 
+- Betiğin özet satırları raporun içeriğine girmez, yalnızca çıktıdır:
+  - **beklenen blok süresi:** "Bu hedefte ve ölçülen hashrate'te bir bloğun (genesis dahil) beklenen süresi: N sn" (2^256 / (hedef + 1) / ortanca; süre üstel dağılır, bu ortalamasıdır);
+  - **tavan uyarısı:** başlangıç = taban ise hedefi ölçülen hashrate değil 0x1d00ffff tavanı belirler; bu, tavanın gerektirdiğinden (60 sn için ~71,6 MH/s) yavaş bir kartta olur. Genesis'in ve sonraki her bloğun bu kartla beklenen süresi yukarıdaki süredir ve zorluk bu hedeften kolaya inemez. Örnek: GTX 1050 Ti, optimize edilmemiş çekirdek, 17,4–18,7 MH/s → ~230–247 sn. Tavan kararı açıktır ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7).
 - Ortanca yayımlanır, tek ölçüm değil. GPU ölçümleri arasındaki yayılım %10'u aşarsa betik uyarır; makineyi boşaltıp yeniden ölçün.
 - Lansmanda başlatıcı genesis'i ve 1.–2. bloğu aynı donanım ve aynı kazıcıyla kazar. Açıklanan hashrate bu rapordaki `reproduce` komutuyla yeniden üretilebilmelidir.
 - Bu ölçüm madde 6a'yı tek başına kapatmaz. Başlangıç hedefi ve taban kullanıcı kararıyla `MainnetParams`'a ve bağımsız test vektörüne girer.

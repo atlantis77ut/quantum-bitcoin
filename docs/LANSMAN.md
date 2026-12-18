@@ -12,7 +12,7 @@ Terimler:
 
 | Parça | Yer | Durum |
 |---|---|---|
-| GPU kazıcısı (OpenCL 1.2) | `gpu/`, `-tags opencl -mine-gpu` | Hazır. Bulduğu her nonce CPU'da yeniden doğrulanır. CI'da yalnızca pocl ile (CPU üzerinde) doğruluğu sınanır. Çekirdek depodaki üreteçle (`gpu/gen/genkernel.py`) üretilir. |
+| GPU kazıcısı (OpenCL 1.2) | `gpu/`, `-tags opencl -mine-gpu` | Hazır (Autolykos v2, madde 7 B). Ağın tablosunu aygıtta kurar (mainnet 2^26 eleman, 2 GiB) ve tohum dönemi değişince yeniden kurar. Bulduğu her nonce'un isabeti CPU'da uzlaşmanın fonksiyonuyla yeniden hesaplanır. CI'da yalnızca pocl ile (CPU üzerinde) doğruluğu sınanır; çekirdek `gpu/autolykos.cl`'dir ve `scripts/autolykos_cl.py` onu Go kodundan bağımsız Python referansına ve zincirin vektörlerine karşı gerçek GPU'da sınar. |
 | Çok çekirdekli CPU kazıcısı | `core/minerworkers.go`, `-mine-threads` | Hazır. |
 | Hashrate ölçümü | `-bench-hashrate`, `scripts/gpu-olcum.sh`, [GPU-OLCUM.md](GPU-OLCUM.md) | Hazır. Rapor, başlangıç ve taban önerisini (`core.LaunchTargets`) içerir. Gerçek GPU'da hiç çalıştırılmadı. |
 | Mainnet parametreleri | `core/params.go` `MainnetParams`; `core/mainnet.json`, `core/launch.go` | Genesis gömülü lansman dosyasından gelir; dosya bugün boş, başlangıç hedefi ve taban yer tutucu. Düğüm genesis'siz mainnet'i reddeder (`TestNetworkWithoutGenesisRefused`, `TestMainnetLaunchFile`). |
@@ -36,7 +36,7 @@ Madde 6(a)'nın "kazıcılar yazılır" kısmı yani kapanmıştır. Aşağıdak
 
 ### 2.2 Depo dışında, başlatıcıya bağlı
 
-1. **Gerçek GPU ölçümü**, lansmanda kullanılacak donanımda ([GPU-OLCUM.md](GPU-OLCUM.md); Linux ve üretici sürücüsü ister, ~15 dk). Üç şeyi belirler: açıklanacak hashrate, çekirdek A/B kararı (oran 1'in altındaysa döngülü çekirdeğe dönülür) ve başlangıç ile taban hedefi. Ölçümden sonra lansmana kadar sürücü güncellenmez.
+1. **Gerçek GPU ölçümü**, lansmanda kullanılacak donanımda ([GPU-OLCUM.md](GPU-OLCUM.md); Linux ve üretici sürücüsü ister, ~15 dk). İki şeyi belirler: açıklanacak hashrate ve başlangıç ile taban hedefi. Ölçüm mainnet'in tablo boyuyla (2^26 eleman, 2 GiB) yapılmalıdır; kartta en az bu kadar boş bellek gerekir. Bugünkü tavanla (0x1d00ffff) tavanın gerektirdiğinden (60 sn için ~71,6 MH/s) yavaş bir kartta başlangıç hedefi tabana eşittir ve bloklar blok aralığından uzun sürer (bugün ölçülen GTX 1050 Ti'de ~230–247 sn; tavan kararı açık, MAINNET-ONCESI.md madde 7). Ölçümden sonra lansmana kadar sürücü güncellenmez.
 2. **Sürüm imza anahtarı.** 6(c) tohum listesinin "imzalı sürüm notunda" yayımlanmasını ister; aynı anahtar "hangi genesis gerçek" sorusunun da güven köküdür. Açık anahtar lansmandan önce duyurulur. Anahtar, internete bağlı lansman makinesinin diskinde değil, dokunma onaylı bir donanım belirtecinde durmalıdır.
 3. **İkinci bir makine** (ör. küçük bir sunucu): kendi saat eşitlemesi ve kendi liboqs kurulumuyla, yayından önceki doğrulama için (§3.2).
 4. **Sabit adresli, dışarıdan ulaşılabilir başlatıcı düğümü ve en az üç bağımsız tohum eş işletmecisi** (6c; `network/addr.go` `seedPeers`). İşletmeciler etiketi görür görmez derleyip başlatan hazır bir betikle bekler.
@@ -153,7 +153,7 @@ Kullanım (depo kökünden, `-tags opencl` ile derlenmiş ikiliyle):
 - Araç aramanın beklenen süresini hedeften ve rapordaki ortanca hashrate'ten hesaplayıp günlüğe yazar (2^256 / (hedef + 1) / hashrate; süre üstel dağılır, yazılan ortalamasıdır). Başlangıç hedefi hashrate'ten blok aralığını verecek biçimde seçilir ama mainnet tavanına kırpılır: tavanın gerektirdiğinden (60 sn için ~71,6 MH/s) yavaş bir kartta başlangıç hedefi tabana eşittir, arama blok aralığından uzun sürer ve araç bunu kazımda da ön-uçuşta da uyarıyla söyler. Uyarı bir ret değildir. Ölçüm raporunu birleştiren betik (`scripts/olcum_birlestir.py`) aynı süreyi ve uyarıyı ölçüm sırasında yazar.
 - Nonce bulunduğunda başlık 20 sn'den eskiyse deneme biter (uykuya geçen makine, takılan sürücü, ileri atlayan saat). Böylece bulunan genesis'in T_g'si bulunduğu andan en çok 20 sn geridedir ve "yayın anı − T_g" ne aramanın ne de tek bir turun uzunluğuyla şişer.
 - Saat geri giderse deneme biter: saat eşitlemesi kararsızdır ve eski damgalı başlık ileride kalabilir.
-- Bulunan nonce yalnızca kazıldığı başlıkla birlikte kullanılır ve CPU'da yeniden özetlenir. Olağan kazımdan farklı olarak hatalı arka uçta CPU'ya dönülmez: genesis yalnızca açıklanan GPU kazıcısıyla kazılır.
+- Bulunan nonce yalnızca kazıldığı başlıkla birlikte kullanılır ve isabeti CPU'da uzlaşmanın tek PoW giriş noktasıyla (Autolykos v2) yeniden hesaplanır. Olağan kazımdan farklı olarak hatalı arka uçta CPU'ya dönülmez: genesis yalnızca açıklanan GPU kazıcısıyla kazılır.
 - Kurulan lansman dosyası yükleyiciden (`applyLaunch`, gerçek kurallar) geçirilir.
 
 **Çıktı** (kazım kipi):
@@ -242,7 +242,7 @@ Seçilmeyen seçenek: genesis'i çalışma anında bir dosyadan ya da bayraktan 
 ### 4.3 Bağımsız vektör betiği
 
 **Kapandı (feat/genesis-vector).** `scripts/genesis_vektor.py`, yalnızca Python standart kitaplığıyla (3.8 ya da sonrası) ve Go kodunu çağırmadan:
-- Girdiden (ağ adı, mesaj, zaman damgası, başlangıç hedefi, zorluk tabanı, nonce) alıcı adresini, coinbase kimliğini, Merkle kökünü ve blok özetini hesaplar. İki hedefin kodlamasının kanonik olduğunu, başlangıç hedefinin tabandan ve tabanın 2^252 − 1'den kolay olmadığını (`Params.Validate` ile aynı şartlar) ve özetin hedefi karşıladığını denetler. Taban başlığa girmez; vektör onu da sabitlesin diye girdidedir.
+- Girdiden (ağ adı, mesaj, zaman damgası, başlangıç hedefi, zorluk tabanı, nonce) alıcı adresini, coinbase kimliğini, Merkle kökünü ve blok özetini hesaplar. İki hedefin kodlamasının kanonik olduğunu, başlangıç hedefinin tabandan ve tabanın 2^252 − 1'den kolay olmadığını (`Params.Validate` ile aynı şartlar) ve iş ispatı isabetinin (Autolykos v2; mainnet kurallarıyla, tablosuz, `scripts/pow_vektor.py` üzerinden) hedefi karşıladığını denetler. Blok kimliği (SHA256d) hedefle karşılaştırılmaz. Taban başlığa girmez; vektör onu da sabitlesin diye girdidedir.
 - Ağın imza alanını ve sabit baytlı bir bilinen-yanıt işleminin kimliği ile o alanda imzalanan mesajının özetini de hesaplar. Böylece vektör, mainnet imzalarının bağlanacağı alanı da sabitler.
 - Mainnet için iki Bitcoin başlığını kendisi doğrular: her biri kendi iş ispatını taşımalı, hedefleri gerçek Bitcoin zorluğu ölçeğinde olmalı, ikincisi ilkine bağlanmalıdır. Mesaj tam olarak `Q-BTC mainnet genesis | BTC <ilk başlığın özeti>` olmalı, T_g ≥ t_b ve T_g − t_b ≤ 3600 sn tutmalı (`MAX_GENESIS_LAG`; gerekçe §4.1), taban tam olarak min(başlangıç hedefi · 2^16, 0x1d00ffff) olmalıdır (madde 6a'daki taban kuralı).
 
