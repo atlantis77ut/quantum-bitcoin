@@ -153,9 +153,10 @@ func (pl *LaunchPlan) CheckClock(now int64) error {
 // olabilir. T_g ilk başlıkta ve sonra her genesisRefresh saniyede bir saatten okunur; her yeni
 // başlıkta CheckClock yeniden çalışır ve arama nonce 0'dan başlar. Saat geri giderse, bir denetim
 // düşerse ya da nonce bulunduğunda başlık genesisMaxAge'den eskiyse deneme biter. Bulunan nonce
-// yalnızca kazıldığı başlıkla birlikte kullanılır, CPU'da yeniden özetlenir ve kurulan dosya
-// yükleyiciden (Verify) geçirilir. Kazımdan (Mine, mining.go) farklı olarak hatalı arka uçta
-// CPU'ya dönülmez: mainnet genesis'i yalnızca açıklanan GPU kazıcısıyla kazılır.
+// yalnızca kazıldığı başlıkla birlikte kullanılır, CPU'da tek PoW giriş noktasından (checkPoW,
+// yükseklik 0) yeniden doğrulanır ve kurulan dosya yükleyiciden (Verify) geçirilir. Kazımdan (Mine,
+// mining.go) farklı olarak hatalı arka uçta CPU'ya dönülmez: mainnet genesis'i yalnızca açıklanan GPU
+// kazıcısıyla kazılır.
 func (pl *LaunchPlan) Mine(be MineBackend, clock func() int64, stop <-chan struct{}) (*MinedGenesis, error) {
 	if be == nil || clock == nil {
 		return nil, fmt.Errorf("%w: kazım arka ucu ve saat verilmeli", ErrLaunchCheck)
@@ -213,11 +214,12 @@ func (pl *LaunchPlan) Mine(be MineBackend, clock func() int64, stop <-chan struc
 			}
 			continue
 		}
-		// Arka ucun sonucuna güvenilmez: aynı başlık CPU'da yeniden özetlenir.
-		digest, ok := checkNonce(hdr, n, &tgt)
-		if !ok {
-			return nil, fmt.Errorf("%w: kazım arka ucunun (%s) bulduğu nonce %d CPU doğrulamasından geçmedi",
-				ErrLaunchCheck, be.Name(), n)
+		// Arka ucun sonucuna güvenilmez: nonce tek PoW giriş noktasından (checkPoW) geçmelidir; genesis 0
+		// yüksekliğindedir. Dönen değer blok kimliğidir (başlığın SHA256d özeti), isabet değil.
+		digest, err := checkNonce(pl.params, hdr, 0, n)
+		if err != nil {
+			return nil, fmt.Errorf("%w: kazım arka ucunun (%s) bulduğu nonce %d CPU doğrulamasından geçmedi: %w",
+				ErrLaunchCheck, be.Name(), n, err)
 		}
 		if d := n - nonce; d < count {
 			res.Tried += d + 1
@@ -282,8 +284,9 @@ func (pl *LaunchPlan) encode(g *MinedGenesis) ([]byte, error) {
 
 // Verify raw'ın bu planın ağı ve kurallarıyla geçerli, bu planın Bitcoin başlıklarına bağlanan bir
 // lansman dosyası olduğunu baştan denetler: katı çözümleme, lansman şartları (applyLaunch), genesis'in
-// CPU'da yeniden kurulması ve özetinin hedefi karşılaması. Genesis özetini döndürür. Araç diske
-// yazdığı dosyayı geri okuyup bununla doğrular.
+// CPU'da yeniden kurulması, kimliğinin dosyadaki özetle aynı olması ve iş ispatının (isabet) hedefi
+// karşılaması. Genesis özetini (blok kimliği) döndürür. Araç diske yazdığı dosyayı geri okuyup bununla
+// doğrular.
 func (pl *LaunchPlan) Verify(raw []byte) (string, error) {
 	lf, err := parseLaunchFile(raw)
 	if err != nil {

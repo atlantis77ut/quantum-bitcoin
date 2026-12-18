@@ -42,24 +42,17 @@ func easyMainnet() *Params {
 	return withEmission(&Params{Name: "mainnet", Bits: 0x200fffff, PowLimitBits: 0x200fffff, TargetSpacing: 60})
 }
 
-// minedLaunch p'nin hedefini karşılayan ilk nonce ile bir lansman dosyası kurar (kolay hedefte
-// birkaç deneme).
+// minedLaunch genesis'in isabeti p'nin hedefini karşılayan ilk nonce ile (0'dan başlayarak) bir lansman
+// dosyası kurar; kolay hedefte birkaç denemedir. İş ispatı test yardımcısıyla aranır (grind: p'nin
+// tablo boyu, yükseklik 0'ın tohumu); dosyayı kabul edecek olan uzlaşmanın denetimidir (applyLaunch).
 func minedLaunch(t *testing.T, p *Params, timestamp int64, message string, headers ...string) *launchFile {
 	t.Helper()
 	q := *p
-	q.GenesisTimestamp, q.GenesisMessage, q.GenesisHash = timestamp, message, "aranıyor"
-	for q.GenesisNonce = 0; q.GenesisNonce < 100000; q.GenesisNonce++ {
-		g, err := NewGenesisBlock(&q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if MeetsTarget(g.Hash, p.Bits) {
-			return &launchFile{Network: p.Name, Timestamp: timestamp, Message: message, Bits: fmt.Sprintf("%08x", p.Bits),
-				PowLimitBits: fmt.Sprintf("%08x", p.PowLimitBits), Nonce: q.GenesisNonce, Hash: g.Hash, BitcoinHeaders: headers}
-		}
-	}
-	t.Fatal("nonce bulunamadı")
-	return nil
+	q.GenesisTimestamp, q.GenesisMessage, q.GenesisNonce = timestamp, message, 0
+	g := genesisCandidate(&q)
+	grind(&q, g, 0, true)
+	return &launchFile{Network: p.Name, Timestamp: timestamp, Message: message, Bits: fmt.Sprintf("%08x", p.Bits),
+		PowLimitBits: fmt.Sprintf("%08x", p.PowLimitBits), Nonce: g.Nonce, Hash: g.Hash, BitcoinHeaders: headers}
 }
 
 // easyLaunch testlerin ortak geçerli örneğidir: 976600. bloğa bağlanan, kolay hedefli lansman dosyası.
@@ -209,8 +202,20 @@ func TestLaunchEasyTarget(t *testing.T) {
 		t.Fatalf("genesis alanları yazılmadı: %+v", p)
 	}
 	g, err := NewGenesisBlock(p)
-	if err != nil || g.Hash != lf.Hash || !MeetsTarget(g.Hash, p.Bits) || g.Timestamp != btc976600Time+900 {
+	if err != nil || g.Hash != lf.Hash || g.Timestamp != btc976600Time+900 {
 		t.Fatalf("genesis %+v: %v", g, err)
+	}
+	// İş ispatı isabettir (mainnet'in tablo boyu, yükseklik 0); örnekte blok kimliği hedefi karşılamaz.
+	target, err := TargetFromBits(p.Bits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr := mustHeader(t, g)
+	if hit, err := g.PowHit(p, 0); err != nil || hit != testHit(p, &hdr, 0) || !hashMeetsTarget(hit, target) {
+		t.Fatalf("genesis isabeti %x hedefi karşılamıyor: %v", hit, err)
+	}
+	if hashMeetsTarget(hashHeader(hdr[:]), target) {
+		t.Fatal("örnek genesis'in kimliği de hedefi karşılıyor; örnek iki değeri ayırmıyor")
 	}
 	if d, err := p.SigDomain(); err != nil || d != sigTag+"|mainnet|"+lf.Hash {
 		t.Fatalf("imza alanı %q: %v", d, err)
@@ -265,8 +270,8 @@ func TestLaunchEasyTarget(t *testing.T) {
 // Lansman şartlarından herhangi biri tutmazsa dosya reddedilir ve parametreler değişmez. Her örnek
 // bir şartı hedefler ve hata metninin o şartın denetiminden geldiği denetlenir: bir şartın denetimi
 // kaldırılırsa, örneği başka bir denetimin reddetmesi testi yeşil bırakamaz. Mesajı ya da zaman
-// damgasını değiştiren örnekler yeniden kazılır (genesis özeti tutar); yoksa onları özet
-// uyuşmazlığı reddederdi.
+// damgasını değiştiren örnekler yeniden kazılır (genesis özeti tutar, iş ispatı taşınır); yoksa onları
+// özet uyuşmazlığı reddederdi. Özet uyuşmazlığı ile iş ispatı eksikliği ayrı metinlerle reddedilir.
 func TestLaunchRejected(t *testing.T) {
 	_, valid := easyLaunch(t)
 	edited := func(mutate func(lf *launchFile)) *launchFile {
@@ -284,19 +289,37 @@ func TestLaunchRejected(t *testing.T) {
 		}
 		return header[:len(header)-1] + "0"
 	}
-	// hashAt geçerli örneğin alanlarıyla, verilen nonce'taki genesis özetidir. minedLaunch 0'dan
-	// başlayıp hedefi karşılayan ilk nonce'ta durur; daha küçük her nonce'un özeti hedefi karşılamaz.
-	hashAt := func(nonce uint64) string {
+	// candidateAt geçerli örneğin alanlarıyla, verilen nonce'taki genesis'tir; hashAt onun özetidir.
+	// minedLaunch 0'dan başlayıp isabeti hedefi karşılayan ilk nonce'ta durur; daha küçük her nonce'un
+	// isabeti hedefi karşılamaz.
+	candidateAt := func(nonce uint64) (*Params, *Block) {
 		q := *easyMainnet()
-		q.GenesisTimestamp, q.GenesisMessage, q.GenesisNonce, q.GenesisHash = valid.Timestamp, valid.Message, nonce, "aranıyor"
-		g, err := NewGenesisBlock(&q)
+		q.GenesisTimestamp, q.GenesisMessage, q.GenesisNonce = valid.Timestamp, valid.Message, nonce
+		return &q, genesisCandidate(&q)
+	}
+	hashAt := func(nonce uint64) string {
+		_, g := candidateAt(nonce)
+		return g.Hash
+	}
+	// powAt o nonce'taki genesis'in iş ispatı taşıyıp taşımadığıdır (test yardımcısının isabetiyle).
+	powAt := func(nonce uint64) bool {
+		q, g := candidateAt(nonce)
+		hdr := mustHeader(t, g)
+		target, err := TargetFromBits(g.Bits)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return g.Hash
+		return hashMeetsTarget(testHit(q, &hdr, 0), target)
 	}
-	if valid.Nonce == 0 || hashAt(valid.Nonce) != valid.Hash || MeetsTarget(hashAt(0), easyMainnet().Bits) {
+	if valid.Nonce == 0 || hashAt(valid.Nonce) != valid.Hash || !powAt(valid.Nonce) || powAt(0) {
 		t.Fatalf("geçerli örnek beklenen biçimde değil: nonce %d, özet %s", valid.Nonce, valid.Hash)
+	}
+	// Başka dönemin tohumuyla kazılmış nonce: isabeti ikinci dönemin tablosuyla hedefi karşılar,
+	// genesis'in kendi döneminin (ilk dönem) tablosuyla karşılamaz.
+	q, otherEpoch := candidateAt(0)
+	grindWrongSeed(q, otherEpoch, q.PowEpochBlocks)
+	if powAt(otherEpoch.Nonce) || hashAt(otherEpoch.Nonce) != otherEpoch.Hash {
+		t.Fatalf("başka dönemin tohumuyla kazılmış örnek beklenen biçimde değil: nonce %d", otherEpoch.Nonce)
 	}
 	prefix, at := mainnetGenesisMessagePrefix, valid.Timestamp
 	// Zorluk tabanının dışında kalan, bunun dışında her şartı tutan örnek: 0 ve 1. bloklar, T_g = t_b.
@@ -334,11 +357,13 @@ func TestLaunchRejected(t *testing.T) {
 		{"mesajda büyük harfli özet", remined(at, prefix+strings.ToUpper(btc976600Hash), btc976600, btc976601), `mesaj "`},
 		{"mesajın sonunda fazladan karakter", remined(at, valid.Message+" ", btc976600, btc976601), `mesaj "`},
 		{"mesajda yükseklik", remined(at, prefix+"976600 "+btc976600Hash, btc976600, btc976601), `mesaj "`},
-		{"başka nonce", edited(func(lf *launchFile) { lf.Nonce++ }), "genesis özeti"},
+		{"başka nonce", edited(func(lf *launchFile) { lf.Nonce++ }), "ile aynı olmalı"},
 		{"özeti tutan ama hedefi karşılamayan nonce", edited(func(lf *launchFile) { lf.Nonce, lf.Hash = 0, hashAt(0) }),
-			"genesis özeti"},
-		{"başka özet", edited(func(lf *launchFile) { lf.Hash = strings.Repeat("0", 64) }), "genesis özeti"},
-		{"büyük harfli özet", edited(func(lf *launchFile) { lf.Hash = strings.ToUpper(lf.Hash) }), "genesis özeti"},
+			"iş ispatını taşımıyor"},
+		{"özeti tutan ama başka dönemin tohumuyla kazılmış nonce",
+			edited(func(lf *launchFile) { lf.Nonce, lf.Hash = otherEpoch.Nonce, otherEpoch.Hash }), "iş ispatını taşımıyor"},
+		{"başka özet", edited(func(lf *launchFile) { lf.Hash = strings.Repeat("0", 64) }), "ile aynı olmalı"},
+		{"büyük harfli özet", edited(func(lf *launchFile) { lf.Hash = strings.ToUpper(lf.Hash) }), "ile aynı olmalı"},
 		{"boş özet", edited(func(lf *launchFile) { lf.Hash = "" }), ErrNoGenesis.Error()},
 	}
 	for _, c := range cases {
@@ -346,6 +371,10 @@ func TestLaunchRejected(t *testing.T) {
 		err := applyLaunch(p, c.lf, easyLaunchRules)
 		if !errors.Is(err, ErrBadLaunchFile) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v (hata metninde beklenen parça: %q)", c.name, err, c.want)
+		}
+		// İş ispatı reddi PoW sınıfını da taşır; başka hiçbir ret taşımaz.
+		if pow := c.want == "iş ispatını taşımıyor"; errors.Is(err, ErrInsufficientPoW) != pow {
+			t.Errorf("%s: ErrInsufficientPoW %v, beklenen %v (%v)", c.name, !pow, pow, err)
 		}
 		if hasGenesis(p) {
 			t.Errorf("%s: reddedilen dosya parametreleri değiştirdi: %+v", c.name, p)

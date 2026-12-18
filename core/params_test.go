@@ -12,7 +12,9 @@ import (
 // Bağımsız Python uygulamasıyla (Go kodundan ayrı yazılmış; scripts/genesis_vektor.py) üretilmiş
 // bilinen-yanıt vektörleri. Params'taki sabitlerden ayrı tutulur: biri değişirse test kırmızıya
 // döner. Betiğin ürettiği dosyalar testdata altındadır (TestGenesisVectorFiles); buradaki
-// sabitler elle yazılır ve betikle birlikte yeniden üretilmez.
+// sabitler elle yazılır ve betikle birlikte yeniden üretilmez. hash blok kimliğidir (başlığın SHA256d
+// özeti), hit iş ispatıdır (Autolykos v2 isabeti, yükseklik 0); nonce'lar betiğin 0'dan başlayarak
+// bulduğu ilk geçerli değerlerdir (madde 7, A2b: genesis'ler Autolykos v2 ile yeniden kazıldı).
 var genesisVectors = []struct {
 	p        *Params
 	receiver string
@@ -20,31 +22,44 @@ var genesisVectors = []struct {
 	merkle   string
 	nonce    uint64
 	hash     string
+	hit      string
 }{
 	{
 		p:        RegtestParams,
 		receiver: "QBTC4e6964f9e432957c47b419629131c28aea8f3e6e",
 		txid:     "63a8d5fbe5f111b7aca94c3cac5210d99d4765b98924229404a3f9a57ddb554b",
 		merkle:   "82ab1a2dd38881206fbdbf76cc3c03a76694e3994d6a4c2241d3d3068f4d5d72",
-		nonce:    2,
-		hash:     "0c9f0d89a173a869e2293a062ddbf9c2a1c3c71c8dc4f7a0d2d8828ebcf6e79d",
+		nonce:    8,
+		hash:     "1d1ac86e67c7bce3d53e9b83eb2bb8a9eda21a8e46874712034e604a4ac4c2a5",
+		hit:      "088d1106969c03e0e875ca91b3f64cfd65cdea9f2861e3609bfebb87cdb08d17",
 	},
 	{
 		p:        TestnetParams,
 		receiver: "QBTCd3a378937e0e43e9baf18c21b24dd539e398f1bf",
 		txid:     "239630bf032f8b41f44ee5bac43d6b4026bf4acd9995fe6d9f13e5001c7789ed",
 		merkle:   "9329198a9da4c1a5ca1e84fd22da73c0d1ae5ad091cc8ea6ebf8f00996a2db45",
-		nonce:    168553,
-		hash:     "00009ece2400256262b63f068e80aea26f7f6a5682a6688428783a01ace7b34c",
+		nonce:    31135,
+		hash:     "115ee75cfd0e4ab13498244a5d9f6a2ee9fd972706cf04b6a7f0254c272d07e2",
+		hit:      "0000224589fde8a3f230d7935616d9531f3a85fba22d6adc0ff95024b22bfa5d",
 	},
 }
 
-// grindGenesis teşhis içindir: eşleşmezse doğru nonce ve özeti test çıktısına yazdırır.
-func grindGenesis(b *Block) (uint64, string) {
+// grindGenesis teşhis içindir: eşleşmezse bu kodlamayla ilk geçerli nonce'u ve o nonce'taki blok
+// kimliğini test çıktısına yazdırır. İş ispatı isabettir (testHit, yükseklik 0); arama 2^20 denemeyle
+// sınırlıdır (testnet hedefinde beklenen deneme 2^16, yaklaşık 20 sn).
+func grindGenesis(p *Params, b *Block) (uint64, string) {
 	c := *b
-	for c.Nonce = 0; c.Nonce < 50_000_000; c.Nonce++ {
-		if h := c.CalculateHash(); MeetsTarget(h, c.Bits) {
-			return c.Nonce, h
+	target, ok := compactToBig(c.Bits)
+	if !ok {
+		return 0, ""
+	}
+	for c.Nonce = 0; c.Nonce < 1<<20; c.Nonce++ {
+		hdr, ok := c.headerBytes()
+		if !ok {
+			return 0, ""
+		}
+		if hashMeetsTarget(testHit(p, &hdr, 0), target) {
+			return c.Nonce, c.CalculateHash()
 		}
 	}
 	return 0, ""
@@ -71,15 +86,39 @@ func TestGenesisPinned(t *testing.T) {
 				t.Fatalf("Merkle kökü %s, beklenen %s", g.MerkleRoot, v.merkle)
 			}
 			if g.Nonce != v.nonce || g.Hash != v.hash || g.Hash != v.p.GenesisHash {
-				n, h := grindGenesis(g)
+				n, h := grindGenesis(v.p, g)
 				t.Fatalf("genesis %s (nonce %d); beklenen %s; bu kodlamayla doğru nonce %d, özet %s",
 					g.Hash, g.Nonce, v.hash, n, h)
 			}
-			if !MeetsTarget(g.Hash, v.p.Bits) {
-				t.Fatal("genesis kendi hedefini karşılamıyor")
+			// İş ispatı isabettir: bağımsız betiğin verdiği değerdir ve hedefi o karşılar. Blok kimliği iş
+			// ispatı değildir; bu iki ağın genesis'inde kimlik hedefi karşılamaz, yani genesis'i geçerli
+			// kılan yalnızca isabettir (SHA256d'ye göre denetleyen bir düğüm bu genesis'i reddederdi).
+			target, err := TargetFromBits(v.p.Bits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hit, err := g.PowHit(v.p, 0)
+			if err != nil || hex.EncodeToString(hit[:]) != v.hit {
+				t.Fatalf("genesis isabeti %x (%v), beklenen %s", hit, err, v.hit)
+			}
+			hdr := mustHeader(t, g)
+			if hit != testHit(v.p, &hdr, 0) || !hashMeetsTarget(hit, target) {
+				t.Fatal("genesis isabeti kendi hedefini karşılamıyor")
+			}
+			if hashMeetsTarget(hashHeader(hdr[:]), target) {
+				t.Fatal("genesis'in kimliği de hedefi karşılıyor; örnek iki değeri ayırmıyor")
 			}
 			if err := checkGenesis(v.p, g); err != nil {
 				t.Fatalf("genesis başlık kontrolünden geçmedi: %v", err)
+			}
+			// Nonce 0'dan başlayan ilk geçerli değerdir (betik öyle aradı): hemen öncekiler iş ispatı
+			// taşımaz ve öyle bir genesis reddedilir.
+			for n := v.nonce - min(v.nonce, 8); n < v.nonce; n++ {
+				q := *v.p
+				q.GenesisNonce = n
+				if err := checkGenesis(&q, genesisCandidate(&q)); !errors.Is(err, ErrInsufficientPoW) {
+					t.Fatalf("nonce %d: %v, beklenen ErrInsufficientPoW", n, err)
+				}
 			}
 		})
 	}
@@ -131,8 +170,8 @@ func TestTransactionKAT(t *testing.T) {
 		t.Fatalf("işlem kimliği %s", id)
 	}
 	want := map[*Params]string{
-		RegtestParams: "be7b15ee7a9a1ddec37440b73248dae72b36f7537fd6827c2ab534af2d153449",
-		TestnetParams: "cbba7779b2f52f5f37173baccc5cfe7af8b35c0f9804dd7166bbc2a521a3cca3",
+		RegtestParams: "c9b25fd62f2c7fe79c4b8005d708b208f6cb3c22e7512b1a4140eef1ce6e1e37",
+		TestnetParams: "0e5326701f89050661734344db085b262d6ab996061bc62f1923a999f7f55a8e",
 	}
 	for p, w := range want {
 		d, err := p.SigDomain()

@@ -281,10 +281,10 @@ func (r launchRules) checkTargets(p *Params) error {
 // iki Bitcoin başlığı kendi iş ispatını taşır, hedefleri gerçek Bitcoin zorluğu ölçeğindedir ve
 // ikincisi ilkine bağlanır; mesaj tam olarak önek ile ilk başlığın özetidir; T_g, o bloğun
 // zamanından (t_b) küçük değildir ve ondan en çok launchMaxGenesisLag saniye sonradır (bayat blok
-// geçmez); bu alanlardan kurulan genesis'in özeti dosyadaki özettir ve
-// başlangıç hedefini karşılar. "Yayın anı − T_g" şartı veriden denetlenemez. Yükleyici saate
-// bakmaz: paket başlatılırken çalışır ve her makinede aynı sonucu vermelidir; gelecekteki bir T_g'yi
-// TestMainnetLaunchFile ve bağımsız betiğin "uret" komutu yakalar.
+// geçmez); bu alanlardan kurulan genesis'in özeti (blok kimliği) dosyadaki özettir ve iş ispatı
+// (Autolykos v2 isabeti, yükseklik 0) başlangıç hedefini karşılar. "Yayın anı − T_g" şartı veriden
+// denetlenemez. Yükleyici saate bakmaz: paket başlatılırken çalışır ve her makinede aynı sonucu
+// vermelidir; gelecekteki bir T_g'yi TestMainnetLaunchFile ve bağımsız betiğin "uret" komutu yakalar.
 func applyLaunch(p *Params, lf *launchFile, rules launchRules) error {
 	if lf.Network != p.Name {
 		return fmt.Errorf("%w: dosya %q ağı için, beklenen %q", ErrBadLaunchFile, lf.Network, p.Name)
@@ -321,11 +321,15 @@ func applyLaunch(p *Params, lf *launchFile, rules launchRules) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrBadLaunchFile, err)
 	}
-	// PoW tek giriş noktasından denetlenir (checkGenesis: kimlik, yükseklik 0'da PoW, gövde bağı);
-	// genesis'in bits alanı p.Bits'tir (genesisCandidate).
-	if g.Hash != lf.Hash || g.Bits != p.Bits || checkGenesis(&q, g) != nil {
-		return fmt.Errorf("%w: genesis özeti %s; dosyadaki %q ile aynı olmalı ve hedefi (%08x) karşılamalı",
-			ErrBadLaunchFile, g.Hash, lf.Hash, p.Bits)
+	// Önce özet: dosyadaki özet bu alanlardan kurulan genesis'in kimliği olmalıdır; genesis'in bits alanı
+	// p.Bits'tir (genesisCandidate). Sonra iş ispatı, tek giriş noktasından (checkGenesis: kimlik,
+	// yükseklik 0'da PoW, gövde bağı). İki ret ayrı metin taşır: özeti tutan ama iş ispatı olmayan dosya
+	// "özet uyuşmuyor" diye bildirilmez.
+	if g.Hash != lf.Hash || g.Bits != p.Bits {
+		return fmt.Errorf("%w: genesis özeti %s; dosyadaki %q ile aynı olmalı", ErrBadLaunchFile, g.Hash, lf.Hash)
+	}
+	if err := checkGenesis(&q, g); err != nil {
+		return fmt.Errorf("%w: genesis özeti %s iş ispatını taşımıyor (hedef %08x): %w", ErrBadLaunchFile, g.Hash, p.Bits, err)
 	}
 	*p = q
 	return nil

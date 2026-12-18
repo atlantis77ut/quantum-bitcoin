@@ -18,12 +18,14 @@ import (
 // genesisVectorFile bağımsız betiğin (scripts/genesis_vektor.py) ürettiği vektör dosyasıdır:
 // testdata/<ağ>_vector.json. Betik Go kodunu çağırmaz; girdi alanlarından (ağ, zaman damgası,
 // mesaj, başlangıç hedefi, taban, nonce; mainnet'te iki Bitcoin başlığı) kalanları kendisi
-// hesaplar: genesis'in alıcısı, coinbase kimliği, Merkle kökü ve özeti, ağın imza alanı,
-// bilinen-yanıt işleminin (katTx) kimliği ile o alanda imzalanan mesajının özeti ve mainnet'te
-// mesajdaki Bitcoin bloğunun özeti, zamanı (t_b) ve onu onaylayan bloğun özeti. Zorluk tabanı
-// (pow_limit_bits) başlığa girmez; betik onu başlangıç hedefiyle karşılaştırır, değerini ağın
-// parametresine bu test bağlar. Dosyanın betiğin üreteceği baytlarla aynı olduğunu CI'da betik
-// denetler; buradaki test her değerin Go kodunun hesapladığıyla aynı olduğunu denetler.
+// hesaplar: genesis'in alıcısı, coinbase kimliği, Merkle kökü, özeti (blok kimliği) ve iş ispatının
+// isabeti (pow_hit: Autolykos v2, yükseklik 0; betik onu scripts/pow_vektor.py üzerinden hesaplar ve
+// hedefle karşılaştırılan odur), ağın imza alanı, bilinen-yanıt işleminin (katTx) kimliği ile o
+// alanda imzalanan mesajının özeti ve mainnet'te mesajdaki Bitcoin bloğunun özeti, zamanı (t_b) ve
+// onu onaylayan bloğun özeti. Zorluk tabanı (pow_limit_bits) başlığa girmez; betik onu başlangıç
+// hedefiyle karşılaştırır, değerini ağın parametresine bu test bağlar. Dosyanın betiğin üreteceği
+// baytlarla aynı olduğunu CI'da betik denetler; buradaki test her değerin Go kodunun hesapladığıyla
+// aynı olduğunu denetler.
 type genesisVectorFile struct {
 	Network                 string   `json:"network"`
 	Timestamp               int64    `json:"timestamp"`
@@ -36,6 +38,7 @@ type genesisVectorFile struct {
 	CoinbaseTxID            string   `json:"coinbase_txid"`
 	MerkleRoot              string   `json:"merkle_root"`
 	Hash                    string   `json:"hash"`
+	PowHit                  string   `json:"pow_hit"`
 	SigDomain               string   `json:"sig_domain"`
 	KATTxID                 string   `json:"kat_txid"`
 	KATSigningHash          string   `json:"kat_signing_hash"`
@@ -74,6 +77,10 @@ func expectedVector(t *testing.T, p *Params, lf *launchFile, rules launchRules) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	hit, err := g.PowHit(p, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cb, tx := g.Transactions[0], katTx()
 	signing := sha256.Sum256(tx.SigningBytes(domain))
 	v := genesisVectorFile{
@@ -87,6 +94,7 @@ func expectedVector(t *testing.T, p *Params, lf *launchFile, rules launchRules) 
 		CoinbaseTxID:   cb.ID(),
 		MerkleRoot:     g.MerkleRoot,
 		Hash:           g.Hash,
+		PowHit:         hex.EncodeToString(hit[:]),
 		SigDomain:      domain,
 		KATTxID:        tx.ID(),
 		KATSigningHash: hex.EncodeToString(signing[:]),

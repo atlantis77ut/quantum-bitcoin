@@ -54,7 +54,7 @@ func TestLaunchMineEasyTarget(t *testing.T) {
 	var stamps []int64
 	pl.Progress = func(timestamp int64, tried uint64) { stamps = append(stamps, timestamp) }
 	clock := &stepClock{now: btc976600Time + 900}
-	fb := &fakeBackend{scan: cpuScan}
+	fb := &fakeBackend{scan: cpuScan(p)}
 	got, err := pl.Mine(fb, clock.read, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -90,13 +90,14 @@ func TestLaunchMineRefreshesTimestamp(t *testing.T) {
 	start := int64(btc976600Time + 900)
 	clock := &stepClock{now: start, step: 4}
 	var starts []uint64
+	honest := cpuScan(easyMainnet())
 	fb := &fakeBackend{}
 	fb.scan = func(hdr [HeaderSize]byte, tgt [32]byte, from, count uint64) (uint64, bool, error) {
 		starts = append(starts, from)
 		if fb.calls <= 3 {
 			return 0, false, nil // ilk başlıkta hiçbir şey bulunmaz
 		}
-		return cpuScan(hdr, tgt, from, count)
+		return honest(hdr, tgt, from, count)
 	}
 	var stamps []int64
 	pl.Progress = func(timestamp int64, tried uint64) { stamps = append(stamps, timestamp) }
@@ -172,32 +173,30 @@ func TestLaunchMineFailures(t *testing.T) {
 	start := int64(tb + 900)
 	boom := errors.New("sürücü hatası")
 	failing := func([HeaderSize]byte, [32]byte, uint64, uint64) (uint64, bool, error) { return 0, false, boom }
-	// Hedefi karşılamayan bir nonce'u "buldum" diye döndüren arka uç.
-	lying := func(hdr [HeaderSize]byte, tgt [32]byte, from, count uint64) (uint64, bool, error) {
-		for n := from; ; n++ {
-			if _, ok := checkNonce(hdr, n, &tgt); !ok {
-				return n, true, nil
-			}
-		}
-	}
+	// honest doğru davranan arka uçtur. lying iş ispatı taşımayan bir nonce'u, oldKernel eski SHA256d
+	// arka ucunun bulacağı nonce'u (blok kimliği hedefi karşılar, isabet karşılamaz) "buldum" diye
+	// döndürür: ikisi de CPU doğrulamasında (checkNonce: tek PoW giriş noktası) düşer.
+	honest, lying, oldKernel := cpuScan(easyMainnet()), lyingScan(easyMainnet()), sha256dScan(easyMainnet())
 	closed := make(chan struct{})
 	close(closed)
 	cases := []struct {
 		name  string
-		scan  func([HeaderSize]byte, [32]byte, uint64, uint64) (uint64, bool, error)
+		scan  scanFunc
 		clock stepClock
 		stop  <-chan struct{}
 		is    error
 		want  string
 		calls int
 	}{
-		{"durdurma", cpuScan, stepClock{now: start}, closed, ErrMiningStopped, "", 0},
+		{"durdurma", honest, stepClock{now: start}, closed, ErrMiningStopped, "", 0},
 		{"arka uç hatası", failing, stepClock{now: start}, nil, boom, "hata verdi", 1},
 		{"doğrulanamayan nonce", lying, stepClock{now: start}, nil, ErrLaunchCheck, "CPU doğrulamasından geçmedi", 1},
-		{"saat başlangıçta t_b'den geride", cpuScan, stepClock{now: tb - 1}, nil, ErrLaunchCheck, "t_b = ", 0},
-		{"blok başlangıçta bayat", cpuScan, stepClock{now: tb + launchMaxGenesisLag + 1}, nil, ErrLaunchCheck, "bayat", 0},
+		{"eski SHA256d arka ucunun nonce'u", oldKernel, stepClock{now: start}, nil, ErrLaunchCheck,
+			"CPU doğrulamasından geçmedi", 1},
+		{"saat başlangıçta t_b'den geride", honest, stepClock{now: tb - 1}, nil, ErrLaunchCheck, "t_b = ", 0},
+		{"blok başlangıçta bayat", honest, stepClock{now: tb + launchMaxGenesisLag + 1}, nil, ErrLaunchCheck, "bayat", 0},
 		{"saat arama sırasında geri gitti", neverFound, stepClock{now: start, step: -1}, nil, ErrLaunchCheck, "geri gitti", 1},
-		{"saat nonce bulunurken geri gitti", cpuScan, stepClock{now: start, step: -1}, nil, ErrLaunchCheck, "geri gitti", 1},
+		{"saat nonce bulunurken geri gitti", honest, stepClock{now: start, step: -1}, nil, ErrLaunchCheck, "geri gitti", 1},
 		// Saat okuma başına 4 sn ilerler: sınırın 5 sn öncesi, 1 sn öncesi ve 3 sn sonrası aynı
 		// başlıktadır; dördüncü okumada (7 sn sonrası) başlık tazelenirken sınır aşılmıştır.
 		{"onaylayan blok arama sırasında eskidi", neverFound, stepClock{now: tc + launchMaxTipAge - 5, step: 4}, nil,
@@ -211,17 +210,21 @@ func TestLaunchMineFailures(t *testing.T) {
 			t.Errorf("%s: sonuç %+v, hata %v, arka uç çağrısı %d (beklenen %d, parça %q)", c.name, got, err, fb.calls,
 				c.calls, c.want)
 		}
+		// Doğrulanamayan nonce'un reddi iş ispatı reddidir; başka hiçbir ret o sınıfı taşımaz.
+		if pow := c.want == "CPU doğrulamasından geçmedi"; errors.Is(err, ErrInsufficientPoW) != pow {
+			t.Errorf("%s: ErrInsufficientPoW %v, beklenen %v (%v)", c.name, !pow, pow, err)
+		}
 	}
 
 	pl := easyPlan(t)
-	if got, err := pl.Mine(zeroRoundBackend{&fakeBackend{scan: cpuScan}}, (&stepClock{now: start}).read, nil); got != nil ||
+	if got, err := pl.Mine(zeroRoundBackend{&fakeBackend{scan: honest}}, (&stepClock{now: start}).read, nil); got != nil ||
 		!errors.Is(err, errZeroRound) {
 		t.Errorf("tur boyu sıfır arka uç: %+v %v", got, err)
 	}
 	if got, err := pl.Mine(nil, (&stepClock{now: start}).read, nil); got != nil || !errors.Is(err, ErrLaunchCheck) {
 		t.Errorf("arka uçsuz kazım: %+v %v", got, err)
 	}
-	if got, err := pl.Mine(&fakeBackend{scan: cpuScan}, nil, nil); got != nil || !errors.Is(err, ErrLaunchCheck) {
+	if got, err := pl.Mine(&fakeBackend{scan: honest}, nil, nil); got != nil || !errors.Is(err, ErrLaunchCheck) {
 		t.Errorf("saatsiz kazım: %+v %v", got, err)
 	}
 
@@ -230,7 +233,7 @@ func TestLaunchMineFailures(t *testing.T) {
 	jumped := &stepClock{now: start}
 	fb := &fakeBackend{scan: func(hdr [HeaderSize]byte, tgt [32]byte, from, count uint64) (uint64, bool, error) {
 		jumped.now += genesisMaxAge + 1
-		return cpuScan(hdr, tgt, from, count)
+		return honest(hdr, tgt, from, count)
 	}}
 	if got, err := pl.Mine(fb, jumped.read, nil); got != nil || !errors.Is(err, ErrLaunchCheck) ||
 		!strings.Contains(err.Error(), "başlığı bayat") || fb.calls != 1 {
@@ -239,7 +242,7 @@ func TestLaunchMineFailures(t *testing.T) {
 	edge := &stepClock{now: start}
 	fb = &fakeBackend{scan: func(hdr [HeaderSize]byte, tgt [32]byte, from, count uint64) (uint64, bool, error) {
 		edge.now += genesisMaxAge
-		return cpuScan(hdr, tgt, from, count)
+		return honest(hdr, tgt, from, count)
 	}}
 	if got, err := pl.Mine(fb, edge.read, nil); err != nil || got.Timestamp != start || got.Found != start+genesisMaxAge {
 		t.Errorf("son turu sınır kadar süren arama: %+v %v", got, err)
@@ -252,13 +255,13 @@ func TestLaunchMineFailures(t *testing.T) {
 	broken := easyPlan(t)
 	broken.headers = []string{btc976601, btc976600}
 	_, valid := easyLaunch(t)
-	got, err := broken.Mine(&fakeBackend{scan: cpuScan}, (&stepClock{now: start}).read, nil)
+	got, err := broken.Mine(&fakeBackend{scan: honest}, (&stepClock{now: start}).read, nil)
 	if got != nil || err == nil || errors.Is(err, ErrLaunchCheck) || errors.Is(err, ErrBadLaunchFile) ||
 		!strings.Contains(err.Error(), "kendi denetiminden geçmedi") || !strings.Contains(err.Error(), valid.Hash) {
 		t.Errorf("yükleyiciden geçmeyen dosya döndü: %+v %v", got, err)
 	}
 	// Başarısız denemeler planı bozmaz: aynı plan sonra geçerli genesis'i bulur.
-	if got, err := pl.Mine(&fakeBackend{scan: cpuScan}, (&stepClock{now: start}).read, nil); err != nil || got.Timestamp != start {
+	if got, err := pl.Mine(&fakeBackend{scan: honest}, (&stepClock{now: start}).read, nil); err != nil || got.Timestamp != start {
 		t.Errorf("başarısız denemelerden sonra kazım: %+v %v", got, err)
 	}
 }
@@ -361,7 +364,7 @@ func TestLaunchPlanVerify(t *testing.T) {
 		raw  []byte
 		want string
 	}{
-		{"başka nonce", tampered, "genesis özeti"},
+		{"başka nonce", tampered, "ile aynı olmalı"},
 		{"boş lansman dosyası", []byte("{}\n"), "dosya boş"},
 		{"kesik dosya", raw[:len(raw)-2], ""},
 		{"boş içerik", nil, ""},

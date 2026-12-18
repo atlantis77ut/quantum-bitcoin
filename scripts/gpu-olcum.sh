@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Q-BTC GPU ve CPU hashrate ölçümü (docs/GPU-OLCUM.md, docs/MAINNET-ONCESI.md madde 6a).
 #
+# GEÇİŞ NOTU (docs/MAINNET-ONCESI.md madde 7, A2b): zincirin iş ispatı Autolykos v2'dir; düğüme bağlı
+# OpenCL arka ucu eski SHA256d çekirdeğidir ve düğüm -mine-gpu'yu reddeder. Betik bu yüzden GPU
+# ölçümü adımında düğümün hata iletisiyle ve çıkış kodu 2 ile durur, rapor yazmaz. Autolykos v2 GPU
+# arka ucu düğüme bağlanınca bu not kaldırılır.
+#
 # Kullanım (depo kökünden ya da herhangi bir yerden):
 #   bash scripts/gpu-olcum.sh
 #

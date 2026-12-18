@@ -209,10 +209,18 @@ func TestRejectsNonPositiveHeight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bits, err := bc.BitsAfter(tip.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, idx := range []int64{0, -1, -1 << 40, -1 << 63} {
 		cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).Address, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize), Nonce: uint64(idx)}
-		b := &Block{Index: idx, Timestamp: bc.now(), Transactions: []Transaction{cb}, PrevHash: tip.Hash}
-		mineAt(t, bc, b)
+		b := &Block{Version: BlockVersion, Index: idx, Timestamp: bc.now(), Transactions: []Transaction{cb}, PrevHash: tip.Hash, Bits: bits}
+		b.MerkleRoot = b.ComputeMerkleRoot()
+		// Negatif yüksekliğin tablo tohumu yoktur: kazıcı (MineBlock) böyle bir bloğu kazamaz. Test
+		// yardımcısı dönem numarasını kırparak kazar (grind): kimlik ve hedef tutar, blok yüksekliği
+		// yüzünden iş ispatına varılmadan reddedilir.
+		regrind(b)
 		if err := bc.AcceptBlock(b); !errors.Is(err, ErrBadIndex) {
 			t.Fatalf("yükseklik %d: %v", idx, err)
 		}

@@ -51,7 +51,8 @@ func TestTargetFromBitsRejectsBadEncodings(t *testing.T) {
 	}
 }
 
-// Kural: özet (büyük-endian tamsayı) <= hedef.
+// Kural: isabet (büyük-endian tamsayı) <= hedef. İsabetin kendisiyle (Autolykos v2) sınır örnekleri
+// TestPowVectorFile'dadır.
 func TestHashMeetsTargetBoundary(t *testing.T) {
 	bits, _ := DifficultyToBits(4)
 	target, err := TargetFromBits(bits)
@@ -69,12 +70,16 @@ func TestHashMeetsTargetBoundary(t *testing.T) {
 	if hashMeetsTarget(toHash(new(big.Int).Add(target, big.NewInt(1))), target) {
 		t.Fatal("hedef+1 özet kabul edildi")
 	}
-	eq := toHash(target)
-	if !MeetsTarget(hex.EncodeToString(eq[:]), bits) {
-		t.Fatal("MeetsTarget hedefe eşit özeti reddetti")
+	if !hashMeetsTarget(toHash(new(big.Int).Sub(target, big.NewInt(1))), target) || !hashMeetsTarget([32]byte{}, target) {
+		t.Fatal("hedeften küçük özet reddedildi")
 	}
-	if MeetsTarget(strings.ToUpper(hex.EncodeToString(eq[:])), bits) {
-		t.Fatal("kanonik olmayan hex kabul edildi")
+	// Kazıcının bayt karşılaştırması aynı kuraldır.
+	tb := targetBytes(target)
+	for delta, want := range map[int64]bool{-1: true, 0: true, 1: false} {
+		h := toHash(new(big.Int).Add(target, big.NewInt(delta)))
+		if got := meetsTargetBytes(&h, &tb); got != want {
+			t.Fatalf("meetsTargetBytes(hedef%+d) = %v", delta, got)
+		}
 	}
 }
 
@@ -272,16 +277,23 @@ func TestSchemaVersion(t *testing.T) {
 		t.Fatalf("şemasız dizin açıldı: %v", err)
 	}
 
-	dir2 := t.TempDir()
-	bc2, err := NewBlockchain(dir2, testParams)
-	if err != nil {
-		t.Fatal(err)
+	// Şema iş ispatı Autolykos v2'ye geçerken arttı (docs/MAINNET-ONCESI.md madde 7, A2b): SHA256d ile
+	// kazılmış zincirin dizini (şema 13) açılmaz. Sürüm burada elle yazılıdır.
+	if v := schemaVersion; v != "14" {
+		t.Fatalf("şema sürümü %q, beklenen 14", v)
 	}
-	if err := bc2.db.Put([]byte(keySchema), []byte("1"), nil); err != nil {
-		t.Fatal(err)
-	}
-	bc2.Close()
-	if _, err := NewBlockchain(dir2, testParams); !errors.Is(err, ErrSchemaMismatch) {
-		t.Fatalf("eski şemalı dizin açıldı: %v", err)
+	for _, old := range []string{"1", "13"} {
+		dir2 := t.TempDir()
+		bc2, err := NewBlockchain(dir2, testParams)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := bc2.db.Put([]byte(keySchema), []byte(old), nil); err != nil {
+			t.Fatal(err)
+		}
+		bc2.Close()
+		if _, err := NewBlockchain(dir2, testParams); !errors.Is(err, ErrSchemaMismatch) {
+			t.Fatalf("eski şemalı (%s) dizin açıldı: %v", old, err)
+		}
 	}
 }

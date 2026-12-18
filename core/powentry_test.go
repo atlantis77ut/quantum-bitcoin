@@ -13,10 +13,12 @@ import (
 	"testing"
 )
 
-// PoW bağlaması A2a'nın saldırı testleri (docs/MAINNET-ONCESI.md madde 7): denetim sırası (biçim →
-// sürüm → kimlik → beklenen bits → yükseklik → zaman → PoW → Merkle ve gövde), tek PoW giriş noktası,
-// ret önbelleği ve yetim kuralları. Negatif testler belirli hatayı bekler: PoW'un algoritması
-// değişince (A2b) yanlış nedenle geçen test kalmasın.
+// PoW bağlamasının saldırı testleri (docs/MAINNET-ONCESI.md madde 7, A2a ve A2b): denetim sırası (biçim
+// → sürüm → kimlik → beklenen bits → yükseklik → zaman → PoW → Merkle ve gövde), tek PoW giriş noktası,
+// ret önbelleği ve yetim kuralları. İş ispatı Autolykos v2 isabetidir: "o yükseklik için geçerli PoW"
+// o yüksekliğin döneminin tohumuyla kazılmış demektir (regrind), "iş ispatı yok" isabetin hedefi
+// karşılamaması (withoutPoW), "yanlış dönem" başka dönemin tohumuyla kazılmış olması (grindWrongSeed).
+// Negatif testler belirli hatayı bekler: yanlış nedenle geçen test kalmasın.
 
 // rehash başlık alanları değiştirilmiş bloğun özetini yeniden hesaplar: kimlik tutar, iş aranmaz.
 func rehash(b *Block) *Block {
@@ -24,18 +26,69 @@ func rehash(b *Block) *Block {
 	return b
 }
 
-// withoutPoW b'nin nonce'unu, özeti kendi hedefini karşılamayana kadar artırır: kimliği geçerli ama iş
-// ispatı olmayan blok. Regtest hedefinde 16 nonce'un 15'i böyledir; hedefi çözülemeyen blok ilk
-// denemede döner.
+// withoutPoW b'nin nonce'unu, isabeti kendi hedefini karşılamayan ilk değere ayarlar ve kimliği yeniden
+// hesaplar: kimliği geçerli ama iş ispatı olmayan blok. İsabet testlerin ağında, b'nin kendi
+// yüksekliğinin tohumuyla hesaplanır (grind). Regtest hedefinde 16 nonce'un 15'i böyledir; hedefi
+// çözülemeyen blokta hiçbir isabet hedefi karşılamaz.
 func withoutPoW(t *testing.T, b *Block) *Block {
 	t.Helper()
-	for b.Nonce = 0; b.Nonce < 1000; b.Nonce++ {
-		if !MeetsTarget(rehash(b).Hash, b.Bits) {
-			return b
+	grind(testParams, b, b.Index, false)
+	return b
+}
+
+// Test yardımcılarının çapası: testlerin kazdığı ve reddettirdiği iş ispatı uzlaşmanın isabetidir.
+// Ayrı yazılmış tohum (testSeed) geçerli her yükseklikte PowSeed ile, ondan kurulan isabet (testHit)
+// uzlaşmanın çekirdeğiyle (powHitHeader) aynıdır; grind'in "karşılıyor" dediğini checkPoW kabul,
+// "karşılamıyor" dediğini ErrInsufficientPoW ile reddeder. Üç ağda, dönem sınırlarında.
+func TestPowTestHelpers(t *testing.T) {
+	for name, p := range powNetworks() {
+		e := p.PowEpochBlocks
+		last := (1<<32)*e - 1
+		for _, h := range []int64{0, 1, e - 1, e, e + 1, 2*e - 1, 2 * e, last} {
+			seed, err := p.PowSeed(h)
+			if err != nil || string(seed) != string(testSeed(p, h)) {
+				t.Fatalf("%s, yükseklik %d: testSeed %x, PowSeed %x (%v)", name, h, testSeed(p, h), seed, err)
+			}
+		}
+		for _, h := range []int64{0, e - 1, e, e + 1, last} {
+			b := rehash(powTestBlock(h))
+			hdr := mustHeader(t, b)
+			hit, err := powHitHeader(p, &hdr, h)
+			if err != nil || hit != testHit(p, &hdr, h) {
+				t.Fatalf("%s, yükseklik %d: testHit %x, powHitHeader %x (%v)", name, h, testHit(p, &hdr, h), hit, err)
+			}
+			// Komşu dönemin tohumu başka bir isabet verir: tohum isabete girer.
+			if other := h + e; other <= last && testHit(p, &hdr, other) == hit {
+				t.Fatalf("%s, yükseklik %d: komşu dönemin tohumu aynı isabeti verdi", name, h)
+			}
 		}
 	}
-	t.Fatal("iş ispatı olmayan nonce bulunamadı")
-	return nil
+
+	p := testParams
+	for _, h := range []int64{0, 3, 4, 5} {
+		b := powTestBlock(h)
+		grind(p, b, h, true)
+		hdr := mustHeader(t, b)
+		if err := checkPoW(p, &hdr, h); err != nil {
+			t.Fatalf("yükseklik %d: grind'in kazdığı başlık: %v", h, err)
+		}
+		if id, err := b.checkedHeader(); err != nil || id != hdr {
+			t.Fatalf("yükseklik %d: grind'den sonra kimlik tutmuyor: %v", h, err)
+		}
+		grind(p, b, h, false)
+		hdr = mustHeader(t, b)
+		if err := checkPoW(p, &hdr, h); !errors.Is(err, ErrInsufficientPoW) {
+			t.Fatalf("yükseklik %d: grind'in iş ispatsız bıraktığı başlık: %v, beklenen ErrInsufficientPoW", h, err)
+		}
+	}
+	// İlk geçerli nonce'lar bağımsız betikle (scripts/pow_vektor.py) hesaplanmıştır: örnek başlıkta
+	// yükseklik 0, 3, 4, 5 ve 7 için 38, 4, 23, 1 ve 0. Go'nun bulduğu aynı olmalıdır.
+	for h, nonce := range map[int64]uint64{0: 38, 3: 4, 4: 23, 5: 1, 7: 0} {
+		b := powTestBlock(h)
+		if regrind(b); b.Nonce != nonce {
+			t.Errorf("yükseklik %d: ilk geçerli nonce %d, betiğin bulduğu %d", h, b.Nonce, nonce)
+		}
+	}
 }
 
 // headerOf bloğun gövdesiz başlığıdır (eşin başlık yanıtında gönderdiği biçim).
@@ -46,14 +99,18 @@ func headerOf(b *Block) BlockHeader {
 
 // Tek PoW giriş noktası (checkPoW). Girdi retleri (başlık yok, dönem tanımsız, yükseklik tohum alanının
 // dışında, başlıktaki yükseklik başka, bits çözülemiyor) isabet hesaplanmadan döner: başlık iş ispatı
-// taşısa da taşımasa da ret aynıdır ve hiçbiri ErrInsufficientPoW değildir. A2a'da isabet başlığın
-// SHA256d özetidir, yani blok kimliğiyle aynı değerdir.
+// taşısa da taşımasa da ret aynıdır ve hiçbiri ErrInsufficientPoW değildir. İsabet Autolykos v2'dir:
+// yüksekliğin döneminin tohumuna bağlıdır (dönem sınırı bölümü) ve blok kimliğinden ayrı bir değerdir
+// (son bölüm).
 func TestCheckPoW(t *testing.T) {
 	p := RegtestParams
 	e := p.PowEpochBlocks
 	last := (1<<32)*e - 1 // tohum alanındaki son yükseklik; koddaki sabitten türetilmez (TestPowSeed)
 
-	// header, height yüksekliğini ilan eden örnek başlıktır; pow false ise hedefini karşılamaz.
+	// header, height yüksekliğini ilan eden örnek başlıktır: pow true ise o yüksekliğin tohumuyla
+	// kazılmıştır, false ise isabeti hedefini karşılamaz. Tohum alanının dışındaki yükseklikte iş ispatı
+	// tanımsızdır; yardımcı orada kırpılmış dönem numarasıyla kazar (testSeed) ve ret yine girdi
+	// sınıfında beklenir.
 	header := func(height int64, pow bool) *[HeaderSize]byte {
 		b := powTestBlock(height)
 		if pow {
@@ -139,23 +196,65 @@ func TestCheckPoW(t *testing.T) {
 		}
 	}
 
-	// A2a: isabet başlığın SHA256d özetidir. Karar, blok kimliğinin başlıktaki hedefi karşılamasıyla
-	// birebir aynıdır; algoritma değişiminde (A2b) bu döngü yeni isabete göre yeniden yazılır.
-	b := powTestBlock(7)
-	met := 0
-	for b.Nonce = 0; b.Nonce < 256; b.Nonce++ {
-		hdr := mustHeader(t, rehash(b))
-		meets := MeetsTarget(b.Hash, b.Bits)
-		if meets {
-			met++
+	// Dönem sınırı (regtest'te E = 4): E - 1 ile E komşu yüksekliklerdir ama tabloları başkadır. Komşu
+	// dönemin tohumuyla kazılmış başlık (başlıktaki yükseklik doğru, yalnızca tablo başka) kendi
+	// yüksekliğinde ErrInsufficientPoW alır; aynı başlık kendi döneminin tohumuyla kazılınca geçer.
+	for _, c := range []struct{ height, seedHeight int64 }{
+		{0, e}, {e - 1, e}, {e, e - 1}, {e + 1, e - 1}, {e, 2 * e}, {2*e - 1, 2 * e}, {2 * e, 2*e - 1},
+	} {
+		b := powTestBlock(c.height)
+		grindWrongSeed(p, b, c.seedHeight)
+		hdr := mustHeader(t, b)
+		if err := checkPoW(p, &hdr, c.height); !errors.Is(err, ErrInsufficientPoW) {
+			t.Errorf("yükseklik %d, tohum yüksekliği %d: %v, beklenen ErrInsufficientPoW", c.height, c.seedHeight, err)
 		}
-		err := checkPoW(p, &hdr, 7)
-		if meets && err != nil || !meets && !errors.Is(err, ErrInsufficientPoW) {
-			t.Fatalf("nonce %d: checkPoW %v; kimlik hedefi karşılıyor mu: %v", b.Nonce, err, meets)
+		if err := checkPoWDeclaredHeight(p, &hdr); !errors.Is(err, ErrInsufficientPoW) {
+			t.Errorf("yükseklik %d, tohum yüksekliği %d, ilan edilen yükseklikle: %v, beklenen ErrInsufficientPoW",
+				c.height, c.seedHeight, err)
+		}
+		regrind(b)
+		hdr = mustHeader(t, b)
+		if err := checkPoW(p, &hdr, c.height); err != nil {
+			t.Errorf("yükseklik %d, kendi döneminin tohumuyla: %v", c.height, err)
 		}
 	}
-	if met == 0 || met == 256 {
-		t.Fatalf("256 nonce'un %d tanesi hedefi karşılıyor; örnek iki sınıfı da içermeli", met)
+
+	// İsabet blok kimliğinden ayrı bir değerdir: karar başlığın Autolykos v2 isabetine bağlıdır; kimliğin
+	// (SHA256d) hedefi karşılaması ne gereklidir ne yeterli. Örnek başlığın ilk 256 nonce'unda sınıfların
+	// sayıları ve ilk örnekleri bağımsız betikle (scripts/pow_vektor.py) hesaplanmıştır: isabeti hedefi
+	// karşılayan 14, kimliği karşılayan 15, ikisi birden 2 nonce. Nonce 0'da isabet karşılar, kimlik
+	// karşılamaz; nonce 12'de kimlik karşılar, isabet karşılamaz.
+	b := powTestBlock(7)
+	target, err := TargetFromBits(b.Bits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hitMet, idMet, bothMet int
+	for b.Nonce = 0; b.Nonce < 256; b.Nonce++ {
+		hdr := mustHeader(t, rehash(b))
+		meets := hashMeetsTarget(testHit(p, &hdr, 7), target)
+		idMeets := hashMeetsTarget(hashHeader(hdr[:]), target)
+		if meets {
+			hitMet++
+		}
+		if idMeets {
+			idMet++
+		}
+		if meets && idMeets {
+			bothMet++
+		}
+		got := checkPoW(p, &hdr, 7)
+		if meets && got != nil || !meets && !errors.Is(got, ErrInsufficientPoW) {
+			t.Fatalf("nonce %d: checkPoW %v; isabet hedefi karşılıyor mu: %v", b.Nonce, got, meets)
+		}
+		if b.Nonce == 0 && (!meets || idMeets) || b.Nonce == 12 && (meets || !idMeets) {
+			t.Fatalf("nonce %d: isabet hedefi karşılıyor mu: %v, kimlik karşılıyor mu: %v; betiğin bulduğu tersi",
+				b.Nonce, meets, idMeets)
+		}
+	}
+	if hitMet != 14 || idMet != 15 || bothMet != 2 {
+		t.Fatalf("256 nonce'ta isabeti karşılayan %d, kimliği karşılayan %d, ikisi %d; betiğin bulduğu 14, 15 ve 2",
+			hitMet, idMet, bothMet)
 	}
 }
 
@@ -346,14 +445,16 @@ func TestPrePoWRejectionsChangeNothing(t *testing.T) {
 
 // Ebeveyni bilinmeyen blok "ebeveyni bilinmiyor" yanıtını (ağ katmanında senkronizasyon tetikler)
 // ancak ilan ettiği yükseklikte PoW'unu taşıyorsa ve gövdesi başlığına bağlıysa alır. Blok saklanmaz
-// ve önbelleğe alınmaz; ebeveyni gelince doğrulanmış yükseklikle baştan denetlenir.
+// ve önbelleğe alınmaz; ebeveyni gelince doğrulanmış yükseklikle baştan denetlenir. İlan edilen
+// yükseklik tohumu belirler: başka dönemin tablosuyla kazılmış blok yanıtı alamaz.
 func TestOrphanNeedsPoW(t *testing.T) {
 	bc := newTestChain(t)
 	miner := newKey(t).Address
 	g := genesisOf(t, bc)
 	a1 := blockOn(t, bc, g, miner)
 	a2 := blockOn(t, bc, a1, miner)
-	last := (1<<32)*bc.params.PowEpochBlocks - 1
+	e := bc.params.PowEpochBlocks
+	last := (1<<32)*e - 1
 
 	checks := bc.bodyChecks.Load()
 	for _, c := range []struct {
@@ -362,6 +463,11 @@ func TestOrphanNeedsPoW(t *testing.T) {
 		want error
 	}{
 		{"iş ispatı yok", func(b *Block) { withoutPoW(t, b) }, ErrInsufficientPoW},
+		// a2 ilk dönemdedir (yükseklik 2 < E): bir sonraki dönemin tohumuyla kazılmış hâli iş taşımaz.
+		{"sonraki dönemin tohumuyla kazılmış", func(b *Block) { grindWrongSeed(bc.params, b, e) }, ErrInsufficientPoW},
+		// Başka dönemde bir yükseklik ilan eden ama gerçek yüksekliğinin tohumuyla kazılmış blok: tohumu
+		// ilan edilen yükseklik belirler.
+		{"ilan edilenin değil, gerçek yüksekliğin tohumuyla kazılmış", func(b *Block) { b.Index = e + 3; grindWrongSeed(bc.params, b, 2) }, ErrInsufficientPoW},
 		{"gövde başlığa bağlı değil", func(b *Block) { b.Transactions = []Transaction{coinbaseTo(miner)} }, ErrBadMerkleRoot},
 		{"gövde boş", func(b *Block) { b.Transactions = nil }, ErrBadCoinbase},
 		{"negatif yükseklik", func(b *Block) { b.Index = -1; regrind(b) }, ErrPowHeight},
@@ -385,8 +491,9 @@ func TestOrphanNeedsPoW(t *testing.T) {
 		t.Fatal("ebeveyni bilinmeyen bloklar gövde doğrulattı ya da ucu değiştirdi")
 	}
 
-	// Yanlış yükseklik ilan eden blok, PoW'unu o yükseklikte taşıyorsa "ebeveyni bilinmiyor" yanıtını
-	// alır (yükseklik henüz doğrulanamaz); ebeveyni gelince doğrulanmış yükseklikle PoW'dan önce düşer.
+	// Yanlış yükseklik ilan eden blok, PoW'unu o yükseklikte (o yüksekliğin döneminin tohumuyla; 7 ikinci
+	// dönemdedir) taşıyorsa "ebeveyni bilinmiyor" yanıtını alır (yükseklik henüz doğrulanamaz); ebeveyni
+	// gelince doğrulanmış yükseklikle PoW'dan önce düşer.
 	wrong := *a2
 	wrong.Index = 7
 	regrind(&wrong)
@@ -423,6 +530,9 @@ func TestCheckOrphanHeader(t *testing.T) {
 	}{
 		{"iş taşıyan başlık", func(b *Block) {}, nil},
 		{"iş ispatı yok", func(b *Block) { withoutPoW(t, b) }, ErrInsufficientPoW},
+		{"sonraki dönemin tohumuyla kazılmış", func(b *Block) { grindWrongSeed(bc.params, b, bc.params.PowEpochBlocks) }, ErrInsufficientPoW},
+		{"ikinci dönemde iş taşıyan başlık", func(b *Block) { b.Index = 7; regrind(b) }, nil},
+		{"ikinci dönemde, ilk dönemin tohumuyla kazılmış", func(b *Block) { b.Index = 7; grindWrongSeed(bc.params, b, 2) }, ErrInsufficientPoW},
 		{"özet başlığa uymuyor", func(b *Block) { b.Nonce++ }, ErrBadHash},
 		{"sürüm başka", func(b *Block) { b.Version = 2; regrind(b) }, ErrBadVersion},
 		{"negatif yükseklik", func(b *Block) { b.Index = -1; regrind(b) }, ErrPowHeight},
@@ -445,8 +555,10 @@ func TestCheckOrphanHeader(t *testing.T) {
 
 // Başlık yolları (başlık senkronizasyonu ve ön-senkronizasyon) blok kabulüyle aynı sırayı uygular:
 // yanlış ya da negatif yükseklik, beklenmeyen hedef ve zaman retleri PoW'dan önce döner (başlık iş
-// ispatı taşısa da taşımasa da ret aynıdır); başka her şeyi geçerli ama iş ispatı olmayan başlık
-// ErrInsufficientPoW alır. Reddedilen başlıktan öncekiler oturumda kalır, reddedilen eklenmez.
+// ispatı taşısa da taşımasa da ret aynıdır); başka her şeyi geçerli ama iş ispatı olmayan ya da komşu
+// dönemin tohumuyla kazılmış başlık ErrInsufficientPoW alır. Reddedilen başlıktan öncekiler oturumda
+// kalır, reddedilen eklenmez. Değiştirilen başlık ikinci dönemin ilk bloğudur (yükseklik E): ondan
+// öncekiler ilk dönemdedir, yani geçerli oturum dönem sınırını geçer.
 func TestHeaderPathsCheckOrder(t *testing.T) {
 	dst, src := forked(t, 25, 30) // dst'nin ucu ağır: ön-senkronizasyon ilk başlıklarda tamamlanmaz
 	good := src.HeadersAfter(dst.Locator(), MaxHeadersPerMsg)
@@ -454,6 +566,10 @@ func TestHeaderPathsCheckOrder(t *testing.T) {
 		t.Fatalf("başlık sayısı %d, beklenen 30", len(good))
 	}
 	const k = 3 // değiştirilen başlığın sırası; ondan önceki k başlık geçerlidir
+	e := testParams.PowEpochBlocks
+	if good[k-1].Index != e-1 || good[k].Index != e {
+		t.Fatalf("değiştirilen başlık %d yüksekliğinde; dönem sınırında (%d) olmalı", good[k].Index, e)
+	}
 	harder, err := DifficultyToBits(2)
 	if err != nil {
 		t.Fatal(err)
@@ -476,30 +592,43 @@ func TestHeaderPathsCheckOrder(t *testing.T) {
 		}
 	}
 
-	// pows başlığın denendiği biçimlerdir: iş ispatı taşıyan (true) ve taşımayan (false).
-	both := []bool{true, false}
+	// Başlığın denendiği iş biçimleri: ilan ettiği yüksekliğin tohumuyla kazılmış, iş ispatı olmayan,
+	// önceki dönemin tohumuyla kazılmış (tablosunu değiştirmemiş kazıcı) ve sonraki dönemin tohumuyla
+	// kazılmış. Son ikisi kendi yüksekliğinde iş taşımaz.
+	const (
+		ownSeed  = "kendi döneminin tohumuyla"
+		noWork   = "iş ispatı yok"
+		prevSeed = "önceki dönemin tohumuyla"
+		nextSeed = "sonraki dönemin tohumuyla"
+	)
+	both := []string{ownSeed, noWork}
 	for _, c := range []struct {
-		name string
-		mut  func(h *BlockHeader)
-		pows []bool
-		want error
+		name  string
+		mut   func(h *BlockHeader)
+		works []string
+		want  error
 	}{
 		{"yükseklik bir fazla", func(h *BlockHeader) { h.Index++ }, both, ErrBadIndex},
 		{"yükseklik negatif", func(h *BlockHeader) { h.Index = -1 }, both, ErrBadIndex},
 		{"beklenmeyen hedef", func(h *BlockHeader) { h.Bits = harder }, both, ErrBadDifficulty},
 		{"zaman medyanın gerisinde", func(h *BlockHeader) { h.Timestamp = good[0].Timestamp }, both, ErrTimestampOld},
 		{"zaman FTL'in ötesinde", func(h *BlockHeader) { h.Timestamp += MaxFutureDrift + 100000 }, both, ErrTimestampFuture},
-		{"yalnızca iş ispatı eksik", func(h *BlockHeader) {}, []bool{false}, ErrInsufficientPoW},
+		{"yalnızca iş ispatı eksik", func(h *BlockHeader) {}, []string{noWork, prevSeed, nextSeed}, ErrInsufficientPoW},
 	} {
 		for _, path := range paths {
-			for _, pow := range c.pows {
+			for _, work := range c.works {
 				h := good[k]
 				c.mut(&h)
 				b := h.asBlock()
-				if pow {
+				switch work {
+				case ownSeed:
 					regrind(b)
-				} else {
+				case noWork:
 					withoutPoW(t, b)
+				case prevSeed:
+					grindWrongSeed(testParams, b, b.Index-e)
+				case nextSeed:
+					grindWrongSeed(testParams, b, b.Index+e)
 				}
 				h.Nonce, h.Hash = b.Nonce, b.Hash
 				hs := append(append([]BlockHeader(nil), good[:k]...), h)
@@ -507,10 +636,10 @@ func TestHeaderPathsCheckOrder(t *testing.T) {
 				s := path.open()
 				n, err := s.Add(hs)
 				if !errors.Is(err, c.want) || n != k {
-					t.Fatalf("%s, %s (iş ispatı %v): n=%d err=%v, beklenen n=%d err=%v", path.name, c.name, pow, n, err, k, c.want)
+					t.Fatalf("%s, %s (%s): n=%d err=%v, beklenen n=%d err=%v", path.name, c.name, work, n, err, k, c.want)
 				}
 				if s.Last() != good[k-1].Hash {
-					t.Fatalf("%s, %s (iş ispatı %v): reddedilen başlık oturuma eklendi ya da öncekiler düştü", path.name, c.name, pow)
+					t.Fatalf("%s, %s (%s): reddedilen başlık oturuma eklendi ya da öncekiler düştü", path.name, c.name, work)
 				}
 			}
 		}
@@ -532,6 +661,7 @@ func TestSubmitBlockCheckOrder(t *testing.T) {
 		want error
 	}{
 		{"iş ispatı yok", func(b *Block) { withoutPoW(t, b) }, ErrInsufficientPoW},
+		{"sonraki dönemin tohumuyla kazılmış", func(b *Block) { grindWrongSeed(bc.params, b, bc.params.PowEpochBlocks) }, ErrInsufficientPoW},
 		{"özet başlığa uymuyor", func(b *Block) { b.Nonce++ }, ErrBadHash},
 		{"yanlış yükseklik", func(b *Block) { b.Index = 5; regrind(b) }, ErrBadIndex},
 		{"negatif yükseklik, iş ispatı yok", func(b *Block) { b.Index = -1; withoutPoW(t, b) }, ErrBadIndex},
@@ -577,8 +707,8 @@ func TestSubmitBlockCheckOrder(t *testing.T) {
 	}
 }
 
-// Genesis de tek PoW giriş noktasından denetlenir (yükseklik 0): kimliği tutan ama iş ispatı,
-// yüksekliği ya da gövdesi tutmayan genesis reddedilir ve düğüm öyle bir parametreyle açılmaz.
+// Genesis de tek PoW giriş noktasından denetlenir (yükseklik 0, ilk dönemin tohumu): kimliği tutan ama
+// iş ispatı, yüksekliği ya da gövdesi tutmayan genesis reddedilir ve düğüm öyle bir parametreyle açılmaz.
 func TestGenesisNeedsPoW(t *testing.T) {
 	p := RegtestParams
 	g, err := NewGenesisBlock(p)
@@ -594,7 +724,9 @@ func TestGenesisNeedsPoW(t *testing.T) {
 		want error
 	}{
 		{"iş ispatı yok", func(b *Block) { withoutPoW(t, b) }, ErrInsufficientPoW},
+		{"ikinci dönemin tohumuyla kazılmış", func(b *Block) { grindWrongSeed(p, b, p.PowEpochBlocks) }, ErrInsufficientPoW},
 		{"yükseklik 1", func(b *Block) { b.Index = 1; regrind(b) }, ErrPowHeightMismatch},
+		{"yükseklik ikinci dönemde", func(b *Block) { b.Index = p.PowEpochBlocks; regrind(b) }, ErrPowHeightMismatch},
 		{"gövde başlığa bağlı değil", func(b *Block) { b.Transactions = []Transaction{coinbaseTo(p.GenesisReceiver())} }, ErrBadMerkleRoot},
 		{"gövde boş", func(b *Block) { b.Transactions = nil }, ErrBadCoinbase},
 		{"özet başlığa uymuyor", func(b *Block) { b.Nonce++ }, ErrBadHash},
@@ -607,27 +739,44 @@ func TestGenesisNeedsPoW(t *testing.T) {
 		}
 	}
 
-	// Özeti parametrelerdekiyle aynı olan ama kendi hedefini karşılamayan genesis: düğüm açılmaz.
-	weak := *RegtestParams
-	for weak.GenesisNonce = 0; ; weak.GenesisNonce++ {
-		if c := genesisCandidate(&weak); !MeetsTarget(c.Hash, c.Bits) {
-			weak.GenesisHash = c.Hash
-			break
+	// Özeti parametrelerdekiyle aynı olan ama isabeti kendi hedefini karşılamayan genesis: düğüm açılmaz.
+	// İkincisi iş ispatını ikinci dönemin tohumuyla taşır; genesis'in tohumu ilk döneminkidir.
+	// Düğümün reddi yalnızca ErrBadGenesis'tir; nedenin iş ispatı olduğunu (özet parametrelerdekiyle
+	// aynıdır, alıcı geçerlidir) checkGenesis'in hatası gösterir.
+	for _, c := range []struct {
+		name string
+		mut  func(b *Block)
+	}{
+		{"iş ispatı olmayan genesis", func(b *Block) { withoutPoW(t, b) }},
+		{"ikinci dönemin tohumuyla kazılmış genesis", func(b *Block) { grindWrongSeed(p, b, p.PowEpochBlocks) }},
+	} {
+		weak := *RegtestParams
+		mined := genesisCandidate(&weak)
+		c.mut(mined)
+		weak.GenesisNonce, weak.GenesisHash = mined.Nonce, mined.Hash
+		built, err := NewGenesisBlock(&weak)
+		if err != nil || built.Hash != weak.GenesisHash {
+			t.Fatalf("%s: parametrelerden kurulan genesis başka: %v", c.name, err)
 		}
-	}
-	if _, err := NewBlockchain(t.TempDir(), &weak); !errors.Is(err, ErrBadGenesis) {
-		t.Fatalf("iş ispatı olmayan genesis: %v, beklenen ErrBadGenesis", err)
+		if err := checkGenesis(&weak, built); !errors.Is(err, ErrInsufficientPoW) {
+			t.Fatalf("%s: checkGenesis %v, beklenen ErrInsufficientPoW", c.name, err)
+		}
+		if _, err := NewBlockchain(t.TempDir(), &weak); !errors.Is(err, ErrBadGenesis) {
+			t.Fatalf("%s: %v, beklenen ErrBadGenesis", c.name, err)
+		}
 	}
 }
 
-// Hedef karşılaştırmasını uzlaşma doğrulamasında yalnızca tek PoW giriş noktası yapar. Test dışı kodda
-// hashMeetsTarget yalnızca checkPoW'dan ve yardımcı MeetsTarget'tan, kazıcının bayt karşılaştırması
-// (meetsTargetBytes) yalnızca kazım döngüsünden kullanılır; MeetsTarget hiçbir yerden kullanılmaz. Yeni
-// bir doğrulama yolu bu yardımcılardan biriyle PoW'u kendi başına karşılaştırırsa test kırmızıya döner:
-// yol checkPoW'u çağırmalıdır. Yalnızca adı konmuş yardımcıları izler; satır içi karşılaştırmayı
-// (kazıcıda MineBlock, lansman dosyasındaki Bitcoin başlığı) yakalamaz.
+// İsabeti ve hedef karşılaştırmasını uzlaşma doğrulamasında yalnızca tek PoW giriş noktası kullanır. Test
+// dışı kodda hashMeetsTarget yalnızca checkPoW'dan, kazıcının bayt karşılaştırması (meetsTargetBytes)
+// yalnızca tarama döngüsünden (scanNonces) kullanılır. İsabetin çekirdeğini (powHitHeader) yalnızca
+// checkPoW, tarama döngüsü ve dışa açık PowHit çağırır; Autolykos fonksiyonunu (AutolykosV2Hit) yalnızca
+// çekirdek ve GPU arka ucunun bulduğu nonce'u konakta yeniden doğrulayan Scan. Yeni bir doğrulama yolu
+// bunlardan biriyle PoW'u kendi başına hesaplar ya da karşılaştırırsa test kırmızıya döner: yol
+// checkPoW'u çağırmalıdır. Yalnızca adı konmuş yardımcıları izler; satır içi karşılaştırmayı (lansman
+// dosyasındaki Bitcoin başlığı) ve PowHit'in çağıranlarını yakalamaz.
 func TestSinglePoWEntryPoint(t *testing.T) {
-	watched := map[string]bool{"hashMeetsTarget": true, "MeetsTarget": true, "meetsTargetBytes": true}
+	watched := map[string]bool{"hashMeetsTarget": true, "meetsTargetBytes": true, "powHitHeader": true, "AutolykosV2Hit": true}
 	var uses []string
 	fset := token.NewFileSet()
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
@@ -678,13 +827,16 @@ func TestSinglePoWEntryPoint(t *testing.T) {
 	}
 	sort.Strings(uses)
 	want := []string{
+		"AutolykosV2Hit <- core/pow.go powHitHeader",
+		"AutolykosV2Hit <- gpu/autolykos_opencl.go Scan",
 		"hashMeetsTarget <- core/pow.go checkPoW",
-		"hashMeetsTarget <- core/target.go MeetsTarget",
-		"meetsTargetBytes <- core/minerworkers.go checkNonce",
 		"meetsTargetBytes <- core/minerworkers.go scanNonces",
+		"powHitHeader <- core/minerworkers.go scanNonces",
+		"powHitHeader <- core/pow.go PowHit",
+		"powHitHeader <- core/pow.go checkPoW",
 	}
 	if strings.Join(uses, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("hedef karşılaştırmasının test dışı kullanımları:\n%s\nbeklenen:\n%s",
+		t.Fatalf("isabetin ve hedef karşılaştırmasının test dışı kullanımları:\n%s\nbeklenen:\n%s",
 			strings.Join(uses, "\n"), strings.Join(want, "\n"))
 	}
 }

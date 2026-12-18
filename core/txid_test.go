@@ -33,8 +33,11 @@ func TestTxIDVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// İmza alanı ağın genesis özetini taşır (QBTC-SIG-v5|testnet|özet): testnet genesis'i yeniden
+	// kazıldığında bu değer de değişir. Değer aynı bağımsız hesabın yeni genesis özetiyle verdiğidir
+	// (eski özetle eski sabiti verir).
 	sb := sha256.Sum256(tx.SigningBytes(dom))
-	check("imzalanan mesaj", hex.EncodeToString(sb[:]), "079eb646962be955d34c7f60e7958558eef5aca33f0e593a9bdb50fc7ca4c1e5")
+	check("imzalanan mesaj", hex.EncodeToString(sb[:]), "ea0cf4573f5a2da669a1912cd2d25adf0d2108f05ff262848af52b544d43a059")
 
 	commit := make([]byte, CoinbaseCommitmentSize)
 	for i := range commit {

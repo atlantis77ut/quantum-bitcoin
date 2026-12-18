@@ -51,8 +51,9 @@ var ErrAutolykosInput = errors.New("geçersiz Autolykos girdisi")
 // büyük değer 2^256 - 2^240'tır); böylece hatayı yok sayan bir çağıran PoW'u geçerli sayamaz. Hata
 // yine de her çağrıda denetlenmelidir: err != nil ise PoW geçersizdir.
 //
-// Uzlaşmaya bağlı değildir: blok doğrulaması bugün SHA256d'dir. Zincirin M'si, tablo tohumu ve N
-// takvimi kararlaştırılınca tek PoW giriş noktasından çağrılacaktır (docs/MAINNET-ONCESI.md madde 7).
+// Uzlaşmaya bağlıdır: zincirin iş ispatı bu fonksiyondur (docs/MAINNET-ONCESI.md madde 7). Girdilerini
+// (msg, tohum, N, zincirin M'si) pow.go türetir ve doğrulama onu yalnızca oradan çağırır
+// (powHitHeader, tek PoW giriş noktası checkPoW üzerinden).
 func AutolykosV2Hit(msg, nonce, h []byte, n uint32, m []byte) ([32]byte, error) {
 	if err := autolykosCheckInput(msg, nonce, h, n, m); err != nil {
 		return autolykosMaxHit(), err

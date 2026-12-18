@@ -41,7 +41,9 @@ const (
 	//     yuvası, yeniden kazılmış regtest/testnet genesis'i.
 	// 13: blok başına indeks geri alma kaydı (iundo_<özet>; txindex.go): eski dizinlerin ana
 	//     zincir bloklarında kayıt olmadığından geri sarılamazlardı.
-	schemaVersion = "13"
+	// 14: iş ispatı Autolykos v2 (isabet blok kimliğinden ayrı; pow.go), yeniden kazılmış
+	//     regtest/testnet genesis'i: SHA256d ile kazılmış eski zincirlerin blokları geçersizdir.
+	schemaVersion = "14"
 )
 
 var (

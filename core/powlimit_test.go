@@ -94,10 +94,12 @@ func TestOrphanEasierThanFloorRejected(t *testing.T) {
 		t.Fatalf("taban hedefli yetim: %v", err)
 	}
 	// Başlık yolu (uç beklemesi, CheckOrphanHeader) aynı kapıdan geçer ve kapı PoW'dan önce gelir:
-	// tabandan kolay hedef ilan eden başlık iş ispatı aranmadan düşer.
+	// tabandan kolay hedef ilan eden başlık iş ispatı aranmadan düşer. Başlık zincirin ağında (testnet
+	// tablosu ve dönemi) iş ispatı taşımaz: PoW kapıdan önce denetlenseydi ErrInsufficientPoW dönerdi.
 	b := powTestBlock(5)
 	b.Bits = easier
-	if err := bc.CheckOrphanHeader(headerOf(withoutPoW(t, b))); !errors.Is(err, ErrOrphanTooEasy) {
+	grind(&p, b, b.Index, false)
+	if err := bc.CheckOrphanHeader(headerOf(b)); !errors.Is(err, ErrOrphanTooEasy) {
 		t.Fatalf("tabandan kolay yetim başlık: %v, beklenen ErrOrphanTooEasy", err)
 	}
 }

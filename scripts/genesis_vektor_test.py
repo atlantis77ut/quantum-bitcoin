@@ -41,11 +41,17 @@ BTC_1 = ("010000006fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d61900000000
          "1fee14677ba1a3c3540bf7b1cdb606e857233e0e61bc6649ffff001d01e36299")
 BTC_0_HASH = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
 
-# core/params_test.go'daki elle yazılmış sabitlerin kopyaları.
+# core/params_test.go'daki elle yazılmış sabitlerin kopyaları. Özet blok kimliğidir (başlığın SHA256d
+# özeti); isabet iş ispatıdır (Autolykos v2) ve hedefi karşılayan odur.
 GENESIS_HASHES = {
-    "regtest": "0c9f0d89a173a869e2293a062ddbf9c2a1c3c71c8dc4f7a0d2d8828ebcf6e79d",
-    "testnet": "00009ece2400256262b63f068e80aea26f7f6a5682a6688428783a01ace7b34c",
+    "regtest": "1d1ac86e67c7bce3d53e9b83eb2bb8a9eda21a8e46874712034e604a4ac4c2a5",
+    "testnet": "115ee75cfd0e4ab13498244a5d9f6a2ee9fd972706cf04b6a7f0254c272d07e2",
 }
+GENESIS_HITS = {
+    "regtest": "088d1106969c03e0e875ca91b3f64cfd65cdea9f2861e3609bfebb87cdb08d17",
+    "testnet": "0000224589fde8a3f230d7935616d9531f3a85fba22d6adc0ff95024b22bfa5d",
+}
+GENESIS_NONCES = {"regtest": 8, "testnet": 31135}
 KAT_TXID = "f9ac5dab63d144232a87371c58c0795d67bfd7ba5ec573c2dcb0c708bb07765f"
 
 # Mainnet şartları, genesis hedefi gevşetilmiş olarak: taban kuralı (2^16) ve Bitcoin zorluk tabanı
@@ -78,7 +84,7 @@ def mainnet_input(**changes):
 
 
 def mined(doc, networks):
-    """Nonce'u genesis özeti hedefi karşılayana kadar artırır (kolay hedefte birkaç deneme).
+    """Nonce'u genesis isabeti hedefi karşılayana kadar artırır (kolay hedefte birkaç deneme).
     Başka her hata olduğu gibi yükselir."""
     doc = dict(doc)
     for nonce in range(100000):
@@ -86,7 +92,7 @@ def mined(doc, networks):
         try:
             return doc, gv.build_vector(doc, networks)
         except gv.VectorError as e:
-            if not str(e).startswith("genesis özeti"):
+            if not str(e).startswith("genesis isabeti"):
                 raise
     raise AssertionError("nonce bulunamadı")
 
@@ -136,6 +142,41 @@ class VectorFileTest(unittest.TestCase):
             self.assertEqual(vector["sig_domain"], "QBTC-SIG-v5|%s|%s" % (network, genesis_hash))
             self.assertEqual(vector["kat_txid"], KAT_TXID)
             self.assertNotIn("bitcoin_headers", vector)
+            # İş ispatı isabettir: hedefi o karşılar. Blok kimliği iş ispatı değildir; bu iki ağın
+            # genesis'inde kimlik hedefi karşılamaz, yani dosyayı geçerli kılan yalnızca isabettir.
+            self.assertEqual((vector["nonce"], vector["pow_hit"]), (GENESIS_NONCES[network], GENESIS_HITS[network]))
+            target = gv.decode_bits(int(vector["bits"], 16), "sınama")
+            self.assertLessEqual(int(vector["pow_hit"], 16), target)
+            self.assertGreater(int(vector["hash"], 16), target)
+
+    def test_hit_comes_from_the_pow_binding(self):
+        # İsabet bu betikte yeniden yazılmamıştır: zincirin PoW bağlamasından (pow_vektor.py), o da
+        # Autolykos v2 referansından (autolykos_vektor.py) gelir. Burada aynı değer o iki betikten adım
+        # adım kurulur: msg, tohum (genesis 0 yüksekliğindedir), ağın N'si ve zincirin M'si.
+        pv = gv.pv
+        self.assertIs(gv.VectorError, pv.VectorError)
+        self.assertEqual(gv.POW_PARAMS, {"mainnet": (1440, 1 << 26), "testnet": (60, 1 << 26), "regtest": (4, 1024)})
+        for network, hit in GENESIS_HITS.items():
+            doc = json.loads(vector_text(network))
+            header = gv.genesis(doc["message"], doc["timestamp"], int(doc["bits"], 16), doc["nonce"])[3]
+            self.assertEqual(len(header), 96)
+            self.assertEqual(pv.block_id(header).hex(), GENESIS_HASHES[network])
+            epoch_blocks, table_size = gv.POW_PARAMS[network]
+            self.assertEqual(pv.seed(0, epoch_blocks), bytes(4))
+            direct = pv.av.hit(pv.pow_message(header), header[:8], bytes(4), table_size, pv.CHAIN_M)
+            self.assertEqual(direct.hex(), hit)
+        # Ağ isabete yalnızca N üzerinden girer: aynı başlık başka tablo boyunda başka isabet verir.
+        self.assertNotEqual(pv.pow_hit(header, 0, 60, 1024).hex(), GENESIS_HITS["testnet"])
+
+    def test_regtest_nonce_is_the_first(self):
+        # Regtest nonce'u 0'dan başlayan ilk geçerli nonce'tur: küçükleri isabet hedefi karşılamadığı
+        # için reddedilir. (Testnet'te 31135 deneme gerekir; burada yinelenmez.)
+        doc = json.loads(vector_text("regtest"))
+        inputs = {key: doc[key] for key in INPUT_KEYS}
+        for nonce in range(GENESIS_NONCES["regtest"]):
+            with self.assertRaisesRegex(gv.VectorError, "^genesis isabeti .* karşılamıyor", msg=nonce):
+                gv.build_vector(dict(inputs, nonce=nonce))
+        self.assertEqual(gv.build_vector(inputs)["pow_hit"], GENESIS_HITS["regtest"])
 
     def test_crlf_is_accepted(self):
         gv.check(vector_text("testnet").replace("\n", "\r\n"))
@@ -160,17 +201,18 @@ class VectorFileTest(unittest.TestCase):
         doc = json.loads(vector_text("testnet"))
         for key, value in (("nonce", doc["nonce"] + 1), ("timestamp", doc["timestamp"] + 1),
                            ("message", doc["message"] + "!")):
-            with self.assertRaisesRegex(gv.VectorError, "^genesis özeti .* karşılamıyor", msg=key):
+            with self.assertRaisesRegex(gv.VectorError, "^genesis isabeti .* karşılamıyor", msg=key):
                 gv.check(gv.serialize(dict(doc, **{key: value})))
 
     def test_easier_bits_is_another_block(self):
-        # Hedef başlığın içindedir. Testnet özeti (0x00009ece...) 256 kat kolay 2000ffff hedefini de
-        # karşılar: hedef başlığa girmeseydi özet değişmez ve bu dosya geçerli sayılırdı. Girdiği için
-        # başlık başka bir bloktur ve yeni özeti hedefi karşılamaz.
+        # Hedef başlığın içindedir, başlık da isabetin girdisidir (msg). Testnet isabeti (0x00002245...)
+        # 256 kat kolay 2000ffff hedefini de karşılar: hedef başlığa girmeseydi isabet değişmez ve bu
+        # dosya geçerli sayılırdı. Girdiği için başlık başka bir bloktur ve yeni isabeti hedefi
+        # karşılamaz.
         doc = json.loads(vector_text("testnet"))
         self.assertEqual((doc["bits"], doc["pow_limit_bits"]), ("1f00ffff", "2000ffff"))
-        self.assertLessEqual(int(doc["hash"], 16), gv.decode_bits(0x2000FFFF, "sınama"))
-        with self.assertRaisesRegex(gv.VectorError, r"^genesis özeti .* hedefi \(2000ffff\) karşılamıyor"):
+        self.assertLessEqual(int(doc["pow_hit"], 16), gv.decode_bits(0x2000FFFF, "sınama"))
+        with self.assertRaisesRegex(gv.VectorError, r"^genesis isabeti .* hedefi \(2000ffff\) karşılamıyor"):
             gv.check(gv.serialize(dict(doc, bits="2000ffff")))
 
     def test_floor_is_an_input_checked_against_start_target(self):
@@ -195,7 +237,8 @@ class VectorFileTest(unittest.TestCase):
 
     def test_changed_derived_field(self):
         doc = json.loads(vector_text("testnet"))
-        for key in ("receiver", "coinbase_txid", "merkle_root", "hash", "sig_domain", "kat_txid", "kat_signing_hash"):
+        for key in ("receiver", "coinbase_txid", "merkle_root", "hash", "pow_hit", "sig_domain", "kat_txid",
+                    "kat_signing_hash"):
             flipped = doc[key][:-1] + ("0" if doc[key][-1] != "0" else "1")
             with self.assertRaisesRegex(gv.VectorError, "^%s: dosyada" % key):
                 gv.check(gv.serialize(dict(doc, **{key: flipped})))
@@ -206,18 +249,22 @@ class VectorFileTest(unittest.TestCase):
     def test_strict_parsing(self):
         text = vector_text("testnet")
         doc = json.loads(text)
+        # Nonce alanı metinde tam bir kez geçer; değişiklikler alanın tamamı üzerinden yapılır (sayı bir
+        # özetin içinde de geçebilir).
+        nonce_field = '"nonce": %d' % doc["nonce"]
+        self.assertEqual(text.count(nonce_field + ","), 1)
         cases = (
             ("bilinmeyen alan", gv.serialize(dict(doc, height=0)), "bilinmeyen alan: height"),
             ("büyük harfli anahtar", text.replace('"nonce"', '"Nonce"'), "bilinmeyen alan: Nonce"),
-            ("yinelenen anahtar", text.replace("{", '{\n  "nonce": 168553,', 1), "yinelenen anahtar"),
+            ("yinelenen anahtar", text.replace("{", "{\n  %s," % nonce_field, 1), "yinelenen anahtar"),
             ("kesirli sayı", text.replace("1794096000", "1794096000.0"), "tamsayı olmayan sayı"),
-            ("üslü sayı", text.replace("168553", "168553e0"), "tamsayı olmayan sayı"),
-            ("NaN", text.replace("168553", "NaN"), "tamsayı olmayan sayı"),
+            ("üslü sayı", text.replace(nonce_field, nonce_field + "e0"), "tamsayı olmayan sayı"),
+            ("NaN", text.replace(nonce_field, '"nonce": NaN'), "tamsayı olmayan sayı"),
             ("dizi", "[]\n", "JSON nesnesi"),
             ("boş", "", "JSON çözülemedi"),
             ("iki nesne", text + text, "JSON çözülemedi"),
             ("mantıksal nonce", gv.serialize(dict(doc, nonce=True)), "^nonce:"),
-            ("metin nonce", gv.serialize(dict(doc, nonce="168553")), "^nonce:"),
+            ("metin nonce", gv.serialize(dict(doc, nonce=str(doc["nonce"]))), "^nonce:"),
             ("negatif nonce", gv.serialize(dict(doc, nonce=-1)), "^nonce:"),
             ("64 biti aşan nonce", gv.serialize(dict(doc, nonce=1 << 64)), "^nonce:"),
             ("sıfır zaman", gv.serialize(dict(doc, timestamp=0)), "^timestamp:"),
@@ -277,7 +324,7 @@ class MainnetRulesTest(unittest.TestCase):
         doc, vector = mined(mainnet_input(), EASY_MAINNET)
         self.assertEqual(list(vector), ["network", "timestamp", "message", "bits", "pow_limit_bits", "nonce",
                                         "bitcoin_headers", "receiver", "coinbase_txid", "merkle_root", "hash",
-                                        "sig_domain", "kat_txid", "kat_signing_hash", "bitcoin_hash",
+                                        "pow_hit", "sig_domain", "kat_txid", "kat_signing_hash", "bitcoin_hash",
                                         "bitcoin_time", "bitcoin_confirmation_hash"])
         self.assertEqual(vector["bitcoin_headers"], [BTC_976600, BTC_976601])
         self.assertEqual(vector["bitcoin_hash"], BTC_976600_HASH)
@@ -300,7 +347,7 @@ class MainnetRulesTest(unittest.TestCase):
 
     def test_real_targets(self):
         # Gerçek mainnet kuralları. Bu hedeflerde nonce aranmaz: hedef şartlarından geçen girdide
-        # hata, özetin hedefi karşılamamasıdır ("genesis özeti"); geçmeyende hedef alanındadır.
+        # hata, isabetin hedefi karşılamamasıdır ("genesis isabeti"); geçmeyende hedef alanındadır.
         accepted = (
             ("1d00ffff", "1d00ffff"),  # başlangıç tavanda: taban da tavandır
             ("1c00ffff", "1d00ffff"),  # 2^16 katı tavanı aşar, taban tavana kırpılır
@@ -311,7 +358,7 @@ class MainnetRulesTest(unittest.TestCase):
             ("1a7fffff", "1c7fffff"),
         )
         for bits, limit in accepted:
-            with self.assertRaisesRegex(gv.VectorError, "^genesis özeti", msg=bits):
+            with self.assertRaisesRegex(gv.VectorError, "^genesis isabeti", msg=bits):
                 gv.build_vector(mainnet_input(bits=bits, pow_limit_bits=limit))
         rejected = (
             ("200fffff", "200fffff", r"^pow_limit_bits: taban 200fffff mainnet .*\(1d00ffff\) kolay"),
@@ -372,7 +419,7 @@ class MainnetRulesTest(unittest.TestCase):
         patient = {"mainnet": EASY_MAINNET["mainnet"]._replace(max_genesis_lag=gv.MAX_GENESIS_LAG + 1)}
         _, vector = mined(mainnet_input(timestamp=limit + 1), patient)
         self.assertEqual(vector["timestamp"] - vector["bitcoin_time"], gv.MAX_GENESIS_LAG + 1)
-        # Sınır gerçek mainnet kurallarında da vardır: hata, özetin hedefi karşılamamasından önce gelir.
+        # Sınır gerçek mainnet kurallarında da vardır: hata, isabetin hedefi karşılamamasından önce gelir.
         with self.assertRaisesRegex(gv.VectorError, "^timestamp: .*bayat"):
             gv.build_vector(mainnet_input(timestamp=limit + 1, bits="1d00ffff", pow_limit_bits="1d00ffff"))
 
@@ -453,6 +500,9 @@ class LaunchExampleTest(unittest.TestCase):
         self.assertEqual(produced, vector_text)
         self.assertEqual(gv.check(vector_text, EASY_MAINNET), vector)
         self.assertEqual(vector["hash"], launch["hash"])
+        # Lansman dosyası isabeti taşımaz (alanları Go'daki launchFile'ınkilerdir); vektör onu ekler.
+        self.assertNotIn("pow_hit", launch)
+        self.assertLessEqual(int(vector["pow_hit"], 16), gv.decode_bits(int(launch["bits"], 16), "sınama"))
         # Lansman dosyası bu sınamanın baştan kurduğu girdiyle aynıdır (aynı ilk nonce, aynı özet);
         # alan sırası Go'daki launchFile sırasıdır ve yazımı betiğin yazımıdır.
         doc, mined_vector = mined(mainnet_input(), EASY_MAINNET)
@@ -488,6 +538,9 @@ class ProduceTest(unittest.TestCase):
         gv.produce(json.dumps(dict(doc, hash=GENESIS_HASHES["testnet"])), doc["timestamp"])
         with self.assertRaisesRegex(gv.VectorError, "^hash: dosyada"):
             gv.produce(json.dumps(dict(doc, hash=GENESIS_HASHES["regtest"])), doc["timestamp"])
+        gv.produce(json.dumps(dict(doc, pow_hit=GENESIS_HITS["testnet"])), doc["timestamp"])
+        with self.assertRaisesRegex(gv.VectorError, "^pow_hit: dosyada"):
+            gv.produce(json.dumps(dict(doc, pow_hit=GENESIS_HITS["regtest"])), doc["timestamp"])
 
     def test_genesis_from_the_future(self):
         doc = self.inputs("testnet")
@@ -526,12 +579,15 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn(GENESIS_HASHES["testnet"], out)
         with tempfile.TemporaryDirectory() as tmp:
             bad = pathlib.Path(tmp) / "bad.json"
-            bad.write_bytes(vector_text("testnet").replace("168553", "168554").encode("ascii"))
+            nonce_field = '"nonce": %d,' % GENESIS_NONCES["testnet"]
+            self.assertEqual(vector_text("testnet").count(nonce_field), 1)
+            bad.write_bytes(vector_text("testnet").replace(
+                nonce_field, '"nonce": %d,' % (GENESIS_NONCES["testnet"] + 1)).encode("ascii"))
             code, out, err = self.run_script("denetle", bad, good, pathlib.Path(tmp) / "yok.json")
             self.assertEqual(code, 1)
             self.assertIn("tamam: ", out)  # geçerli dosya yine de denetlenir
             self.assertEqual(err.count("HATA: "), 2)
-            self.assertIn("genesis özeti", err)
+            self.assertIn("genesis isabeti", err)
 
     def test_produce(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -673,6 +673,21 @@ func TestPowVectorFile(t *testing.T) {
 		if err != nil || direct != hit {
 			t.Errorf("%s: AutolykosV2Hit %x (%v), PowHit %x", v.Name, direct, err, hit)
 		}
+		// Tek PoW giriş noktasının kararı dosyadaki isabetten çıkar: isabet başlığın kendi hedefini (bits)
+		// karşılıyorsa kabul, karşılamıyorsa ErrInsufficientPoW. Dosyadaki örnek başlıklar kazılmamıştır;
+		// kabul edilen örnekleri genesis vektörleri (TestGenesisPinned) ve TestCheckPoW verir.
+		target, err := TargetFromBits(b.Bits)
+		if err != nil {
+			t.Fatalf("%s: bits: %v", v.Name, err)
+		}
+		var fileHit [32]byte
+		if n := copy(fileHit[:], autolykosHex(t, v.Hit)); n != len(fileHit) {
+			t.Fatalf("%s: dosyadaki isabet %d bayt", v.Name, n)
+		}
+		meets := hashMeetsTarget(fileHit, target)
+		if err := checkPoW(p, &hdr, v.Height); (err == nil) != meets || (err != nil && !errors.Is(err, ErrInsufficientPoW)) {
+			t.Errorf("%s: checkPoW %v; dosyadaki isabet hedefi (%s) karşılıyor mu %v", v.Name, err, v.Bits, meets)
+		}
 		// Aynı ağ ve yükseklikteki vektörler aynı başlığın başka nonce'larıdır: msg aynı kalır.
 		at := slot{v.Network, v.Height}
 		if prev, seen := msgs[at]; seen && prev != v.Msg {

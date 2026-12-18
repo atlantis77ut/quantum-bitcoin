@@ -185,7 +185,7 @@ func TestASERTOnChain(t *testing.T) {
 	cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).Address, Amount: BlockSubsidy(tip.Index+1, p), IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)}
 	easy := &Block{Index: tip.Index + 1, Timestamp: a.now(), Transactions: []Transaction{cb}, PrevHash: tip.Hash}
 	easy.Transactions[0].Nonce = uint64(easy.Index)
-	if err := easy.MineBlock(p.Bits); err != nil {
+	if err := easy.MineBlock(p, p.Bits); err != nil {
 		t.Fatal(err)
 	}
 	checks := a.bodyChecks.Load()
@@ -364,7 +364,7 @@ func TestASERTDifficultyGates(t *testing.T) {
 		cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).Address, Amount: 1, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize), Nonce: uint64(tip.Index + 5)}
 		b := &Block{Index: tip.Index + 5, Timestamp: a.now(), Transactions: []Transaction{cb},
 			PrevHash: strings.Repeat("ab", 32)}
-		if err := b.MineBlock(bits); err != nil {
+		if err := b.MineBlock(p, bits); err != nil {
 			t.Fatal(err)
 		}
 		return b

@@ -2,6 +2,8 @@
 
 Bu ölçüm, mainnet başlangıç hedefini ve tabanını seçmek için gereken hashrate'i gerçek donanımda üretir ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 6a). CI yalnızca pocl'da, yani CPU üzerinde çalışır. Oradaki rakamlar GPU hashrate'i değildir.
 
+**Geçiş notu (2026-12-12).** Zincirin iş ispatı Autolykos v2'ye geçti ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7, A2b). Düğüme bağlı OpenCL arka ucu hâlâ eski SHA256d çekirdeğidir ve bu zincir için geçerli nonce bulamaz. Bu yüzden düğüm `-mine-gpu`'yu reddeder ve `scripts/gpu-olcum.sh` GPU ölçümü adımında çıkış kodu 2 ile durur, rapor yazmaz: aşağıdaki adımlar Autolykos v2 GPU arka ucu düğüme bağlanana kadar tamamlanamaz ve bu belge o adımda güncellenecektir. İşlemci ölçümü (`-bench-hashrate`, `-mine-gpu` olmadan) çalışır, ama tablosuz taramanın hızını verir; lansman hedefinin seçileceği GPU hashrate'i değildir.
+
 ## Ne gerekir
 
 - **Linux**, yerel kurulum (Ubuntu/Debian hedeflenir; betik CI'da Ubuntu üzerinde pocl ile kısa ayarlarla çalıştırılır, gerçek GPU'da henüz çalıştırılmadı). Windows, WSL ve macOS desteklenmez. Bulutta kiralık bir GPU sunucusu da olur.

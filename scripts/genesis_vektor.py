@@ -15,9 +15,11 @@ Dosya bir JSON nesnesidir. Girdi alanları:
   nonce            genesis nonce'u
   bitcoin_headers  yalnızca mainnet: 80 baytlık iki Bitcoin başlığı (hex). İlki mesajda özeti
                    geçen blok, ikincisi onu onaylayan bloktur.
-Türetilmiş alanlar: receiver, coinbase_txid, merkle_root, hash, sig_domain, kat_txid,
+Türetilmiş alanlar: receiver, coinbase_txid, merkle_root, hash, pow_hit, sig_domain, kat_txid,
 kat_signing_hash; mainnet'te ayrıca bitcoin_hash, bitcoin_time (t_b) ve
-bitcoin_confirmation_hash.
+bitcoin_confirmation_hash. hash blok kimliğidir: başlığın SHA256d özeti. pow_hit iş ispatının
+isabetidir: Autolykos v2 (msg, nonce, tohum, N, M), zincirin PoW bağlamasıyla
+(docs/MAINNET-ONCESI.md madde 7). İkisi ayrı değerlerdir; hedefle karşılaştırılan isabettir.
 
 denetle  Her dosyanın girdi alanlarından türetilmiş alanları yeniden hesaplar. Dosya eksiksiz
          ve betiğin üreteceği baytlarla aynı olmalıdır (satır sonu CRLF olabilir). Saate bakmaz.
@@ -27,7 +29,8 @@ uret     Girdiden vektörü üretir. Girdide bulunan türetilmiş alanlar (ör. 
          yoksa yazılır, varsa içeriği aynı olmalıdır: var olan dosyanın üzerine yazılmaz.
 
 Denetlenen şartlar: iki hedefin kodlaması kanoniktir; başlangıç hedefi tabandan, taban 2^252 - 1'den
-kolay değildir; genesis özeti hedefi karşılar. Mainnet'te ayrıca: taban tam olarak
+kolay değildir; genesis'in isabeti hedefi karşılar (isabet <= hedef; blok kimliği hedefle
+karşılaştırılmaz). Mainnet'te ayrıca: taban tam olarak
 min(başlangıç hedefi · 2^16, 0x1d00ffff)'tir; iki Bitcoin başlığı da kendi iş ispatını taşır ve
 hedefleri gerçek Bitcoin zorluğu ölçeğindedir (BITCOIN_MAX_BITS); ikinci başlık ilkine bağlanır;
 mesaj tam olarak "Q-BTC mainnet genesis | BTC <ilk başlığın özeti>" biçimindedir; T_g >= t_b ve
@@ -38,18 +41,37 @@ Başlangıç hedefinin ölçülen hashrate'e karşılık geldiğini betik denetl
 
 Yalnızca standart kitaplık kullanır (Python 3.8 ya da sonrası). Kodlamalar core/ paketinden ayrı
 olarak burada yeniden yazılmıştır: başlık core/header.go, işlem kimliği core/transaction.go,
-Merkle kökü core/merkle.go, hedef core/target.go belgelerindeki biçimdedir.
+Merkle kökü core/merkle.go, hedef core/target.go belgelerindeki biçimdedir. İsabet bu dosyada
+yeniden yazılmamıştır: PoW bağlaması (msg, tohum, M) yanındaki pow_vektor.py'den, Autolykos v2
+fonksiyonu onun yüklediği autolykos_vektor.py'den gelir. Üç dosya aynı dizinde durmalıdır.
 """
 
 import argparse
 import collections
 import datetime
 import hashlib
+import importlib.util
 import json
+import pathlib
 import re
 import struct
 import sys
 import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def load_pow():
+    """Zincirin PoW bağlamasını (pow_vektor.py) bu dosyanın yanından yükler; Autolykos v2 referansını
+    (autolykos_vektor.py) o yükler. Autolykos'un bu dosyada ikinci bir kopyası yoktur."""
+    sys.dont_write_bytecode = True  # depoda scripts/__pycache__ kalmasın
+    spec = importlib.util.spec_from_file_location("pow_vektor", str(HERE / "pow_vektor.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+pv = load_pow()
 
 # Uzlaşma sabitlerinin buradaki kopyaları (core/transaction.go, core/params.go, core/block.go,
 # core/header.go, core/target.go). Go tarafında biri değişirse core/testdata altındaki vektörler
@@ -89,9 +111,14 @@ KAT_PUBLIC_KEY = bytes(range(32))
 KAT_SIGNATURE = b"\xab" * 16
 
 INPUT_KEYS = ("network", "timestamp", "message", "bits", "pow_limit_bits", "nonce", "bitcoin_headers")
-DERIVED_KEYS = ("receiver", "coinbase_txid", "merkle_root", "hash", "sig_domain", "kat_txid",
+DERIVED_KEYS = ("receiver", "coinbase_txid", "merkle_root", "hash", "pow_hit", "sig_domain", "kat_txid",
                 "kat_signing_hash", "bitcoin_hash", "bitcoin_time", "bitcoin_confirmation_hash")
 MAX_FILE_SIZE = 1 << 16
+
+# Ağın PoW parametreleri: ağ adı -> (E, N). E tablo tohumunun değiştiği dönemin blok sayısı, N tablo
+# boyudur. Değerler pow_vektor.py'dedir (core/params.go'dan ayrı yazılmıştır); genesis 0 yüksekliğinde
+# olduğundan tohumu her ağda sıfırdır, isabet ağa yalnızca N üzerinden bağlıdır.
+POW_PARAMS = {name: (epoch_blocks, table_size) for name, epoch_blocks, table_size in pv.NETWORKS}
 
 # max_target: ağın tabanı bundan kolay olamaz. floor_shift: None değilse taban tam olarak
 # min(başlangıç hedefi << floor_shift, max_target) olmalıdır. bitcoin_max_target: None değilse mesaj
@@ -102,8 +129,9 @@ Rules = collections.namedtuple("Rules", "max_target floor_shift bitcoin_max_targ
 BitcoinHeader = collections.namedtuple("BitcoinHeader", "hash prev time")
 
 
-class VectorError(Exception):
-    """Girdi geçersiz ya da hesaplanan değer dosyadakiyle aynı değil."""
+# Girdi geçersiz ya da hesaplanan değer dosyadakiyle aynı değil. Üç betik aynı hata sınıfını kullanır:
+# pow_vektor.py ya da autolykos_vektor.py'nin reddettiği girdi de burada VectorError olarak yakalanır.
+VectorError = pv.VectorError
 
 
 def sha256(data):
@@ -177,7 +205,8 @@ def tx_id(body, public_key, signature):
 
 
 def genesis(message, timestamp, bits, nonce):
-    """Genesis bloğunun alıcısını, coinbase kimliğini, Merkle kökünü ve özetini hesaplar."""
+    """Genesis bloğunun alıcısını, coinbase kimliğini, Merkle kökünü ve 96 baytlık başlığını hesaplar.
+    Blok kimliği ve isabet bu başlıktan üretilir (build_vector)."""
     receiver = ADDRESS_PREFIX + sha256(message.encode("ascii"))[:20].hex()
     # Premine yok: tek işlem sıfır tutarlı coinbase'dir; nonce'u yükseklik (0), taahhüt yuvası
     # 32 sıfır bayt, açık anahtarı ve imzası boştur.
@@ -187,7 +216,7 @@ def genesis(message, timestamp, bits, nonce):
     merkle_root = sha256(b"\x00" + txid)
     # 96 baytlık başlık (büyük-endian): nonce, sürüm, yükseklik, zaman, hedef, önceki özet, kök.
     header = struct.pack(">QIQQI", nonce, BLOCK_VERSION, 0, timestamp, bits) + bytes(32) + merkle_root
-    return receiver, txid, merkle_root, sha256(sha256(header))
+    return receiver, txid, merkle_root, header
 
 
 def kat(sig_domain):
@@ -291,14 +320,19 @@ def build_vector(doc, networks=NETWORKS):
         anchor = {"bitcoin_hash": block.hash, "bitcoin_time": block.time,
                   "bitcoin_confirmation_hash": confirmation.hash}
 
-    receiver, txid, merkle_root, digest = genesis(message, timestamp, bits, nonce)
-    if int.from_bytes(digest, "big") > target:
-        raise VectorError("genesis özeti %s hedefi (%08x) karşılamıyor" % (digest.hex(), bits))
+    receiver, txid, merkle_root, header = genesis(message, timestamp, bits, nonce)
+    # Blok kimliği başlığın SHA256d özetidir; imza alanına girer, hedefle karşılaştırılmaz. İş ispatı
+    # ayrıdır: aynı başlığın 0 yüksekliğindeki isabeti (Autolykos v2) hedefi karşılamalıdır.
+    digest = sha256(sha256(header))
+    epoch_blocks, table_size = POW_PARAMS[network]
+    hit = pv.pow_hit(header, 0, epoch_blocks, table_size)
+    if int.from_bytes(hit, "big") > target:
+        raise VectorError("genesis isabeti %s hedefi (%08x) karşılamıyor" % (hit.hex(), bits))
     sig_domain = "%s|%s|%s" % (SIG_TAG, network, digest.hex())
     kat_txid, kat_signing_hash = kat(sig_domain)
     vector.update({"receiver": receiver, "coinbase_txid": txid.hex(), "merkle_root": merkle_root.hex(),
-                   "hash": digest.hex(), "sig_domain": sig_domain, "kat_txid": kat_txid.hex(),
-                   "kat_signing_hash": kat_signing_hash.hex()})
+                   "hash": digest.hex(), "pow_hit": hit.hex(), "sig_domain": sig_domain,
+                   "kat_txid": kat_txid.hex(), "kat_signing_hash": kat_signing_hash.hex()})
     vector.update(anchor)
     return vector
 
@@ -404,6 +438,7 @@ def describe(vector, now=None):
         "%s genesis %s" % (vector["network"], vector["hash"]),
         "  T_g %d (%s), nonce %d" % (vector["timestamp"], iso(vector["timestamp"]), vector["nonce"]),
         "  başlangıç hedefi %s, taban %s" % (vector["bits"], vector["pow_limit_bits"]),
+        "  isabet %s" % vector["pow_hit"],
         "  alıcı %s" % vector["receiver"],
         "  coinbase kimliği %s" % vector["coinbase_txid"],
         "  Merkle kökü %s" % vector["merkle_root"],

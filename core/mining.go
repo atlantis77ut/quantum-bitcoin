@@ -24,8 +24,10 @@ var (
 )
 
 // mineChunk zaman damgası tazelenmeden, durdurma ve uç değişimi denetlenmeden önce her
-// iş parçacığının denediği nonce sayısıdır (~birkaç ms; testler küçültür).
-const mineChunk = 1 << 16
+// iş parçacığının denediği nonce sayısıdır. Bir deneme tablosuz bir Autolykos v2 isabetidir
+// (~0,3 ms): tur parçacık başına ~0,1 sn sürer (testler küçültür). Düğüm politikasıdır, uzlaşma
+// kuralı değildir.
+const mineChunk = 1 << 8
 
 // Template ucun üzerine kurulmuş, kazılmaya hazır bir bloktur.
 type Template struct {
@@ -123,7 +125,9 @@ func (bc *Blockchain) minerTime(mtp int64, warn bool) int64 {
 	return ts
 }
 
-// Mine şablonu zincir kilidi tutmadan, mineWorkerCount iş parçacığıyla kazar. Her turda
+// Mine şablonu zincir kilidi tutmadan, mineWorkerCount iş parçacığıyla kazar. Tarama tablosuzdur
+// ve isabeti uzlaşmanın çekirdeğinden alır (minerworkers.go); bulunan blok zincire SubmitBlock ile,
+// ağdan gelen blokla aynı denetimden (checkPoW dahil) geçerek eklenir. Her turda
 // parçacıklar ardışık mineChunk'lık nonce dilimlerini tarar; turlar arasında koordinatör
 // parçacık durdurmayı, uç değişimini ve kazım duraklamasını (ErrMiningPaused, behind.go)
 // denetler ve zaman damgasını yerel saate tazeler: uzun
@@ -186,21 +190,31 @@ func (bc *Blockchain) Mine(t *Template, stop <-chan struct{}) (*Block, error) {
 				continue
 			}
 			if err == nil {
-				// Arka ucun sonucuna güvenilmez: aynı başlık CPU'da yeniden özetlenir.
-				if h, ok := checkNonce(hdr, n, &tgt); ok {
+				// Arka ucun sonucuna güvenilmez: nonce tek PoW giriş noktasından (checkPoW) geçmelidir.
+				id, cerr := checkNonce(bc.params, hdr, b.Index, n)
+				if cerr == nil {
 					b.Nonce = n
-					b.Hash = hex.EncodeToString(h[:])
+					b.Hash = hex.EncodeToString(id[:])
 					return &b, nil
 				}
-				err = fmt.Errorf("bulunan nonce %d CPU doğrulamasından geçmedi", n)
+				err = fmt.Errorf("bulunan nonce %d CPU doğrulamasından geçmedi: %w", n, cerr)
 			}
 			// Hatalı arka uç bir daha kullanılmaz; bu tur CPU ile taranır.
 			bc.mineBackend.CompareAndSwap(box, nil)
 			bc.log.Error("kazım arka ucu devre dışı bırakıldı; CPU ile devam ediliyor", "arka_uc", be.Name(), "err", err)
 		}
-		if n, h, ok := mineRound(hdr, nonce, uint64(chunk), workers, &tgt); ok {
+		n, found, err := mineRound(bc.params, hdr, b.Index, nonce, uint64(chunk), workers, &tgt)
+		if err != nil {
+			// Girdi hatası (parametreler, tohum alanının dışındaki yükseklik): nonce'a bağlı değildir,
+			// yeniden denemek sonucu değiştirmez. Çağıran (kazım döngüsü) hatayı görür.
+			return nil, err
+		}
+		if found {
+			// Blok kimliği isabet değildir: bulunan nonce'la başlığın SHA256d özetidir.
+			binary.BigEndian.PutUint64(hdr[:headerNonceSize], n)
+			id := hashHeader(hdr[:])
 			b.Nonce = n
-			b.Hash = hex.EncodeToString(h[:])
+			b.Hash = hex.EncodeToString(id[:])
 			return &b, nil
 		}
 		var more bool
