@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"math/big"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -276,6 +277,36 @@ func checkHashrate(measured, median float64) error {
 	return nil
 }
 
+// launchSearchSeconds bits hedefinde, saniyede hashesPerSec denemeyle bir bloğun (genesis dahil) beklenen
+// arama süresidir (saniye). İş ispatı isabet <= hedef kuralıdır ve isabet 256 bitte düzgün dağılır: bir
+// deneme (hedef + 1) / 2^256 olasılıkla tutar, beklenen deneme sayısı bunun tersidir. Süre üstel
+// dağılır; dönen değer ortalamasıdır. Yalnızca günlük içindir, hiçbir denetim buna bakmaz: hedef
+// çözülemiyorsa ya da hız geçerli değilse 0 döner.
+//
+// Başlangıç hedefi ölçülen hashrate'te TargetSpacing'de bir blok verecek biçimde seçilir
+// (core.LaunchTargets) ama mainnet tavanına kırpılır. Tavanın gerektirdiğinden yavaş bir kartta hedef
+// tavandır ve beklenen süre blok aralığından uzundur; "beklenen süre = blok aralığı" denemez.
+func launchSearchSeconds(bits uint32, hashesPerSec float64) float64 {
+	target, err := core.TargetFromBits(bits)
+	if err != nil || !(hashesPerSec > 0) || math.IsInf(hashesPerSec, 0) {
+		return 0
+	}
+	space := new(big.Float).SetInt(new(big.Int).Lsh(big.NewInt(1), 256))
+	meets := new(big.Float).SetInt(new(big.Int).Add(target, big.NewInt(1)))
+	tries, _ := new(big.Float).Quo(space, meets).Float64()
+	return tries / hashesPerSec
+}
+
+// stopRequested durdurma kanalının kapandığını söyler; nil kanal hiç kapanmaz.
+func stopRequested(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
 // checkEmptyLaunchFile path'in boş lansman dosyası ("{}") olduğunu denetler: araç yalnızca onun
 // üzerine yazar.
 func checkEmptyLaunchFile(path string) error {
@@ -484,7 +515,9 @@ func newLaunchRecord(info core.LaunchInfo, g *core.MinedGenesis, dev gpu.Device,
 // runLaunch genesis kazım aracıdır (cfg.Preflight ise ön-uçuşudur). Denetim sırası: ağ; lansman
 // girdileri (genesis tanımsız, hedefler seçilmiş, Bitcoin başlıkları); yerel saat; ikilinin
 // commit'i; ölçüm raporu; tur boyu; çıktılar (lansman dosyası boş, kayıt ve geçici dosya ayrılır);
-// aygıt. Biri düşerse genesis aranmaz ve geride hiçbir dosya kalmaz. Kazım kipinde bulunan
+// aygıt. Biri düşerse genesis aranmaz ve geride hiçbir dosya kalmaz. Aygıt en son açılır: açılış
+// çekirdeği derler ve mainnet'in tablosunu kurar, araç bunu günlüğe yazar; açılış sırasında gelen
+// durdurma açılış bitince işlenir (genesis aranmaz, ön-uçuş ölçümü yapılmaz). Kazım kipinde bulunan
 // genesis'in kaydı önce yazılır; lansman dosyası geçici kopyası diskten geri okunup doğrulandıktan
 // sonra yerine taşınır. Dönen kayıt nil değilse genesis bulunmuş ve kaydı yazılmıştır; hata da varsa
 // lansman dosyası yazılamamış ya da doğrulanamamıştır ve boş kalmıştır.
@@ -539,15 +572,41 @@ func runLaunch(cfg launchConfig, env launchEnv) (*launchRecord, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Aygıt açılırken çekirdek derlenir ve mainnet'in tablosu kurulur (4 GB'lık bir kartta ~10 sn, çekirdek
+	// derlemesiyle dakikayı bulabilir). Bu süre T_g'ye girmez (T_g arama başlarken okunur) ama Bitcoin
+	// başlıklarının yaş payından yer; araç o sırada sessiz kalmaz. Aygıt çağrısı kesilemez: durdurma
+	// açılış bitince işlenir.
+	table := core.MainnetParams.PowTableSize
+	stopNote := "Ctrl+C açılış bitince işlenir; ikinci Ctrl+C süreci hemen sonlandırır"
+	if !cfg.Preflight {
+		stopNote += ", ayrılan kayıt ve geçici dosya geride kalır (elle silinir)"
+	}
+	slog.Info("GPU kazıcısı açılıyor: çekirdek derleniyor, mainnet Autolykos tablosu kuruluyor", "aygit", dev.Name,
+		"tablo_eleman", table, "tablo_bayt", gpu.TableBytes(table), "durdurma", stopNote)
+	opening := env.now()
 	be, err := env.open(cfg.Device, round)
 	if err != nil {
-		return nil, fmt.Errorf("GPU kazıcısı açılamadı: %w", err)
+		return nil, fmt.Errorf("GPU kazıcısı açılamadı (mainnet tablosu %d eleman, %d bayt; aygıt belleğine sığmalıdır): %w", table,
+			gpu.TableBytes(table), err)
 	}
 	defer be.Close()
+	if stopRequested(env.stop) {
+		return nil, fmt.Errorf("%w: aygıt açılırken durduruldu; genesis aranmadı, ölçüm yapılmadı", core.ErrMiningStopped)
+	}
+	ready := env.now()
+	expected := math.Round(launchSearchSeconds(info.Bits, median))
 	slog.Info("lansman denetimleri geçti", "network", info.Network, "bitcoin_blogu", info.BitcoinHash, "t_b", info.BitcoinTime,
-		"onaylayan_blok", info.BitcoinConfirmationHash, "yerel_saat_eksi_t_b_sn", now.Unix()-info.BitcoinTime,
+		"onaylayan_blok", info.BitcoinConfirmationHash, "yerel_saat_eksi_t_b_sn", ready.Unix()-info.BitcoinTime,
 		"baslangic_bits", fmt.Sprintf("%08x", info.Bits), "taban_bits", fmt.Sprintf("%08x", info.PowLimitBits),
-		"aygit", dev.Name, "surucu", dev.Driver, "tur", round, "commit", commit, "rapor_sha256", reportSum)
+		"aygit", dev.Name, "surucu", dev.Driver, "tur", round, "commit", commit, "rapor_sha256", reportSum,
+		"gpu_acilis_sn", ready.Sub(opening).Seconds(), "beklenen_arama_sn", expected)
+	if info.Bits == info.PowLimitBits {
+		// LaunchTargets tabanı min(başlangıç · 2^16, tavan) seçer: ikisi ancak başlangıç tavandaysa eşittir.
+		// O zaman hedefi ölçülen hashrate değil tavan belirler ve zorluk bu hedeften kolaya inemez.
+		slog.Warn("başlangıç hedefi mainnet tavanında (başlangıç = taban): hedefi ölçülen hashrate değil tavan belirler; bu hashrate'te genesis aramasının ve sonraki her bloğun beklenen süresi beklenen_arama_sn alanındadır (blok aralığına eşit olması gerekmez), zorluk bu hedeften kolaya inemez",
+			"baslangic_bits", fmt.Sprintf("%08x", info.Bits), "rapor_ortanca_hash_per_sn", median,
+			"beklenen_arama_sn", expected, "blok_araligi_sn", core.MainnetParams.TargetSpacing)
+	}
 
 	if cfg.Preflight {
 		if _, err := env.measure(be, preflightWarmup); err != nil {
@@ -565,7 +624,8 @@ func runLaunch(cfg launchConfig, env launchEnv) (*launchRecord, error) {
 		return nil, nil
 	}
 
-	slog.Info("genesis aranıyor", "mesaj", info.Message, "beklenen_sure_sn", core.MainnetParams.TargetSpacing)
+	slog.Info("genesis aranıyor", "mesaj", info.Message, "beklenen_sure_sn", expected,
+		"blok_araligi_sn", core.MainnetParams.TargetSpacing)
 	mined, err := plan.Mine(be, func() int64 { return env.now().Unix() }, env.stop)
 	if err != nil {
 		return nil, err
@@ -628,8 +688,10 @@ func launchExitCode(rec *launchRecord, err error) int {
 }
 
 // openMainnetGPU genesis kazımı ve ön-uçuşu için GPU kazıcısını mainnet'in 0 yüksekliğindeki tablosuyla
-// açar: genesis 0 yüksekliğindedir, ön-uçuşun ölçümü de sıfır başlıkla tarar. Tablo arama başlamadan
-// kurulur; kurma süresi T_g'den ve ölçümden önce biter.
+// açar: genesis 0 yüksekliğindedir, ön-uçuşun ölçümü de sıfır başlıkla tarar. Tablo (2^26 eleman, 2 GiB)
+// arama başlamadan kurulur; kurma süresi T_g'den ve ölçümden önce biter. Genesis ile 1. ve 2. blok aynı
+// dönemdedir (dönem 1440 blok): düğümün kazıcısı da aynı tohumla aynı tabloyu kurar
+// (gpu.TestMinerMainnetLaunchTable). Tablo aygıta sığmazsa açılış hata döner ve araç genesis aramaz.
 func openMainnetGPU(device int, batch uint64) (gpu.Backend, error) {
 	return gpu.Open(core.MainnetParams, device, batch, 0)
 }
@@ -642,7 +704,9 @@ func runLaunchTool(cfg launchConfig) int {
 	go func() {
 		<-sig
 		// İlk sinyal aramayı tur arasında durdurur ve ayrılan çıktılar geri alınır; ikinci sinyal
-		// süreci olağan yoldan sonlandırır (ör. aygıt bir turda takılmışsa).
+		// süreci olağan yoldan sonlandırır (ör. aygıt bir turda takılmışsa). Aygıt açılırken (çekirdek
+		// derlemesi, tablo kurma) gelen ilk sinyal açılış bitince işlenir (runLaunch); o sırada gelen
+		// ikinci sinyal süreci keser ve ayrılan kayıt ile geçici dosya geride kalır.
 		signal.Stop(sig)
 		close(stop)
 	}()

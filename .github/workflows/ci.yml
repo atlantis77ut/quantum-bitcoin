@@ -106,13 +106,19 @@ jobs:
           # Ağ katmanının, GPU kazıcısının düğüme bağlanmasının (OpenCL'siz, işlemcideki sahte arka uçla:
           # dönem sınırında tablo yeniden kurulumu, isabetin uzlaşmayla aynı olması, doğrulanmamış isabetin
           # reddi ve işlemciye düşme) ve lansman aracının ölçüm raporu denetiminin sınamaları da adlarıyla
-          # görünür.
+          # görünür. Lansman araçlarının Autolykos sonrası sınamaları (docs/MAINNET-ONCESI.md madde 7, C):
+          # kazıcı yüzü üç ağın parametreleriyle bağımsız betiğin vektörlerini verir ve mainnet'te genesis ile
+          # 1.–2. blok tek tabloyu kullanır; araç tabloyu kurmadan önce boyunu, sonra aramanın hedeften
+          # hesaplanan beklenen süresini söyler, tavana kırpılmış hedefi uyarır ve aygıt açılırken gelen
+          # durdurmayı açılış bitince işler.
           go test -count=1 -v -run '^TestGrindMatchesConsensus$' ./network/ > /tmp/pow-diger.log 2>&1 || { cat /tmp/pow-diger.log; exit 1; }
-          go test -count=1 -v -run '^Test(MinerRebuildsTableAtEpochBoundary|MinerHitMatchesConsensus|MinerFailureFallsBackToCPU|NewMinerRejects)$' ./gpu/ >> /tmp/pow-diger.log 2>&1 || { cat /tmp/pow-diger.log; exit 1; }
-          go test -count=1 -v -run '^Test(CheckLaunchReport|BenchReport)$' . >> /tmp/pow-diger.log 2>&1 || { cat /tmp/pow-diger.log; exit 1; }
+          go test -count=1 -v -run '^Test(MinerRebuildsTableAtEpochBoundary|MinerHitMatchesConsensus|MinerFailureFallsBackToCPU|NewMinerRejects|MinerMatchesIndependentVectors|MinerMainnetLaunchTable|TableBytes)$' ./gpu/ >> /tmp/pow-diger.log 2>&1 || { cat /tmp/pow-diger.log; exit 1; }
+          go test -count=1 -v -run '^Test(CheckLaunchReport|BenchReport|LaunchSearchSeconds|RunLaunchLogsTableAndSearchTime|RunLaunchWarnsWhenStartTargetIsClamped|RunLaunchStoppedWhileOpening)$' . >> /tmp/pow-diger.log 2>&1 || { cat /tmp/pow-diger.log; exit 1; }
           cat /tmp/pow-diger.log
           for test in TestGrindMatchesConsensus TestMinerRebuildsTableAtEpochBoundary TestMinerHitMatchesConsensus \
-            TestMinerFailureFallsBackToCPU TestNewMinerRejects TestCheckLaunchReport TestBenchReport; do
+            TestMinerFailureFallsBackToCPU TestNewMinerRejects TestCheckLaunchReport TestBenchReport \
+            TestMinerMatchesIndependentVectors TestMinerMainnetLaunchTable TestTableBytes TestLaunchSearchSeconds \
+            TestRunLaunchLogsTableAndSearchTime TestRunLaunchWarnsWhenStartTargetIsClamped TestRunLaunchStoppedWhileOpening; do
             grep -F -e "--- PASS: $test " /tmp/pow-diger.log
           done
 
@@ -142,7 +148,8 @@ jobs:
           # Zincirin bağlaması (M, msg, tablo tohumu, isabet): TestPowVectorFile ile aynı düzen.
           python3 -I scripts/pow_vektor.py denetle core/testdata/autolykos/pow_vectors.json
           python3 -I scripts/pow_vektor_test.py -v
-          # GPU çekirdeği betiğinin OpenCL gerektirmeyen kısımları (tablo planı, job arabelleği).
+          # GPU çekirdeği betiğinin OpenCL gerektirmeyen kısımları (tablo planı, job arabelleği, zincir kipinin
+          # akışı sahte çekirdekle).
           python3 -I scripts/autolykos_cl_test.py -v
 
       - name: Lansman betiği ve lansman commit'i koruması (Python sınamaları; git ve geçici SSH imza anahtarıyla)
@@ -151,6 +158,9 @@ jobs:
           ssh -V
           python3 -I scripts/lansman_commit_denetle_test.py
           python3 -I scripts/lansman_test.py
+          # Ölçüm raporunu birleştiren betik (scripts/gpu-olcum.sh çağırır): doğrulamaları ve hedefin tavana
+          # kırpıldığı kartta beklenen blok süresi ile uyarı.
+          python3 -I scripts/olcum_birlestir_test.py -v
 
       - name: Açılış denetimi uçtan uca (ML-DSA-65'i etkin olmayan liboqs ile düğüm açılmaz)
         run: |
@@ -214,6 +224,15 @@ jobs:
           # Aynı çekirdek, Go kodunu çağırmayan Python referansına karşı: parçalı ve tek parçalı tablo.
           python3 -I scripts/autolykos_cl.py --aygit 0 --n 5000 --parca-us 10
           python3 -I scripts/autolykos_cl.py --aygit 0 --n 4099
+          # Zincirin kendi sabitleriyle (regtest: N 1024, zincirin M'si, bağımsız betiğin tohumları ve
+          # vektörleri): çekirdek her vektörün isabetini verir, her tohumda tablo yeniden kurulur. Mainnet'in
+          # 2 GiB'lık tablosu CI'da kurulmaz; aynı kip gerçek kartta elle koşulur.
+          python3 -I scripts/autolykos_cl.py --aygit 0 --zincir regtest > /tmp/zincir-regtest.log 2>&1 || { cat /tmp/zincir-regtest.log; exit 1; }
+          cat /tmp/zincir-regtest.log
+          # Üç tohumun her birinde bir "zincir vektörleri: … denetlendi (regtest-h…)" satırı ve sonda
+          # "doğrulama: TAMAM" (desenler yalnızca ASCII: betiğin çıktı kodlamasına bağlı kalmaz).
+          test "$(grep -c -F 'denetlendi (regtest-h' /tmp/zincir-regtest.log)" -eq 3
+          grep -E ': TAMAM$' /tmp/zincir-regtest.log
 
       - name: Ölçüm betiği uçtan uca (pocl, regtest, kısa; gerçek GPU ölçümü değil)
         env:
@@ -226,8 +245,11 @@ jobs:
           # Betik derler, aygıtları listeler, GPU (pocl) ve CPU ölçümünü yapar ve raporu birleştirir.
           # Regtest'in 1024 elemanlık tablosu pocl'da hızla kurulur; testnet'in 2 GiB'lık tablosu CI'da
           # kurulmaz. Rapor pocl/CPU hızını GPU diye etiketlemez ve tablo boyunu taşır (lansman aracı
-          # mainnet'in tablo boyuyla yapılmamış ölçümü reddeder).
-          bash scripts/gpu-olcum.sh
+          # mainnet'in tablo boyuyla yapılmamış ölçümü reddeder). Birleştirme betiği ölçülen hashrate'te bir
+          # bloğun beklenen süresini de yazar (hedef tavana kırpılmışsa blok aralığından uzundur).
+          bash scripts/gpu-olcum.sh > /tmp/gpu-olcum.log 2>&1 || { cat /tmp/gpu-olcum.log; exit 1; }
+          cat /tmp/gpu-olcum.log
+          grep -E '\(genesis dahil\) beklenen s.+: [0-9]+ sn$' /tmp/gpu-olcum.log
           python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); g=r["gpu"]; assert r["schema"] == 2 and r["gpu_hashrate_mi"] is False and g["non_gpu_allowed"] is True and g["network"] == "regtest" and g["pow_table_size"] == 1024 and g["round_size"] > 0, r; print(json.dumps(r, ensure_ascii=False, indent=2))' /tmp/qbtc-olcum.json
 
       - name: GPU ile kazım uçtan uca (pocl, regtest; tablo dönem sınırlarında yeniden kurulur)

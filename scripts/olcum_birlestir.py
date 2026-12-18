@@ -7,6 +7,12 @@ bağlıdır. Eski SHA256d çekirdeğinin A/B ölçümü kaldırıldı (docs/MAIN
 
 Doğrulama başarısızsa rapor yazılmaz ve çıkış kodu 1 olur: yanlış biçimli ya da anlamsız bir
 sayı sessizce yayımlanmasın.
+
+Özet satırları ölçülen hashrate'te bir bloğun beklenen süresini de söyler. Başlangıç hedefi hashrate'ten
+blok aralığını verecek biçimde seçilir ama mainnet tavanına kırpılır (core/target.go LaunchTargets):
+tavanın gerektirdiğinden yavaş bir kartta süre blok aralığından uzundur ve betik bunu uyarıyla söyler.
+Betik blok aralığını bilmez ve yazmaz (tek kaynağı core/params.go'dur; lansman aracı günlüğüne yazar).
+Bunlar yalnızca çıktıdır: rapora girmez, hiçbir ölçümü reddetmez.
 """
 
 import json
@@ -18,6 +24,32 @@ HEX_BITS = re.compile(r"^0x[0-9a-f]{8}$")
 BENCH_SCHEMA = 2  # parçaların şeması (benchreport.go benchReportSchema)
 REPORT_SCHEMA = 2  # birleşik raporun şeması (genesismine.go measurementReportSchema)
 MAINNET_TABLE_SIZE = 1 << 26  # core/params.go powTableSize; lansman aracı yalnızca bunu kabul eder
+
+
+def compact_target(bits):
+    """Compact hedefi ("0x1d00ffff" biçiminde) tamsayıya çevirir (core/target.go compactToBig).
+
+    İşaret biti kurulu, mantisi sıfır ya da değeri sıfır olan hedef için None döner.
+    """
+    v = int(bits, 16)
+    size, mantissa = v >> 24, v & 0x007FFFFF
+    if v & 0x00800000 or mantissa == 0:
+        return None
+    target = mantissa >> (8 * (3 - size)) if size <= 3 else mantissa << (8 * (size - 3))
+    return target if target > 0 else None
+
+
+def expected_seconds(bits, rate):
+    """bits hedefinde, saniyede rate denemeyle bir bloğun (genesis dahil) beklenen arama süresi (sn).
+
+    İş ispatı isabet <= hedef kuralıdır ve isabet 256 bitte düzgün dağılır: bir deneme
+    (hedef + 1) / 2^256 olasılıkla tutar, beklenen deneme sayısı bunun tersidir. Lansman aracı aynı
+    hesabı günlüğüne yazar (genesismine.go launchSearchSeconds). Hedef çözülemiyorsa None döner.
+    """
+    target = compact_target(bits)
+    if target is None or target >= 1 << 256:
+        return None
+    return (1 << 256) / (target + 1) / rate
 
 
 def fail(msg):
@@ -99,6 +131,16 @@ def main():
           % (gpu["median_hash_per_sec"], gpu.get("spread_pct", 0), cpu["median_hash_per_sec"], gpu.get("network"),
              gpu["pow_table_size"]))
     print("Mainnet önerisi: başlangıç %s, taban %s" % (gpu["mainnet_start_bits"], gpu["mainnet_floor_bits"]))
+    seconds = expected_seconds(gpu["mainnet_start_bits"], gpu["median_hash_per_sec"])
+    if seconds is None:
+        print("UYARI: başlangıç hedefi (%s) çözülemedi; bir bloğun beklenen süresi hesaplanamadı." % gpu["mainnet_start_bits"])
+    else:
+        print("Bu hedefte ve ölçülen hashrate'te bir bloğun (genesis dahil) beklenen süresi: %.0f sn" % seconds)
+    if gpu["mainnet_start_bits"] == gpu["mainnet_floor_bits"]:
+        # LaunchTargets tabanı min(başlangıç · 2^16, tavan) seçer: ikisi ancak başlangıç tavandaysa eşittir.
+        print("UYARI: başlangıç hedefi mainnet tavanında (başlangıç = taban): hedefi ölçülen hashrate değil tavan belirler. "
+              "Genesis aramasının ve sonraki her bloğun bu kartla beklenen süresi yukarıdaki süredir (blok aralığına eşit "
+              "olması gerekmez); zorluk bu hedeften kolaya inemez.")
     if not report["temiz_agac"]:
         print("UYARI: derlenen ağaçta commit edilmemiş değişiklik vardı; bu rapor yayımlanmamalı, temiz commit'te yeniden ölçün.")
     if gpu["pow_table_size"] != MAINNET_TABLE_SIZE:

@@ -27,6 +27,10 @@ const (
 	autolykosOutWords   = 11
 )
 
+// TableBytes n elemanlık tablonun aygıt belleğinde kapladığı bayt sayısıdır (mainnet'in 2^26 elemanı 2 GiB).
+// Araçların günlüğü ve hata metni içindir; tablonun aygıta sığıp sığmadığına SetTable karar verir.
+func TableBytes(n uint32) uint64 { return uint64(n) * autolykosElemBytes }
+
 // ErrAutolykosTable tablonun kimliği geçersiz ya da tablo aygıta sığmıyor.
 var ErrAutolykosTable = errors.New("geçersiz Autolykos tablosu")
 

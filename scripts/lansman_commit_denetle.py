@@ -215,7 +215,7 @@ def check_launch_commit(repo, base, commit="HEAD", networks=None):
         "launch_file_sha256": gv.sha256(launch_raw).hex(), "bitcoin_headers": list(vector["bitcoin_headers"]),
         "commit": commit_sha, "base": base_sha, "subject": subject, "genesis_hash": vector["hash"],
         "timestamp": vector["timestamp"], "nonce": vector["nonce"], "bits": vector["bits"],
-        "pow_limit_bits": vector["pow_limit_bits"], "message": vector["message"],
+        "pow_limit_bits": vector["pow_limit_bits"], "pow_hit": vector["pow_hit"], "message": vector["message"],
         "bitcoin_hash": vector["bitcoin_hash"], "bitcoin_time": vector["bitcoin_time"],
         "bitcoin_confirmation_hash": vector["bitcoin_confirmation_hash"],
     }
@@ -329,11 +329,20 @@ def check_tag(repo, tag, commit_sha, subject, key=None):
     return info
 
 
+def pow_line(info):
+    """Adayın iş ispatını söyleyen satır. Hedefle karşılaştırılan blok kimliği (SHA256d(başlık)) değil,
+    isabettir (Autolykos v2): onu bağımsız betik ağın kurallarıyla (mainnet'te N = 2^26, 0 yüksekliğinin
+    tohumu) hesaplar ve hedefi karşılamayan lansman dosyasını reddeder. Kimlikte baştaki sıfırlar aranmaz."""
+    return ("iş ispatı isabeti %s: başlangıç hedefini (%s) karşılar (Autolykos v2, bağımsız betiğin hesabı); "
+            "blok kimliği hedefle karşılaştırılmaz" % (info["pow_hit"], info["bits"]))
+
+
 def describe(info, tag_info=None):
     lines = [
         "lansman commit'i %s" % info["commit"],
         "  taban %s" % info["base"],
         "  genesis %s" % info["genesis_hash"],
+        "  " + pow_line(info),
         "  T_g %d, nonce %d, başlangıç hedefi %s, taban %s" % (info["timestamp"], info["nonce"], info["bits"],
                                                                  info["pow_limit_bits"]),
         "  Bitcoin bloğu %s (t_b %d), T_g - t_b = %d sn" % (info["bitcoin_hash"], info["bitcoin_time"],

@@ -3,8 +3,13 @@ package gpu
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math/big"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"quantum-bitcoin/core"
@@ -226,6 +231,125 @@ func TestMinerHitMatchesConsensus(t *testing.T) {
 		t.Fatal("arka uç devre dışı kaldı")
 	}
 	checkBuilds(t, p, f.builds, 1, 4, 8)
+}
+
+// minerVector bağımsız betiğin (scripts/pow_vektor.py) ürettiği dosyadaki bir vektörün bu sınamada okunan
+// alanlarıdır (core/testdata/autolykos/pow_vectors.json). Dosyanın bütün alanlarını Go koduna karşı
+// core/pow_test.go (TestPowVectorFile) sınar.
+type minerVector struct {
+	Name    string `json:"name"`
+	Network string `json:"network"`
+	Height  int64  `json:"height"`
+	Nonce   string `json:"nonce"`
+	Header  string `json:"header"`
+	Seed    string `json:"seed"`
+	Hit     string `json:"hit"`
+}
+
+// decodeHex s'yi dst'nin tamamına çözer; uzunluk tutmuyorsa ya da s hex değilse false döner.
+func decodeHex(dst []byte, s string) bool {
+	if len(s) != 2*len(dst) {
+		return false
+	}
+	_, err := hex.Decode(dst, []byte(s))
+	return err == nil
+}
+
+// Kazıcı yüzü üç ağın parametreleriyle de bağımsız betiğin vektörlerini verir: lansman aracı onu mainnet
+// parametreleriyle açar (genesismine.go openMainnetGPU), lansman ölçümü testnet'le yapılır; öteki sınamalar
+// yalnızca regtest'i kullanır. Her vektörde kurulan tablo ağın tablo boyunda, vektörün tohumunda ve zincirin
+// M'siyledir; hedef vektörün isabeti olunca tam o nonce o isabetle bulunur, hedef bir eksiği olunca
+// bulunmaz. Sahte arka uç isabeti işlemcide tablosuz hesaplar: 2^26 elemanlık tablo burada kurulmaz.
+func TestMinerMatchesIndependentVectors(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "core", "testdata", "autolykos", "pow_vectors.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Vectors []minerVector `json:"vectors"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	networks := map[string]*core.Params{"mainnet": core.MainnetParams, "testnet": core.TestnetParams, "regtest": core.RegtestParams}
+	seen := map[string]int{}
+	for _, v := range file.Vectors {
+		p := networks[v.Network]
+		if p == nil {
+			t.Fatalf("%s: bilinmeyen ağ %q", v.Name, v.Network)
+		}
+		var hdr [core.HeaderSize]byte
+		var seed [core.AutolykosHeightSize]byte
+		var hit [32]byte
+		if !decodeHex(hdr[:], v.Header) || !decodeHex(seed[:], v.Seed) || !decodeHex(hit[:], v.Hit) {
+			t.Fatalf("%s: başlık, tohum ya da isabet çözülemedi", v.Name)
+		}
+		nonce, err := strconv.ParseUint(v.Nonce, 16, 64)
+		if err != nil {
+			t.Fatalf("%s: nonce %q: %v", v.Name, v.Nonce, err)
+		}
+		f := &fakeAutolykos{}
+		mb, err := NewMiner(p, f, v.Height)
+		if err != nil {
+			t.Fatalf("%s: %v", v.Name, err)
+		}
+		// Tarama nonce'u başlıktan okumaz: aralığı çağıran verir, msg başlığın nonce dışındaki baytlarından
+		// türetilir (core.PowJob).
+		got, found, err := mb.Scan(hdr, hit, nonce, 1)
+		if err != nil || !found || got != nonce || len(f.found) != 1 || f.found[0].hit != hit {
+			t.Fatalf("%s: hedef = isabet: nonce %d (beklenen %d), bulundu %v, hata %v, arka ucun bulgusu %d adet", v.Name, got,
+				nonce, found, err, len(f.found))
+		}
+		below := new(big.Int).Sub(new(big.Int).SetBytes(hit[:]), big.NewInt(1))
+		if below.Sign() < 0 {
+			t.Fatalf("%s: isabet sıfır", v.Name)
+		}
+		var tgt [32]byte
+		below.FillBytes(tgt[:])
+		if _, found, err := mb.Scan(hdr, tgt, nonce, 1); err != nil || found {
+			t.Fatalf("%s: hedef = isabet - 1: bulundu %v, hata %v", v.Name, found, err)
+		}
+		if len(f.builds) != 1 || f.builds[0].N != p.PowTableSize || f.builds[0].H != seed || !bytes.Equal(f.builds[0].M, core.PowM()) {
+			t.Fatalf("%s: %d tablo kuruldu; beklenen tek tablo, N %d, tohum %x, zincirin M'si", v.Name, len(f.builds),
+				p.PowTableSize, seed)
+		}
+		seen[v.Network]++
+	}
+	for name := range networks {
+		if seen[name] == 0 {
+			t.Errorf("%s için vektör yok", name)
+		}
+	}
+}
+
+// Lansman yolu: mainnet parametreleriyle 0 yüksekliğinde açılan kazıcı tek bir tablo kurar; genesis, 1. ve
+// 2. blok ve ilk dönemin son bloğu o tabloyla taranır. Tablo ancak ikinci dönemin ilk bloğunda yeniden
+// kurulur. Mainnet'in genesis'i tanımlı değilken de kazıcı açılır (genesis bu kazıcıyla kazılır).
+func TestMinerMainnetLaunchTable(t *testing.T) {
+	p := core.MainnetParams
+	f := &fakeAutolykos{}
+	mb, err := NewMiner(p, f, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tgt [32]byte // sıfır hedef: tarama tam çalışır, bulgu yok
+	last := uint64(p.PowEpochBlocks - 1)
+	for _, h := range []uint64{0, 1, 2, last} {
+		if _, found, err := mb.Scan(headerAt(h), tgt, 0, 2); err != nil || found {
+			t.Fatalf("yükseklik %d: %v %v", h, found, err)
+		}
+	}
+	checkBuilds(t, p, f.builds, 0)
+	if b := f.builds[0]; b.H != [core.AutolykosHeightSize]byte{} {
+		t.Fatalf("lansman tablosunun tohumu %x, beklenen sıfır (N %d)", b.H, b.N)
+	}
+	if _, found, err := mb.Scan(headerAt(last+1), tgt, 0, 2); err != nil || found {
+		t.Fatalf("yükseklik %d: %v %v", last+1, found, err)
+	}
+	checkBuilds(t, p, f.builds, 0, p.PowEpochBlocks)
+	if f.builds[1].H != [core.AutolykosHeightSize]byte{0, 0, 0, 1} || f.scans != 5 {
+		t.Fatalf("ikinci dönemin tohumu %x, tarama %d", f.builds[1].H, f.scans)
+	}
 }
 
 // Doğrulanmamış isabet (hedefi karşılamayan nonce) ve tablo kurma hatası kazımda arka ucu kalıcı olarak
