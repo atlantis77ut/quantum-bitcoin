@@ -199,6 +199,12 @@ func (bc *Blockchain) Mine(t *Template, stop <-chan struct{}) (*Block, error) {
 				}
 				err = fmt.Errorf("bulunan nonce %d CPU doğrulamasından geçmedi: %w", n, cerr)
 			}
+			// Tarama sürerken durdurma istendiyse hata arıza sayılmaz: düğüm kapanırken arka uç, kazım
+			// döngüsü dönmeden kapatılabilir ve süren tarama "kapatıldı" hatası alır. Arka uç devre dışı
+			// bırakılmaz, hata günlüğe yazılmaz; kazım durur.
+			if stopped(stop) {
+				return nil, ErrMiningStopped
+			}
 			// Hatalı arka uç bir daha kullanılmaz; bu tur CPU ile taranır.
 			bc.mineBackend.CompareAndSwap(box, nil)
 			bc.log.Error("kazım arka ucu devre dışı bırakıldı; CPU ile devam ediliyor", "arka_uc", be.Name(), "err", err)
@@ -221,6 +227,16 @@ func (bc *Blockchain) Mine(t *Template, stop <-chan struct{}) (*Block, error) {
 		if nonce, more = nextRound(nonce, round); !more { // 2^64 nonce tükendi
 			return nil, ErrStaleTemplate
 		}
+	}
+}
+
+// stopped durdurma kanalının kapandığını söyler; nil kanal hiç kapanmaz.
+func stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
 	}
 }
 

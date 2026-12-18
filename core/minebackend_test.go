@@ -142,6 +142,30 @@ func TestMineBackendErrorFallsBack(t *testing.T) {
 	}
 }
 
+// Düğüm kapanırken arka uç, kazım döngüsü dönmeden kapatılabilir: tarama sürerken durdurma istenir ve
+// tarama hata döner ("GPU kazıcısı kapatıldı"). Bu arıza sayılmaz: kazım durur, arka uç etkin kalır ve
+// CPU'ya düşülmez. Durdurma yokken aynı hata arka ucu devre dışı bırakır (TestMineBackendErrorFallsBack).
+func TestMineBackendErrorAfterStopIsNotFailure(t *testing.T) {
+	bc := newTestChain(t)
+	stop := make(chan struct{})
+	fb := &fakeBackend{scan: func([HeaderSize]byte, [32]byte, uint64, uint64) (uint64, bool, error) {
+		close(stop) // tarama sürerken kapatma sinyali, ardından arka ucun kapatılması
+		return 0, false, errors.New("GPU kazıcısı kapatıldı")
+	}}
+	bc.SetMineBackend(fb)
+	tmpl, err := bc.NewTemplate(nil, newKey(t).Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := bc.Mine(tmpl, stop)
+	if b != nil || !errors.Is(err, ErrMiningStopped) {
+		t.Fatalf("durdurulmuş taramanın hatası: %v %v", b, err)
+	}
+	if fb.calls != 1 || !bc.MineBackendActive() {
+		t.Fatalf("arka uç çağrıları %d, etkin %v", fb.calls, bc.MineBackendActive())
+	}
+}
+
 // Arka uçla da durdurma ve eskimiş şablon denetimleri turlar arasında sürer.
 func TestMineBackendStopAndStale(t *testing.T) {
 	bc := newTestChain(t)
