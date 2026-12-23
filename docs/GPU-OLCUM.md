@@ -67,7 +67,7 @@ Betik `qbtc-olcum-<UTC zaman>.json` dosyasını yazar. Bu dosyayı gönderin. Ra
 
 - Betiğin özet satırları raporun içeriğine girmez, yalnızca çıktıdır:
   - **beklenen blok süresi:** "Bu hedefte ve ölçülen hashrate'te bir bloğun (genesis dahil) beklenen süresi: N sn" (2^256 / (hedef + 1) / ortanca; süre üstel dağılır, bu ortalamasıdır);
-  - **tavan uyarısı:** başlangıç = taban ise hedefi ölçülen hashrate değil 0x1d00ffff tavanı belirler; bu, tavanın gerektirdiğinden (60 sn için ~71,6 MH/s) yavaş bir kartta olur. Genesis'in ve sonraki her bloğun bu kartla beklenen süresi yukarıdaki süredir ve zorluk bu hedeften kolaya inemez. Örnek: GTX 1050 Ti, optimize edilmemiş çekirdek, 17,4–18,7 MH/s → ~230–247 sn. Tavan kararı açıktır ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7).
+  - **tavan uyarısı:** başlangıç = taban ise hedefi ölçülen hashrate değil 0x1d00ffff tavanı belirler; bu, tavanın gerektirdiğinden (60 sn için ~71,6 MH/s) yavaş bir kartta olur. Genesis'in ve sonraki her bloğun bu kartla beklenen süresi yukarıdaki süredir ve zorluk bu hedeften kolaya inemez. Örnek: GTX 1050 Ti, 19,7–20,8 MH/s (scripts/autolykos_cl.py'nin sürücüsüyle, 2026-12-23) → ~207–218 sn. Tavan kararı açıktır ([MAINNET-ONCESI.md](MAINNET-ONCESI.md) madde 7).
 - Ortanca yayımlanır, tek ölçüm değil. GPU ölçümleri arasındaki yayılım %10'u aşarsa betik uyarır; makineyi boşaltıp yeniden ölçün.
 - Lansmanda başlatıcı genesis'i ve 1.–2. bloğu aynı donanım ve aynı kazıcıyla kazar. Açıklanan hashrate bu rapordaki `reproduce` komutuyla yeniden üretilebilmelidir.
 - Bu ölçüm madde 6a'yı tek başına kapatmaz. Başlangıç hedefi ve taban kullanıcı kararıyla `MainnetParams`'a ve bağımsız test vektörüne girer.
