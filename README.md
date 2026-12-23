@@ -19,7 +19,7 @@ Uzlaşma kararları ve gerekçeleri: [CLAUDE.md](CLAUDE.md) ("Dondurulmuş uzla�
 
 ## Derleme
 
-Gerekenler: Linux, Go 1.22.3 ya da sonrası, C derleyicisi (cgo), CMake ve Ninja. liboqs 0.15.0 `/usr/local` altına kurulmalıdır.
+Gerekenler: Linux, Go 1.27.5 ya da sonrası, C derleyicisi (cgo), CMake ve Ninja. liboqs 0.15.0 `/usr/local` altına kurulmalıdır.
 
 ```bash
 git clone --branch 0.15.0 --depth 1 https://github.com/open-quantum-safe/liboqs /tmp/liboqs
