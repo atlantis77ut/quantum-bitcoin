@@ -102,7 +102,7 @@ func TestMempoolAdmission(t *testing.T) {
 	bc := newTestChain(t)
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
-	fund(t, bc, alice, 1) // 50 QBTC
+	fund(t, bc, alice, 1) // 50 KUANT
 	tip := tipBlock(t, bc).Index
 	exp := tip + bc.params.DefaultTxLifetime()
 	margin, horizon := MempoolExpiryMargin, bc.params.MaxTxLifetime()
@@ -140,7 +140,7 @@ func TestMempoolAdmission(t *testing.T) {
 		t.Fatalf("yinelenen işlem: %v", err)
 	}
 	mustAdd(t, m, mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 2, tip+horizon)) // ufuk sınırı: kabul
-	// Kümülatif bakiye: 2 QBTC + ücretler havuzda, 48 QBTC artık yetmez.
+	// Kümülatif bakiye: 2 KUANT + ücretler havuzda, 48 KUANT artık yetmez.
 	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, 48*Coin, MempoolMinFee, 3)); !errors.Is(err, ErrInsufficientBal) {
 		t.Fatalf("kümülatif bakiye: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestMempoolReplacementDropsUnaffordable(t *testing.T) {
 	bc := newTestChain(t)
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
-	fund(t, bc, alice, 1) // 50 QBTC
+	fund(t, bc, alice, 1) // 50 KUANT
 	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 20*Coin, MempoolMinFee, 1))
 	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 20*Coin, MempoolMinFee, 2))
 	before := inventory(t, m)
@@ -234,13 +234,13 @@ func TestMempoolReplacementPaysOnlyDropped(t *testing.T) {
 	bc := newTestChain(t)
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
-	fund(t, bc, alice, 1) // 50 QBTC
+	fund(t, bc, alice, 1) // 50 KUANT
 	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 10*Coin, MempoolMinFee, 1))
 	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 10*Coin, 2*MempoolMinFee, 2))
 	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 20*Coin, 7*MempoolMinFee, 3))
 	// Düşüş yok: nonce 2'nin artışı 1.000 → 3.000 yeter.
 	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 10*Coin, 3*MempoolMinFee, 2))
-	// nonce 1 → 25 QBTC: 1+2 (35 QBTC) kalır, 3 (20 QBTC) düşer. Gereken 2.000 + 7.000.
+	// nonce 1 → 25 KUANT: 1+2 (35 KUANT) kalır, 3 (20 KUANT) düşer. Gereken 2.000 + 7.000.
 	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, 25*Coin, 9*MempoolMinFee-1, 1)); !errors.Is(err, ErrReplaceFee) {
 		t.Fatalf("kısmi düşüş, yetersiz ücret: %v", err)
 	}

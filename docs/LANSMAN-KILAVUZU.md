@@ -18,7 +18,7 @@ Bu kılavuz lansman günü ve provada hangi komutun hangi makinede, hangi sıray
 2. Hedef PR'ı birleştirilir (`MainnetParams` başlangıç hedefi ve tabanı, `mainnetTargetsChosen = true`; [LANSMAN.md](LANSMAN.md) §3.4).
 3. **Taban etiketi:** lansman öncesi son commit (`main`'in ucu), duyurulan anahtarla imzalı açıklamalı bir etikete bağlanır ve itilir:
    ```bash
-   git tag -s -m "Q-BTC lansman oncesi taban" lansman-oncesi <commit>
+   git tag -s -m "KuantBTC lansman oncesi taban" lansman-oncesi <commit>
    git push origin refs/tags/lansman-oncesi
    ```
    Etiketin adı, gösterdiği commit, anahtarın parmak izi ve lansman etiketinin adı (ör. `v-mainnet`) duyurulur. Bu andan lansmana kadar `main`'e hiçbir şey birleştirilmez: betik uzaktaki `main`'in tam olarak bu commit'te olduğunu denetler ve değilse durur.

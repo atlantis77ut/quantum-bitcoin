@@ -1,4 +1,4 @@
-# Quantum Bitcoin (Q-BTC)
+# KuantBTC
 
 Kuantuma dayanıklı imzalı, iş ispatı (PoW) tabanlı bir Layer-1 prototipi. Go ile yazılmıştır.
 
@@ -9,7 +9,7 @@ Kuantuma dayanıklı imzalı, iş ispatı (PoW) tabanlı bir Layer-1 prototipi. 
 - **İmza:** ML-DSA-65 (FIPS 204), [liboqs](https://github.com/open-quantum-safe/liboqs) üzerinden (cgo). Düğüm açılışta kütüphanenin ML-DSA-65'i doğru uyguladığını sabit bir bilinen-yanıt vektörüyle denetler; geçemezse çalışmaz.
 - **İş ispatı:** Autolykos v2 (Ergo'nun fonksiyonu) zincire özgü sabitlerle; tablo 2^26 eleman (2 GiB), tablo tohumu günde bir değişir. Blok kimliği 96 baytlık başlığın SHA256d özetidir; iş ispatı ondan ayrı denetlenir (isabet ≤ hedef). Zincire özgü sabitler hazır kazıcıları ve kiralama pazarını dışarıda bırakır; bu bir güvenlik önlemi değildir ([docs/GUVENLIK-VARSAYIMLARI.md](docs/GUVENLIK-VARSAYIMLARI.md)).
 - **Blok süresi:** 60 saniye. Zorluk her blokta ASERT ile ayarlanır (yarı ömür 2 saat).
-- **Emisyon:** premine yok. İlk 20.000 blokta doğrusal artan ödül, sonra blok başına 5 QBTC; 2.100.000 blokta bir yarılanma; blok başına 0,1 QBTC kuyruk ödülü. Kazım ödülü 240 blok sonra harcanabilir.
+- **Emisyon:** premine yok. İlk 20.000 blokta doğrusal artan ödül, sonra blok başına 5 KUANT; 2.100.000 blokta bir yarılanma; blok başına 0,1 KUANT kuyruk ödülü. Kazım ödülü 240 blok sonra harcanabilir.
 - **İşlemler:** her işlemin zorunlu bir son kullanma yüksekliği vardır.
 - **Zincir seçimi:** en çok birikmiş iş.
 - **Depolama:** LevelDB; durum güncellemeleri atomik batch'lerle yazılır.
@@ -41,7 +41,7 @@ GPU kazıcısı için OpenCL geliştirme paketleri (ör. `ocl-icd-opencl-dev`, `
 ./qbtc -network testnet -peer host:18001 # testnet, bir eşe bağlanarak
 ./qbtc -network regtest -mine <adres>    # kazım; ödül <adres>'e
 ./qbtc -gpu-list                         # OpenCL aygıtları (-tags opencl)
-./qbtc -bench-hashrate 30s               # Q-BTC başlığında hashrate ölçümü
+./qbtc -bench-hashrate 30s               # KuantBTC başlığında hashrate ölçümü
 ```
 
 Varsayılan ağ testnet'tir. Bütün bayraklar: `./qbtc -h`. Veri dizini varsayılan olarak `qbtc_<ağ>_db`'dir. Şema sürümü değiştiğinde eski veri dizinleri açılmaz; silinip yeniden başlatılmalıdır.

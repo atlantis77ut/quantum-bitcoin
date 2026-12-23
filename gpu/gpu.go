@@ -1,4 +1,4 @@
-// Package gpu Q-BTC'nin iş ispatı (Autolykos v2, zincirin kendi sabitleriyle) için OpenCL 1.2
+// Package gpu KuantBTC'nin iş ispatı (Autolykos v2, zincirin kendi sabitleriyle) için OpenCL 1.2
 // referans kazıcısıdır (docs/MAINNET-ONCESI.md madde 7).
 //
 // Varsayılan derlemede yalnızca saplama vardır (ErrNoOpenCL); OpenCL desteği `-tags opencl`

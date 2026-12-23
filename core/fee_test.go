@@ -12,7 +12,7 @@ func TestFeeGoesToMiner(t *testing.T) {
 	alice, bob, miner := newKey(t), newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
 
-	fee := 3 * Coin / 10 // 0.3 QBTC: alt birim kesirli değerleri taşıyabilmeli
+	fee := 3 * Coin / 10 // 0.3 KUANT: alt birim kesirli değerleri taşıyabilmeli
 	tx := signedTxFee(t, alice, bob.Address, 10*Coin, fee, 1)
 	b, err := bc.AddBlock([]Transaction{tx}, miner.Address)
 	if err != nil {
@@ -126,7 +126,7 @@ func TestRejectsWhenFeeExceedsBalance(t *testing.T) {
 func TestRejectsDoubleSpendPushedOverByFees(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob, carol, miner := newKey(t), newKey(t), newKey(t), newKey(t)
-	fund(t, bc, alice, 1) // 50 QBTC
+	fund(t, bc, alice, 1) // 50 KUANT
 
 	tx1 := signedTxFee(t, alice, bob.Address, 25*Coin, Coin, 1)   // 26
 	tx2 := signedTxFee(t, alice, carol.Address, 24*Coin, Coin, 2) // 25 → toplam 51

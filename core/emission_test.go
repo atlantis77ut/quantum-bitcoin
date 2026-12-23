@@ -42,7 +42,7 @@ func TestSupplyAtKAT(t *testing.T) {
 		{MainnetParams, 19_999, 4999750000000},
 		{MainnetParams, 20_000, 5000250000000},
 		{MainnetParams, 2_099_999, 1044999750000000},
-		{MainnetParams, 12_599_999, 2062187250000000}, // yarılanma dönemi arzı: 20.621.872,5 QBTC
+		{MainnetParams, 12_599_999, 2062187250000000}, // yarılanma dönemi arzı: 20.621.872,5 KUANT
 		{MainnetParams, 12_600_000, 2062187260000000}, // ilk kuyruk bloğu
 		{MainnetParams, 100_000_000, 2936187260000000},
 		{RegtestParams, 149, 745000000000},

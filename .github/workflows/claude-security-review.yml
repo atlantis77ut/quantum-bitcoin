@@ -40,7 +40,7 @@ jobs:
 
             Bu PR'ı CLAUDE.md kurallarına, docs/MAINNET-ONCESI.md'deki uzlaşma kararlarına ve bilinen
             açık kalanlara, ve .claude/agents/guvenlik-denetimi.md kontrol listesine göre incele.
-            Q-BTC bir finansal sistemdir; finans kurumu ve DORA standardında değerlendir.
+            KuantBTC bir finansal sistemdir; finans kurumu ve DORA standardında değerlendir.
 
             Odak:
             - İmza doğrulaması, adres/açık anahtar bağı, replay koruması

@@ -11,7 +11,7 @@ import (
 func TestValidTransfer(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob := newKey(t), newKey(t)
-	fund(t, bc, alice, 2) // 100 QBTC
+	fund(t, bc, alice, 2) // 100 KUANT
 
 	b, err := bc.AddBlock([]Transaction{signedTx(t, alice, bob.Address, 30*Coin, 1)}, alice.Address)
 	if err != nil {

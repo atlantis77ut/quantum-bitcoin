@@ -1,4 +1,4 @@
-"""Q-BTC mainnet lansman betiği (docs/LANSMAN-KILAVUZU.md; tasarım: docs/LANSMAN.md §3.4 ve §4.5).
+"""KuantBTC mainnet lansman betiği (docs/LANSMAN-KILAVUZU.md; tasarım: docs/LANSMAN.md §3.4 ve §4.5).
 
 Lansman günü adımlarını sırayla ve eşikleriyle yürütür. Genesis'i kazan araç (qbtc -mine-genesis),
 bağımsız vektör betiği (genesis_vektor.py) ve lansman commit'i koruması (lansman_commit_denetle.py)
@@ -778,7 +778,7 @@ def main(argv=None, shell=None, repo=None, networks=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
-    parser = argparse.ArgumentParser(description="Q-BTC mainnet lansman betiği (docs/LANSMAN-KILAVUZU.md).")
+    parser = argparse.ArgumentParser(description="KuantBTC mainnet lansman betiği (docs/LANSMAN-KILAVUZU.md).")
     commands = parser.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, common=True):

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Q-BTC GPU ve CPU hashrate ölçümü (docs/GPU-OLCUM.md, docs/MAINNET-ONCESI.md madde 6a).
+# KuantBTC GPU ve CPU hashrate ölçümü (docs/GPU-OLCUM.md, docs/MAINNET-ONCESI.md madde 6a).
 #
 # Ölçülen, zincirin iş ispatıdır: Autolykos v2 (docs/MAINNET-ONCESI.md madde 7). GPU ölçümü ağın
 # tablosunu aygıtta kurar (testnet ve mainnet: 2^26 eleman, 2 GiB); hashrate tablo boyuna bağlıdır ve

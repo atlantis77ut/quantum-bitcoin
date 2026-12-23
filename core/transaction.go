@@ -68,7 +68,7 @@ var (
 type Transaction struct {
 	Sender       string `json:"sender"`
 	Receiver     string `json:"receiver"`
-	Amount       int64  `json:"amount"`        // Taban birim (1 QBTC = Coin)
+	Amount       int64  `json:"amount"`        // Taban birim (1 KUANT = Coin)
 	Fee          int64  `json:"fee"`           // Madenciye giden ücret, taban birim; göndericiden Amount+Fee düşülür
 	ExpiryHeight int64  `json:"expiry_height"` // Dahil edilebileceği son yükseklik (dahil); bkz. tür belgesi
 	Nonce        uint64 `json:"nonce"`         // Gönderenin hesap sırası; her işlemde 1 artar (replay koruması)
@@ -228,6 +228,6 @@ func (tx *Transaction) verifySignature(p *Params) error {
 }
 
 func (tx *Transaction) String() string {
-	return fmt.Sprintf("tx{%s -> %s, %s QBTC, ücret=%s, nonce=%d, son=%d}", tx.Sender, tx.Receiver,
+	return fmt.Sprintf("tx{%s -> %s, %s KUANT, ücret=%s, nonce=%d, son=%d}", tx.Sender, tx.Receiver,
 		FormatAmount(tx.Amount), FormatAmount(tx.Fee), tx.Nonce, tx.ExpiryHeight)
 }

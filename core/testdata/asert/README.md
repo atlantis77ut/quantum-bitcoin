@@ -5,5 +5,5 @@ Kaynak: Bitcoin Cash Node QA varlıkları, `test_vectors/aserti3-2d` (run01–ru
 Belirtim: https://upgradespecs.bitcoincashnode.org/2020-11-15-asert
 
 Vektörler BCH parametreleriyle üretilmiştir: blok süresi 600 sn, yarı ömür 172800 sn, en büyük hedef `0x1d00ffff`.
-`core/asert_test.go` bunları `asertTarget` ile, Q-BTC parametrelerinden bağımsız olarak sınar.
+`core/asert_test.go` bunları `asertTarget` ile, KuantBTC parametrelerinden bağımsız olarak sınar.
 Her satır: yineleme, değerlendirilen (ebeveyn) bloğun yüksekliği ve zamanı, ardından o bloğun çocuğunun hedefi.
