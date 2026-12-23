@@ -74,3 +74,56 @@ func TestConfirmationFloodHasLittleElapsedTime(t *testing.T) {
 		t.Fatalf("selde geçen medyan zaman %d sn (30 blok takvimde ~1740 sn)", c.ElapsedSeconds)
 	}
 }
+
+// Uzun bir duraklamadan sonra zorluk tabana iner; damgaları 60 sn aralıklı bir sel blok sayısı ve
+// süreye göre sağlıklı bir zincir gibi görünür. İşlem selin içindeki bir bloktaysa da derinlik
+// başlangıç hedefinin işiyle ölçülür ve yanıt tabanı bildirir.
+func TestConfirmationFloodAtFloor(t *testing.T) {
+	p := *asertParams()
+	p.Bits = 0x2000ffff // blok işi 256; taban (0x200fffff) 16
+	g := genesisCandidate(&p)
+	p.GenesisNonce, p.GenesisHash = grindGenesis(&p, g)
+	clock := int64(1_900_000_000)
+	bc := newChainWith(t, &p, &clock)
+	bc.now = func() int64 { return clock }
+	miner := newKey(t).Address
+	mine(t, bc, 1, miner)
+	clock += p.TargetSpacing
+	mine(t, bc, 1, miner)
+	if c, err := bc.ConfirmationOf(bc.main[1]); err != nil || c.AtFloor || c.StartWork.Int64() != 256 {
+		t.Fatalf("takvimdeki zincir: %+v, %v", c, err)
+	}
+
+	clock += 6 * p.HalfLife // duraklama: hedef 2^6 kat kolaylaşır, 2^4'te tabana kırpılır
+	mine(t, bc, 1, miner)
+	for i := 0; i < 42; i++ { // 4.–45. blok
+		clock += p.TargetSpacing
+		mine(t, bc, 1, miner)
+	}
+	c, err := bc.ConfirmationOf(bc.main[5])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// MTP(5. blok) 3. bloğun, MTP(uç) 40. bloğun damgasıdır.
+	if c.Blocks != 41 || c.BlockWork.Int64() != 16 || c.Work.Int64() != 41*16 || c.ElapsedSeconds != 37*p.TargetSpacing {
+		t.Fatalf("sel beklenen biçimde değil: %+v", c)
+	}
+	if !c.AtFloor {
+		t.Fatal("taban bildirilmedi")
+	}
+	if got := AttackDepth(c, p.TargetSpacing); got != 2 { // 40·16 / 256
+		t.Fatalf("selin içindeki işlemin derinliği %d, beklenen 2", got)
+	}
+	flat := c
+	flat.StartWork = c.BlockWork // yalnızca işlem bloğunun işiyle ölçülseydi süre sınırı kalırdı
+	if got := AttackDepth(flat, p.TargetSpacing); got != 32 {
+		t.Fatalf("karşılaştırma derinliği %d, beklenen 32", got)
+	}
+	// Duraklamadan önceki blok başlangıç zorluğundadır; uç tabanda olduğu için yine bildirilir.
+	if c, err := bc.ConfirmationOf(bc.main[1]); err != nil || !c.AtFloor || c.BlockWork.Int64() != 256 {
+		t.Fatalf("duraklamadan önceki blok: %+v, %v", c, err)
+	}
+	if c, err := bc.ConfirmationOf("yok"); err != nil || c.AtFloor || c.StartWork != nil {
+		t.Fatalf("bilinmeyen blok: %+v, %v", c, err)
+	}
+}

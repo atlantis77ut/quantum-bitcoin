@@ -69,30 +69,46 @@ func TestAttackerSuccessBounds(t *testing.T) {
 	}
 }
 
-// Model derinliği blok sayısı − 1'dir; işlem bloğunun işi cinsinden üstteki iş ve geçen süreden
-// FTL düşülerek karşılık gelen blok sayısıyla sınırlanır (taban zorluğundaki sel z'yi şişirmez).
+// Model derinliği blok sayısı − 1'dir; üstteki işin (birim: işlem bloğunun ve başlangıç bloğunun
+// işinden büyüğü) ve geçen süreden FTL düşülerek bulunan sürenin blok karşılığıyla sınırlanır:
+// taban zorluğundaki sel, işlem selin içinde olsa da z'yi şişirmez.
 func TestAttackDepth(t *testing.T) {
 	const w = 1000 // işlem bloğunun işi
 	for _, c := range []struct {
-		blocks, work, elapsed, spacing, want int64
+		blocks, work, elapsed, spacing, start, want int64
 	}{
-		{0, 0, 10_000, 60, 0},
-		{1, w, 10_000, 60, 0},
-		{11, 11 * w, 900, 60, 10},     // iş ve süre yeterli: blok sayısı − 1
-		{101, 101 * w, 120, 60, 0},    // iki dakikada 100 blokluk sel
-		{101, 101 * w, 1500, 60, 20},  // (1500 − 300) / 60
-		{601, w + 600, 36_000, 60, 0}, // 10 saat duraklama, sonra binde bir zorlukta 600 blokluk sel
-		{601, 3*w + 600, 36_000, 60, 2},
-		{11, 22 * w, 900, 60, 10}, // zorluk arttı: iş sınırı blok sayısını aşmaz
-		{5, 5 * w, 10_000, 0, 0},
+		{0, 0, 10_000, 60, w, 0},
+		{1, w, 10_000, 60, w, 0},
+		{11, 11 * w, 900, 60, w, 10},     // iş ve süre yeterli: blok sayısı − 1
+		{101, 101 * w, 120, 60, w, 0},    // iki dakikada 100 blokluk sel
+		{101, 101 * w, 1500, 60, w, 20},  // (1500 − 300) / 60
+		{601, w + 600, 36_000, 60, w, 0}, // 10 saat duraklama, sonra binde bir zorlukta 600 blokluk sel
+		{601, 3*w + 600, 36_000, 60, w, 2},
+		{11, 22 * w, 900, 60, w, 10}, // zorluk arttı: iş sınırı blok sayısını aşmaz
+		{5, 5 * w, 10_000, 0, w, 0},
+		{11, 11 * w, 900, 60, w / 10, 10}, // işlem bloğu başlangıçtan zor: birim kendi işidir
+		// İşlem de selin içinde, damgalar duraklamaya 60 sn aralıkla dizilmiş (süre sınırı 595).
+		{601, 601 * w, 36_000, 60, w, 595}, // taban = başlangıç: iş ayırt etmez
+		{601, 601 * w, 36_000, 60, 256 * w, 2},
+		{601, 601 * w, 36_000, 60, 65_536 * w, 0},
+		{601, 6 * 256 * w, 36_000, 60, 256 * w, 5}, // selin ardından gelen gerçek iş sayılır
+		{2, w - 1, 36_000, 60, w, 0},               // tutarsız girdi: toplam iş bloğunkinden az
 	} {
 		conf := Confirmation{Blocks: c.blocks, Work: big.NewInt(c.work), BlockWork: big.NewInt(w),
-			ElapsedSeconds: c.elapsed}
+			StartWork: big.NewInt(c.start), ElapsedSeconds: c.elapsed}
 		if got := AttackDepth(conf, c.spacing); got != c.want {
 			t.Fatalf("%+v: %d", c, got)
 		}
 	}
-	if AttackDepth(Confirmation{Blocks: 5, ElapsedSeconds: 10_000}, 60) != 0 {
-		t.Fatal("iş bilgisi olmadan derinlik verildi")
+	for _, conf := range []Confirmation{
+		{},
+		{Work: big.NewInt(5 * w), BlockWork: big.NewInt(w)},
+		{Work: big.NewInt(5 * w), BlockWork: big.NewInt(w), StartWork: new(big.Int)},
+		{Work: big.NewInt(5 * w), StartWork: big.NewInt(w)},
+	} {
+		conf.Blocks, conf.ElapsedSeconds = 5, 10_000
+		if got := AttackDepth(conf, 60); got != 0 {
+			t.Fatalf("eksik iş bilgisiyle derinlik %d: %+v", got, conf)
+		}
 	}
 }

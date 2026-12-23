@@ -8,13 +8,22 @@ import "math/big"
 // Bu yüzden onaylar üç ölçüyle birlikte bildirilir:
 //
 //   - Work: bloğun ve üzerine eklenen tüm blokların toplam işi (onu geri almak için yeniden
-//     yapılması gereken iş). Taban zorluğundaki sel neredeyse iş eklemez.
-//   - ElapsedSeconds: ucun medyan zamanı ile bloğun medyan zamanı arasındaki fark. Saniyeler
-//     içinde kazılan bir sel onu ancak gerçek saat kadar ilerletir; ucun son 11 bloğunun
+//     yapılması gereken iş). Taban zorluğundaki sel, taban başlangıç hedefinden belirgin
+//     kolaysa neredeyse iş eklemez.
+//   - ElapsedSeconds: ucun medyan zamanı ile bloğun medyan zamanı arasındaki fark. Damgası
+//     kazıldığı an olan bir sel onu ancak gerçek saat kadar ilerletir; ucun son 11 bloğunun
 //     çoğunu kazan biri damgaları FTL'ye dayayarak FTL (300 sn) kadar şişirebilir, bloğun
 //     çevresindeki blokların çoğunu da kazandıysa onun medyan zamanını geride tutarak daha
-//     fazla; eşikler bu payı hesaba katmalıdır.
+//     fazla; eşikler bu payı hesaba katmalıdır. İşlem uzun bir duraklamadan sonraki
+//     bloklardaysa bu pay sınır değildir: damga yalnızca ebeveynin medyan zamanından büyük
+//     olmak zorundadır, duraklamanın boşluğuna 60 sn aralıklı damgalarla dizilen sel saniyeler
+//     içinde kazılsa da süre saatler gösterir. Onu yalnızca iş (Work, WorkInBlocks) ayırt eder.
 //   - Blocks: klasik onay sayısı.
+//
+// AtFloor, bloğun ya da ucun zorluk tabanında (Params.PowLimitBits) olduğunu söyler: zorluk daha
+// aşağı inemediğinden hedef ağın hashrate'ini göstermez ve bloklar olabilecek en ucuz bloklardır.
+// Alarm değildir (başlangıç hedefi tabana eşit olan ağda, ör. regtest'te, olağan durumdur) ama o
+// sırada blok sayısı ve süre değil mutlak iş eşiği esas alınmalıdır.
 //
 // Entegrasyonlar (borsa vb.) üçünü birden eşik olarak kullanmalı; ayrıca derin reorg alarmı,
 // eksik veri alarmı, en az zincir işinin altındaki uç ya da geride kalma (BehindBlocks > 0)
@@ -26,7 +35,9 @@ type Confirmation struct {
 	Blocks         int64    // uç = 1; ana zincirde değilse 0
 	Work           *big.Int // bloğun ve torunlarının toplam işi (ana zincirde değilse 0)
 	BlockWork      *big.Int // bloğun kendi işi (ana zincirde değilse nil); bkz. AttackDepth
+	StartWork      *big.Int // başlangıç hedefindeki (Params.Bits) bir bloğun işi (ana zincirde değilse nil)
 	ElapsedSeconds int64    // MTP(uç) − MTP(blok); ana zincirde değilse 0
+	AtFloor        bool     // blok ya da uç zorluk tabanında; ana zincirde değilse false
 	DeepReorg      bool     // derin reorg alarmı: onaylara güvenilmez
 	MissingData    bool     // eksik ya da bozuk veri alarmı: düğüm daha çok işli zincire geçemeyebilir
 	BelowMinWork   bool     // uç en az zincir işinin altında: düğüm senkronize değil
@@ -59,6 +70,12 @@ func (bc *Blockchain) ConfirmationOf(hash string) (Confirmation, error) {
 	}
 	c.Work.Sub(bc.tip.work, parentWork)
 	c.BlockWork = new(big.Int).Sub(e.work, parentWork)
+	startWork, err := blockWork(bc.params.Bits)
+	if err != nil {
+		return c, err
+	}
+	c.StartWork = startWork
+	c.AtFloor = e.Bits == bc.params.PowLimitBits || bc.tip.Bits == bc.params.PowLimitBits
 	tipMTP, err := bc.mtpLocked(bc.tip.Hash, nil)
 	if err != nil {
 		return c, err

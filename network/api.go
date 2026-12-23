@@ -636,7 +636,8 @@ func (api *APIServer) handleMiningInfo(w http.ResponseWriter, r *http.Request) {
 // true ise ya da behind_blocks sıfırdan büyükse (düğüm bildiği daha çok işli zincire
 // geçemiyor, core/behind.go) hiçbir onaya güvenilmez. attacker_success, payı 0,10–0,40 olan
 // saldırganın attacker_success_depth blok geriden yetişme olasılığıdır (Nakamoto modeli,
-// core/attack.go).
+// core/attack.go). difficulty_at_floor true ise blok ya da uç zorluk tabanındadır: alarm değildir,
+// ama blok sayısı ve süre sağlıklı görünse de work eşiği esas alınmalıdır.
 func (api *APIServer) handleConfirmations(w http.ResponseWriter, r *http.Request) {
 	hash := r.URL.Query().Get("hash")
 	if !core.IsHashHex(hash) {
@@ -655,6 +656,7 @@ func (api *APIServer) handleConfirmations(w http.ResponseWriter, r *http.Request
 		"elapsed_seconds":      c.ElapsedSeconds,
 		"work":                 c.Work.String(), // ondalık; JSON sayısı 2^53'ü aşabilir
 		"work_in_start_blocks": api.Blockchain.WorkInBlocks(c.Work),
+		"difficulty_at_floor":  c.AtFloor,
 		"deep_reorg_alarm":     c.DeepReorg,
 		"missing_data_alarm":   c.MissingData,
 		"below_min_chain_work": c.BelowMinWork,
