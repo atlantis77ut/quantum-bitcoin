@@ -1,11 +1,13 @@
 package network
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"testing"
 
@@ -257,5 +259,63 @@ func TestTipPollOrphanNeedsPoW(t *testing.T) {
 	}
 	if out := ps.adoptTip(peer, headerOf(tip)); out != tipNeutral || len(ps.syncCh) != 1 {
 		t.Fatalf("iş ispatı taşıyan başlık: sonuç %d, tetik %d", out, len(ps.syncCh))
+	}
+}
+
+// PoW'dan önce dönen, iş harcamadan üretilebilen retler göndereni cezalandırmaz (kullanıcı kararı
+// 2026-12-23, peers.go), senkronizasyon tetiklemez ve Debug'ın üstünde satır yazmaz: aynı blok
+// tekrarlanarak günlük doldurulamaz. PoW'u tutmayan blok karşı örnektir: uyarı yazar ve geri çevirir.
+func TestCheapRejectsUnpenalizedAndQuiet(t *testing.T) {
+	orphan := aheadTip(t)
+	// Zincir ve ağ katmanı günlüklerini kurulurken varsayılandan alır: ikisi de buf'a yazar.
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil))) // varsayılan düzey Info
+	defer slog.SetDefault(old)
+	bc := newChain(t)
+	tpl, err := bc.NewTemplate(nil, minerAddr(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := NewP2PServer("127.0.0.1:0", bc)
+	buf.Reset() // açılış satırları
+
+	for _, c := range []struct {
+		name string
+		base *core.Block
+		mut  func(b *core.Block)
+		want error
+	}{
+		{"desteklenmeyen sürüm", tpl.Block, func(b *core.Block) { b.Version++ }, core.ErrBadVersion},
+		{"ebeveyni bilinmeyen, geçersiz hedef kodlaması", orphan, func(b *core.Block) { b.Bits = 0 }, core.ErrBadBits},
+		{"yanlış yükseklik", tpl.Block, func(b *core.Block) { b.Index++ }, core.ErrBadIndex},
+		{"eski zaman damgası", tpl.Block, func(b *core.Block) { b.Timestamp = 0 }, core.ErrTimestampOld},
+	} {
+		b := *c.base
+		c.mut(&b)
+		b.Hash = b.CalculateHash()
+		if err := bc.AcceptBlock(&b); !errors.Is(err, c.want) {
+			t.Fatalf("%s: %v, beklenen %v", c.name, err, c.want)
+		}
+		for i := 0; i < 3; i++ {
+			ps.handleBlock("r", pid(c.name), &b)
+		}
+		if ps.prot.isDiscouraged(pid(c.name)) {
+			t.Errorf("%s: gönderen geri çevrildi", c.name)
+		}
+		if len(ps.syncCh) != 0 {
+			t.Errorf("%s: senkronizasyon tetiklendi", c.name)
+		}
+		if buf.Len() != 0 {
+			t.Errorf("%s: Debug'ın üstünde günlük satırı: %s", c.name, buf.String())
+			buf.Reset()
+		}
+	}
+
+	bad := *tpl.Block
+	grind(&bad, false)
+	ps.handleBlock("r", pid("iş ispatı yok"), &bad)
+	if !ps.prot.isDiscouraged(pid("iş ispatı yok")) || !bytes.Contains(buf.Bytes(), []byte(`level=WARN msg="eşten gelen blok reddedildi"`)) {
+		t.Fatalf("PoW'u tutmayan blok geri çevrilmedi ya da uyarı yazmadı: %q", buf.String())
 	}
 }
