@@ -572,10 +572,12 @@ func (ps *P2PServer) handleBlockFrom(remote string, id peerID, b *core.Block, so
 	case errors.Is(err, core.ErrTimestampFuture), errors.Is(err, core.ErrSideChainLimit),
 		errors.Is(err, core.ErrKnownInvalid), errors.Is(err, core.ErrBadDifficulty),
 		errors.Is(err, core.ErrOrphanTooEasy), errors.Is(err, core.ErrRetryDeferred),
-		errors.Is(err, core.ErrBadIndex), errors.Is(err, core.ErrTimestampOld):
+		errors.Is(err, core.ErrBadIndex), errors.Is(err, core.ErrTimestampOld),
+		errors.Is(err, core.ErrBadVersion), errors.Is(err, core.ErrBadBits):
 		// Önbelleğe alınmayan ya da ucuz ret yolları: aynı blokla tekrar tekrar tetiklenebilir,
-		// log taşkını olmasın diye Debug. Yanlış yükseklik ve eski zaman damgası PoW'dan önce döner
-		// (core.AcceptBlock): iş harcamadan üretilebilir ve önbelleğe alınmaz.
+		// log taşkını olmasın diye Debug. Yanlış yükseklik, eski zaman damgası, desteklenmeyen sürüm
+		// ve geçersiz hedef kodlaması PoW'dan önce döner (core.AcceptBlock): iş harcamadan
+		// üretilebilir ve önbelleğe alınmaz. Neden cezasız oldukları: peers.go.
 		ps.log.Debug("eşten gelen blok reddedildi", "remote", remote, "index", b.Index, "err", err)
 	default:
 		ps.log.Warn("eşten gelen blok reddedildi", "remote", remote, "index", b.Index, "err", err)

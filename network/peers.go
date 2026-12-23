@@ -40,6 +40,11 @@ import (
 // innerEscalateK farklı iç anahtar cezalanırsa bütün grup geri çevrilir. Ucumuza göre denetlenen
 // yetim kapısı (ErrOrphanTooEasy; düğüm geride kalınca dürüst bloğa da çarpar), JSON tür
 // hataları (sürüm farkı), durum hataları, zaman aşımı ve gelecek tarihli blok bu listeye girmez.
+// Yanlış yükseklik ve eski zaman damgası (ErrBadIndex, ErrTimestampOld) dürüst eşten gelmez ama
+// bilerek cezasızdır (kullanıcı kararı 2026-12-23): aynı maliyeti geçerli, bilinen bir bloğu yeniden
+// göndermek de doğurur ve o cezalandırılamaz; ucuz retlere karşı savunma grup kotalarıdır (quota.go).
+// Desteklenmeyen sürüm ve geçersiz hedef kodlaması (ErrBadVersion, ErrBadBits) da cezasızdır: ileri
+// sürümlü dürüst bir düğümden gelebilirler.
 // Yapılandırılmış eşlerin grupları hiç geri çevrilmez.
 const (
 	reservedConns        = 16 // maxConcurrentConns (64) içinden; 8'i yalnızca yapılandırılmış eşlere
