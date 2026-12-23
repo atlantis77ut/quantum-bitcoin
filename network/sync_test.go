@@ -172,6 +172,7 @@ func TestConfirmationsEndpoint(t *testing.T) {
 			Elapsed       int64              `json:"elapsed_seconds"`
 			Work          string             `json:"work"`
 			WorkBlocks    float64            `json:"work_in_start_blocks"`
+			AtFloor       bool               `json:"difficulty_at_floor"`
 			BelowMinWork  bool               `json:"below_min_chain_work"`
 			Depth         *int64             `json:"attacker_success_depth"`
 			Attack        map[string]float64 `json:"attacker_success"`
@@ -179,6 +180,9 @@ func TestConfirmationsEndpoint(t *testing.T) {
 		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil || body.Confirmations != 1 || body.Alarm ||
 			body.Elapsed != 0 || body.Work == "" || body.Work == "0" || body.WorkBlocks != 1 || body.BelowMinWork {
 			t.Fatalf("yanıt %+v, hata %v", body, err)
+		}
+		if !body.AtFloor { // regtest'te başlangıç hedefi tabandır
+			t.Fatal("zorluk tabanı bildirilmedi")
 		}
 		// Uçtaki blok: derinlik 0, her pay için olasılık 1.
 		if body.Depth == nil || *body.Depth != 0 || len(body.Attack) != 4 || body.Attack["0.10"] != 1 ||
