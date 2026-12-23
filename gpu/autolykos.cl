@@ -173,29 +173,40 @@ static inline void ak_hit(const ulong nonce, __global const ulong *job, const ui
 	b[3] = bswap64(h[3]);
 	b[4] = b[0];
 
-	// 4. k = 32 eleman 256 bitlik tamsayı olarak toplanır (mod alınmaz; 32 · 2^248 taşmaz).
+	// 4. k = 32 eleman 256 bitlik tamsayı olarak toplanır (mod alınmaz; 32 · 2^248 taşmaz). Her
+	// sözcüğün sekiz indeksi sabit kaydırmalarla açılır ve eleman tek 32 baytlık okumayla alınır:
+	// ölçülen kartta indeks başına değişken kaydırmadan ve dört ayrı 8 baytlık okumadan hızlıdır
+	// (docs/MAINNET-ONCESI.md madde 7). ulong4'ün 32 baytlık hizasını arabelleğin başı ve elemanın
+	// boyu sağlar.
 	ulong a0 = 0UL, a1 = 0UL, a2 = 0UL, a3 = 0UL;
-	for (int j = 0; j < 32; j++) {
-		const int w = j >> 3;
-		const uint off = (uint)(j & 7) * 8u;
-		const ulong x = off <= 32u ? (b[w] >> (32u - off))
-			: ((b[w] << (off - 32u)) | (b[w + 1] >> (96u - off)));
-		const uint idx = (uint)x % n;
-		const __global ulong *q = ak_elem(idx, shift, AK_TABLE_ARGS);
-		const ulong e0 = bswap64(q[3]);
-		const ulong e1 = bswap64(q[2]);
-		const ulong e2 = bswap64(q[1]);
-		const ulong e3 = bswap64(q[0]) & 0x00ffffffffffffffUL;
-		ulong c, s;
-		a0 += e0;
-		c = (ulong)(a0 < e0);
-		s = a1 + e1;
-		a1 = s + c;
-		c = (ulong)(s < e1) | (ulong)(a1 < s);
-		s = a2 + e2;
-		a2 = s + c;
-		c = (ulong)(s < e2) | (ulong)(a2 < s);
-		a3 += e3 + c;
+	for (int w = 0; w < 4; w++) {
+		const ulong u = b[w], z = b[w + 1];
+		uint x[8];
+		x[0] = (uint)(u >> 32);
+		x[1] = (uint)(u >> 24);
+		x[2] = (uint)(u >> 16);
+		x[3] = (uint)(u >> 8);
+		x[4] = (uint)u;
+		x[5] = (uint)((u << 8) | (z >> 56));
+		x[6] = (uint)((u << 16) | (z >> 48));
+		x[7] = (uint)((u << 24) | (z >> 40));
+		for (int j = 0; j < 8; j++) {
+			const ulong4 q = *(const __global ulong4 *)ak_elem(x[j] % n, shift, AK_TABLE_ARGS);
+			const ulong e0 = bswap64(q.s3);
+			const ulong e1 = bswap64(q.s2);
+			const ulong e2 = bswap64(q.s1);
+			const ulong e3 = bswap64(q.s0) & 0x00ffffffffffffffUL;
+			ulong c, s;
+			a0 += e0;
+			c = (ulong)(a0 < e0);
+			s = a1 + e1;
+			a1 = s + c;
+			c = (ulong)(s < e1) | (ulong)(a1 < s);
+			s = a2 + e2;
+			a2 = s + c;
+			c = (ulong)(s < e2) | (ulong)(a2 < s);
+			a3 += e3 + c;
+		}
 	}
 
 	// 5. İsabet = Blake2b256(toplam, 32 bayt büyük-endian).
