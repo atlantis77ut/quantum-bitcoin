@@ -1,0 +1,77 @@
+{
+  "comment": "scripts/cuzdan_vektor.py --yaz ile üretildi (OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)). Ana sırlar herkesçe bilinen sınama değerleridir; gerçek cüzdan için kullanılmaz.",
+  "vectors": [
+    {
+      "network": "testnet",
+      "index": 0,
+      "master": "b68700a28166f0ab89d47df8e45b692e782061f70f55dcb18026aff643b299f3",
+      "seed": "b2f56695b68a68ba684fbceff16d1958aaf144e86ce79a139b0938698875570c",
+      "public_key_sha256": "33112ef21491d6ee898c35f3a06e93f9a4e3c48beadc41b70c9c65d3d2484887",
+      "address": "QBTC33112ef21491d6ee898c35f3a06e93f9a4e3c48b",
+      "recovery_code": "kuantbtc-yedek-v1 testnet\nb687 00a2 8166 f0ab 89d4 7df8\ne45b 692e 7820 61f7 0f55 dcb1\n8026 aff6 43b2 99f3 7d71 95c1"
+    },
+    {
+      "network": "regtest",
+      "index": 0,
+      "master": "b68700a28166f0ab89d47df8e45b692e782061f70f55dcb18026aff643b299f3",
+      "seed": "4792cbc51f6ef385fac27fd23e8271aaa73ecbe8fa4e519aa80cfeda498f6698",
+      "public_key_sha256": "b1c1e74c61aeb9f256a408e7d2275c7ec4486de7721f1c660098cd89355b672e",
+      "address": "QBTCb1c1e74c61aeb9f256a408e7d2275c7ec4486de7",
+      "recovery_code": "kuantbtc-yedek-v1 regtest\nb687 00a2 8166 f0ab 89d4 7df8\ne45b 692e 7820 61f7 0f55 dcb1\n8026 aff6 43b2 99f3 08c7 9b01"
+    },
+    {
+      "network": "testnet",
+      "index": 0,
+      "master": "501de2e03aeac67a8b4856efa0f954d95f8034e7c6e87a6a3d57c965f095ca43",
+      "seed": "e8d96cdbc26f5806e5eb5426b98f47007081923361b744617b1be952320b3a23",
+      "public_key_sha256": "1cf7588b3d4576eba06858303f803cd72c4c08a47a2624d259b5b6379d5bffa1",
+      "address": "QBTC1cf7588b3d4576eba06858303f803cd72c4c08a4",
+      "recovery_code": "kuantbtc-yedek-v1 testnet\n501d e2e0 3aea c67a 8b48 56ef\na0f9 54d9 5f80 34e7 c6e8 7a6a\n3d57 c965 f095 ca43 84ca 6ad9"
+    },
+    {
+      "network": "regtest",
+      "index": 0,
+      "master": "4bfa8f002e85a195275c009e91dc046d00b97252813a21c9e0c9b6b19e1f1f22",
+      "seed": "8b45b2e9ff820a04b6be75854d2252be9695d9e51eb7f7cba883415fe78955be",
+      "public_key_sha256": "f4c702686cd2bee74a7528e389fcb2eb1fb1c6ba307fdf06c870915ea75c7340",
+      "address": "QBTCf4c702686cd2bee74a7528e389fcb2eb1fb1c6ba",
+      "recovery_code": "kuantbtc-yedek-v1 regtest\n4bfa 8f00 2e85 a195 275c 009e\n91dc 046d 00b9 7252 813a 21c9\ne0c9 b6b1 9e1f 1f22 1726 8831"
+    },
+    {
+      "network": "testnet",
+      "index": 1,
+      "master": "b68700a28166f0ab89d47df8e45b692e782061f70f55dcb18026aff643b299f3",
+      "seed": "5d2bbdeb34d178b8bc73ed8703f1b2f7458a06630d14e02379d00bfb34b47967",
+      "public_key_sha256": "056cbdf6f46963532e5e28dc628b39acb913b958dd980a2dc696ca3742c85c74",
+      "address": "QBTC056cbdf6f46963532e5e28dc628b39acb913b958",
+      "recovery_code": "kuantbtc-yedek-v1 testnet\nb687 00a2 8166 f0ab 89d4 7df8\ne45b 692e 7820 61f7 0f55 dcb1\n8026 aff6 43b2 99f3 7d71 95c1"
+    },
+    {
+      "network": "testnet",
+      "index": 16909060,
+      "master": "b68700a28166f0ab89d47df8e45b692e782061f70f55dcb18026aff643b299f3",
+      "seed": "d4c93e5e1c286e38f0db3f5982fc74f0e29268f4e2a182a2b28ad0ab8ad7eead",
+      "public_key_sha256": "f06a7b5dc01d611594e7821fe950a63fd4d768ecebdc51da9235fa39da343a1e",
+      "address": "QBTCf06a7b5dc01d611594e7821fe950a63fd4d768ec",
+      "recovery_code": "kuantbtc-yedek-v1 testnet\nb687 00a2 8166 f0ab 89d4 7df8\ne45b 692e 7820 61f7 0f55 dcb1\n8026 aff6 43b2 99f3 7d71 95c1"
+    },
+    {
+      "network": "regtest",
+      "index": 0,
+      "master": "0000000000000000000000000000000000000000000000000000000000000000",
+      "seed": "0c953b1581d1630bd12ab43caae0bee0f3d2e8825a227d8e98f7a847cc41292d",
+      "public_key_sha256": "ee09f5947216184ab95b0c3413da5cca6b88f72c84367a174bfd327d924a990b",
+      "address": "QBTCee09f5947216184ab95b0c3413da5cca6b88f72c",
+      "recovery_code": "kuantbtc-yedek-v1 regtest\n0000 0000 0000 0000 0000 0000\n0000 0000 0000 0000 0000 0000\n0000 0000 0000 0000 d13a 77aa"
+    },
+    {
+      "network": "testnet",
+      "index": 0,
+      "master": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "seed": "e89d9b7e5866f29d1999319e88ffa675734223bcf68c2055272339e48a1aff06",
+      "public_key_sha256": "b99c73217435a5b8ac4b0aaa3a49929bf4cd3481d44de6dc8bfbb9ad982029b4",
+      "address": "QBTCb99c73217435a5b8ac4b0aaa3a49929bf4cd3481",
+      "recovery_code": "kuantbtc-yedek-v1 testnet\nffff ffff ffff ffff ffff ffff\nffff ffff ffff ffff ffff ffff\nffff ffff ffff ffff 5da0 0724"
+    }
+  ]
+}

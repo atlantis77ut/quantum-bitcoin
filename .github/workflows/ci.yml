@@ -190,6 +190,54 @@ jobs:
             exit "$rc"
           fi
 
+      - name: Cüzdan vektörlerinin bağımsız betikle yeniden üretimi (açık anahtar ve adres, koşucunun OpenSSL'i desteklemiyorsa bildirimle atlanır)
+        run: |
+          rc=0
+          python3 -I scripts/cuzdan_vektor.py || rc=$?
+          if [ "$rc" -eq 3 ]; then
+            echo "::notice title=Cüzdan vektörleri::Tohum ve yedek kodu bağımsız betikle yeniden üretildi; koşucudaki OpenSSL ML-DSA-65'i desteklemediği için açık anahtar ve adres üretilemedi. Depodaki değerleri Go testi cüzdanın türettiğiyle karşılaştırır."
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+
+      - name: Cüzdan ikilisi uçtan uca (düğümsüz; gerçek Argon2id parametreleriyle oluşturma, yedek kodundan geri getirme, mainnet reddi)
+        run: |
+          export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
+          go build -o /tmp/qbtc-wallet ./cmd/qbtc-wallet
+          d="$(mktemp -d)"
+          # Parola yalnızca bu adımın atılacak sınama cüzdanı içindir.
+          printf 'ci sinama parolasi 2026\n' > "$d/parola"
+          # Yedek kodu standart çıktıdadır (etiket satırı ve üç grup satırı); günlüğe yazılmaz.
+          /tmp/qbtc-wallet new -wallet "$d/a.json" -network testnet -password-file "$d/parola" -skip-backup-check > "$d/new.out"
+          grep -A3 '^kuantbtc-yedek-v1 testnet$' "$d/new.out" > "$d/kod"
+          test "$(wc -l < "$d/kod")" -eq 4
+          test "$(stat -c %a "$d/a.json")" = 600
+          addr="$(/tmp/qbtc-wallet address -wallet "$d/a.json")"
+          echo "$addr" | grep -Eq '^QBTC[0-9a-f]{40}$'
+          # Dosyadaki adres, parolayla açılan ana sırdan türeyen adrestir.
+          test "$(/tmp/qbtc-wallet address -verify -wallet "$d/a.json" -password-file "$d/parola")" = "$addr"
+          # Kâğıttaki kod cüzdanınkiyle aynıdır ve başka bir dosyaya aynı adresi geri getirir.
+          /tmp/qbtc-wallet backup -verify -wallet "$d/a.json" -password-file "$d/parola" < "$d/kod"
+          /tmp/qbtc-wallet restore -wallet "$d/b.json" -password-file "$d/parola" < "$d/kod"
+          test "$(/tmp/qbtc-wallet address -wallet "$d/b.json")" = "$addr"
+          # Bu sürüm mainnet cüzdanı açmaz ve var olan dosyanın üzerine yazmaz: ikisi de kendi
+          # iletisiyle, dosyaya dokunmadan reddedilir (ret yedek kodu üretilmeden önce gelir, çıktı
+          # günlüğe yazılabilir).
+          rc=0
+          out="$(/tmp/qbtc-wallet new -wallet "$d/m.json" -network mainnet -password-file "$d/parola" -skip-backup-check 2>&1)" || rc=$?
+          echo "$out"
+          test "$rc" -eq 1
+          echo "$out" | grep -qF 'mainnet cüzdanı bu sürümle açılamaz'
+          test ! -e "$d/m.json"
+          cp "$d/a.json" "$d/a.once"
+          rc=0
+          out="$(/tmp/qbtc-wallet new -wallet "$d/a.json" -network testnet -password-file "$d/parola" -skip-backup-check 2>&1)" || rc=$?
+          echo "$out"
+          test "$rc" -eq 1
+          echo "$out" | grep -qF 'var olan bir dosyanın üzerine yazılmaz'
+          cmp "$d/a.json" "$d/a.once"
+          rm -r "$d"
+
       - name: OpenCL (pocl, CPU üzerinde)
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ocl-icd-opencl-dev opencl-headers pocl-opencl-icd clinfo
@@ -309,7 +357,7 @@ jobs:
 
   # Düğümün desteklediği liboqs aralığı: ML-DSA-65 bilinen-yanıt denetimi (crypto.SelfTest) ve imza
   # testleri, 0.12.0'dan (ML-DSA'nın son FIPS 204 hâli) 0.15.0'a kadar her sürümle koşar. Ana iş 0.15.0
-  # ile bütün testleri koşar; burada yalnızca kriptografi paketi sınanır.
+  # ile bütün testleri koşar; burada kriptografi paketi ile cüzdanın imza ve türetme testleri koşar.
   liboqs-surumleri:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -358,3 +406,5 @@ jobs:
           export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
           test -f "${PKG_CONFIG_PATH%%:*}/liboqs-go.pc" || { echo "liboqs-go.pc bulunamadı: $PKG_CONFIG_PATH"; exit 1; }
           go test -race -count=1 -v -run 'SelfTest|KnownAnswer|SignVerify' ./crypto/
+          # Cüzdan crypto/mldsa ile imzalar; imzayı bu liboqs sürümü doğrulamalıdır.
+          go test -race -count=1 -v -run 'SelfTest|DerivationVectors|SignTx' ./wallet/
