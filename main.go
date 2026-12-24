@@ -1,3 +1,9 @@
+// Go 1.24'ten beri dinleyiciler Linux'ta varsayılan olarak Multipath TCP kabul eder. Düğümün ağa
+// açtığı yüzey araç zinciriyle birlikte kendiliğinden genişlemesin diye kapalıdır
+// (docs/MAINNET-ONCESI.md, araç zinciri).
+//
+//go:debug multipathtcp=0
+
 package main
 
 import (

@@ -429,7 +429,7 @@ func (ps *P2PServer) backupCandidates(now time.Time) []string {
 func newProbeToken() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		panic(err) // crypto/rand Go 1.22'de yalnızca işletim sistemi kaynağı yoksa hata verir
+		panic(err) // erişilmez: crypto/rand.Read Go 1.24'ten beri hata döndürmez (kaynak okunamazsa süreç çöker)
 	}
 	return hex.EncodeToString(b[:])
 }
