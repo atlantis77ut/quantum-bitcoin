@@ -99,8 +99,8 @@ func TestDerivationVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("vektör %d: %v", i, err)
 		}
-		if k.Address() != v.AccountID || k.Network() != v.Network || k.RecoveryCode() != v.RecoveryCode {
-			t.Errorf("vektör %d: cüzdan %s %s, beklenen %s %s", i, k.Network(), k.Address(), v.Network, v.AccountID)
+		if k.AccountID() != v.AccountID || string(k.Address()) != v.Address || k.Network() != v.Network || k.RecoveryCode() != v.RecoveryCode {
+			t.Errorf("vektör %d: cüzdan %s %s %s, beklenen %s %s %s", i, k.Network(), k.AccountID(), k.Address(), v.Network, v.AccountID, v.Address)
 		}
 	}
 	if !networks["testnet"] || !networks["regtest"] || !indexed {

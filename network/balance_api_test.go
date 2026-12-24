@@ -27,10 +27,11 @@ type balanceResp struct {
 	Spendable       *int64 `json:"spendable"`
 }
 
-func getBalance(t *testing.T, h http.Handler, addr string) balanceResp {
+// getBalance id hesabının bakiyesini API'den okur; API'ye hesabın adresi gönderilir.
+func getBalance(t *testing.T, h http.Handler, id string) balanceResp {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/balance?address="+addr, nil))
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/balance?address="+addrOf(t, id), nil))
 	var got balanceResp
 	if rec.Code != http.StatusOK || json.NewDecoder(rec.Body).Decode(&got) != nil {
 		t.Fatalf("bakiye = %d %s", rec.Code, rec.Body.String())

@@ -39,7 +39,7 @@ func TestSubmitTxMinedByMiner(t *testing.T) {
 	h := api.Handler()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/txpolicy?address="+alice.AccountID, nil))
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/txpolicy?address="+addrOf(t, alice.AccountID), nil))
 	var pol struct {
 		NextNonce uint64 `json:"next_nonce"`
 		MinFee    int64  `json:"min_fee"`
@@ -53,10 +53,7 @@ func TestSubmitTxMinedByMiner(t *testing.T) {
 	if err := tx.Sign(alice, core.RegtestParams); err != nil {
 		t.Fatal(err)
 	}
-	body, err := json.Marshal(tx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := apiBody(t, tx)
 	rec = postTx(h, body)
 	var res struct {
 		TxID string `json:"txid"`

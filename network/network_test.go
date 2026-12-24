@@ -48,10 +48,10 @@ func TestBalanceEndpoint(t *testing.T) {
 		method, url string
 		want        int
 	}{
-		{"GET", "/balance?address=" + kp.AccountID, http.StatusOK},
+		{"GET", "/balance?address=" + addrOf(t, kp.AccountID), http.StatusOK},
 		{"GET", "/balance", http.StatusBadRequest},
 		{"GET", "/balance?address=bal_x", http.StatusBadRequest},
-		{"POST", "/balance?address=" + kp.AccountID, http.StatusMethodNotAllowed},
+		{"POST", "/balance?address=" + addrOf(t, kp.AccountID), http.StatusMethodNotAllowed},
 		{"GET", "/latestblock", http.StatusOK},
 		{"GET", "/nope", http.StatusNotFound},
 	}
@@ -64,7 +64,7 @@ func TestBalanceEndpoint(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest("GET", "/balance?address="+kp.AccountID, nil)
+	req := httptest.NewRequest("GET", "/balance?address="+addrOf(t, kp.AccountID), nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	var body struct {

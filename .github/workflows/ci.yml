@@ -236,7 +236,10 @@ jobs:
           test "$(wc -l < "$d/kod")" -eq 4
           test "$(stat -c %a "$d/a.json")" = 600
           addr="$(/tmp/qbtc-wallet address -wallet "$d/a.json")"
-          echo "$addr" | grep -Eq '^01[0-9a-f]{64}$'
+          # Adres testnet adresidir (önek, ayırıcı, adres alfabesinden 59 karakter) ve Go kodunu
+          # çağırmayan bağımsız betik de onu testnet adresi olarak, bir hesap kimliğine çözer.
+          echo "$addr" | grep -Eq '^tkuant1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{59}$'
+          python3 -I -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "scripts"); import adres_vektor; print(adres_vektor.decode_address("testnet", sys.argv[1]))' "$addr" | grep -Eq '^01[0-9a-f]{64}$'
           # Dosyadaki adres, parolayla açılan ana sırdan türeyen adrestir.
           test "$(/tmp/qbtc-wallet address -verify -wallet "$d/a.json" -password-file "$d/parola")" = "$addr"
           # Kâğıttaki kod cüzdanınkiyle aynıdır ve başka bir dosyaya aynı adresi geri getirir.
@@ -330,7 +333,9 @@ jobs:
           # Düğüm regtest'te -mine-gpu ile açılır ve 10. bloğa (dönemler 4 blok: ilk tablo ve iki yeniden kurulum)
           # kadar kazar. Arka uç devre dışı kalsaydı ("arka_uc" alanlı hata) bloklar işlemciyle kazılırdı;
           # adım o durumda da kırmızıya döner.
-          ADRES="01$(printf '%064d' 1)"
+          # Kazım adresi regtest adresidir (address/testdata/vectors.json: boş açık anahtarın hesabı;
+          # ödülü kimse harcayamaz, sınama için önemi yok).
+          ADRES=rkuant1q8a44azmeca3la206wap9qcr0cj8xmg0u5y6ygdw4076a3q8ed6sg6xj3gf
           /tmp/qbtc-launch -network regtest -db /tmp/qbtc-gpu-db -discover=false -mine-threads 1 -mine-gpu -mine "$ADRES" \
             > /tmp/gpu-kazim.log 2>&1 &
           PID=$!
@@ -340,12 +345,36 @@ jobs:
             if ! kill -0 "$PID" 2>/dev/null; then break; fi
             sleep 1
           done
+          # Uçtaki bloğun ödülü -mine ile verilen adrese gider (düğüm kapanmadan API'den okunur).
+          curl -sS --max-time 10 http://127.0.0.1:9001/latestblock > /tmp/gpu-uc.json || true
           kill "$PID" 2>/dev/null || true
           wait "$PID" || true
           cat /tmp/gpu-kazim.log
           test "$ok" -eq 1
+          grep -qF "\"receiver\":\"$ADRES\"" /tmp/gpu-uc.json
           grep -F '"kurulum_sn"' /tmp/gpu-kazim.log
           if grep -F '"arka_uc"' /tmp/gpu-kazim.log; then exit 1; fi
+
+      - name: Kazım adresi yalnızca düğümün ağının adresi olabilir (başka ağın adresi, hesap kimliği, bozuk yazım)
+        run: |
+          # İkili bir önceki adımda derlendi. Aynı hesabın testnet ve mainnet adresi, hesap kimliğinin
+          # kendisi, eski biçimli adres ve son karakteri değişmiş adresle düğüm zinciri açmadan durur
+          # (çıkış kodu 2, veri dizini oluşmaz); değerler address/testdata/vectors.json'dandır. Düğüm
+          # böyle bir adresle kazmaya başlasaydı adım takılmasın diye süre sınırı vardır.
+          IYI=rkuant1q8a44azmeca3la206wap9qcr0cj8xmg0u5y6ygdw4076a3q8ed6sg6xj3gf
+          for kotu in \
+            tkuant1q8a44azmeca3la206wap9qcr0cj8xmg0u5y6ygdw4076a3q8ed6sgt955km \
+            kuant1q8a44azmeca3la206wap9qcr0cj8xmg0u5y6ygdw4076a3q8ed6sgg70aya \
+            01fb5af45bce3b1ff54fd3ba1283037e24736d0fe509a221aeabfdaec407cb7504 \
+            QBTC0000000000000000000000000000000000000001 \
+            "${IYI%f}g"; do
+            rc=0
+            timeout 60 /tmp/qbtc-launch -network regtest -db /tmp/qbtc-kotu-db -discover=false -mine-threads 1 -mine "$kotu" > /tmp/kotu.log 2>&1 || rc=$?
+            cat /tmp/kotu.log
+            test "$rc" -eq 2
+            grep -qF 'geçersiz kazım adresi' /tmp/kotu.log
+            test ! -e /tmp/qbtc-kotu-db
+          done
 
       - name: Genesis kazım aracı bugün kazmaz (hedefler seçilmeden, bayat Bitcoin bloğuyla ya da lansmandan sonra)
         run: |

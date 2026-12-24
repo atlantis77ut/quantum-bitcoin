@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"time"
 
 	"quantum-bitcoin/core"
@@ -18,9 +19,17 @@ import (
 // çağıran onu kapatana kadar durur (ClosePending); dururken cüzdan yeni işlem imzalamaz. Böylece
 // yanıtı alınamayan bir gönderim "olmadı" sanılıp aynı ödeme ikinci kez imzalanamaz: aynı işlem
 // yeniden gönderilir. Kaydın varlığı kilittir; içeriği oluşturulduktan sonra değişmez.
+//
+// Kayıttaki işlem zincirdeki biçimiyle durur (core.Transaction: gönderen ve alıcı hesap
+// kimliğidir), çünkü saklanan imza o baytların üzerindedir; kullanıcıya adres metniyle gösterilir.
+// Sürüm 1 kayıtları adres biçimi değişmeden önce yazılmıştır: o işlemler eski adresleri taşır ve
+// o değişiklikle sıfırlanan test ağlarının eski zincirinde imzalanmıştır, yeni zincirde geçmez.
+// "Elle silinebilir" sözü yalnızca göndereni gerçekten eski biçimli olan kayda verilir: göndereni
+// hesap kimliği olan bir sürüm 1 kaydı (ara bir derlemenin yazdığı) yeni zincirde geçerli olabilir.
 const (
 	pendingFormat   = "qbtc-wallet-pending"
-	pendingVersion  = 1
+	pendingVersion  = 2
+	oldPending      = 1
 	pendingSuffix   = ".pending.json"
 	maxPendingBytes = 64 << 10
 )
@@ -30,6 +39,9 @@ var (
 	ErrPendingExists  = errors.New("cüzdanın kapatılmamış bir işlem kaydı var; yeni işlem imzalanmaz")
 	ErrPendingChanged = errors.New("bekleyen işlem kaydı bu sırada değişti: aynı cüzdan dosyasıyla çalışan başka bir qbtc-wallet süreci önceki kaydı kapatıp yeni bir işlem imzalamış; yeni kayda dokunulmadı, komutu yeniden verin")
 )
+
+// oldAddress adres biçimi değişmeden önceki adresin yazımıdır (yalnızca eski kaydı tanımak için).
+var oldAddress = regexp.MustCompile(`^QBTC[0-9a-f]{40}$`)
 
 type pendingFile struct {
 	Format      string           `json:"format"`
@@ -90,6 +102,10 @@ func LoadPending(path string, h Header, p *core.Params) (*Pending, error) {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return nil, fmt.Errorf("%w: dosyada tek bir JSON nesnesi olmalı", ErrBadPending)
 	}
+	if f.Format == pendingFormat && f.Version == oldPending && oldAddress.MatchString(f.Transaction.Sender) {
+		return nil, fmt.Errorf("%w: %s adres biçimi değişmeden önceki sürümle yazılmış (kayıt sürümü %d). Test ağları o değişiklikle "+
+			"sıfırlandı: eski zincirde imzalanmış bu işlem yeni zincirde geçmez ve dosya elle silinebilir", ErrBadPending, path, oldPending)
+	}
 	if f.Format != pendingFormat || f.Version != pendingVersion {
 		return nil, fmt.Errorf("%w: biçim %q sürüm %d", ErrBadPending, f.Format, f.Version)
 	}
@@ -103,7 +119,7 @@ func LoadPending(path string, h Header, p *core.Params) (*Pending, error) {
 	if err := f.Transaction.VerifyStateless(p); err != nil {
 		return nil, fmt.Errorf("%w: işlem doğrulanamadı: %v", ErrBadPending, err)
 	}
-	if f.Transaction.Sender != h.Address {
+	if f.Transaction.Sender != h.AccountID {
 		return nil, fmt.Errorf("%w: işlem bu cüzdanın adresinden değil", ErrBadPending)
 	}
 	if f.TxID != f.Transaction.ID() {

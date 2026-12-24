@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"quantum-bitcoin/core"
@@ -60,7 +61,7 @@ func TestSealOpen(t *testing.T) {
 		t.Fatalf("açılan cüzdan %s %s, beklenen %s %s", got.Network(), got.Address(), k.Network(), k.Address())
 	}
 	// Açılan cüzdan imzalayabilir.
-	tx := core.Transaction{Receiver: testKey(t, "regtest").Address(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1}
+	tx := core.Transaction{Receiver: testKey(t, "regtest").AccountID(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1}
 	if err := got.SignTx(&tx, core.RegtestParams); err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +126,13 @@ func TestOpenTampered(t *testing.T) {
 		return func(m map[string]any) { m["kdf_params"].(map[string]any)[name] = value }
 	}
 	for name, change := range map[string]func(m map[string]any){
-		"ağ":                func(m map[string]any) { m["network"] = "testnet" },
-		"adres":             func(m map[string]any) { m["address"] = other.Address() },
+		// Ağ ile adres birlikte, tutarlı biçimde değiştirilir (aynı hesabın testnet adresi): dosya
+		// ayrıştırılır ama ek veri tutmaz. Yalnızca ağı değişen dosya daha önce, adres o ağın adresi
+		// olmadığı için reddedilir (TestParseFileRejects).
+		"ağ": func(m map[string]any) {
+			m["network"], m["address"] = "testnet", string(headerOn(t, "testnet", k).Address)
+		},
+		"adres":             func(m map[string]any) { m["address"] = string(other.Address()) },
 		"kdf geçişi":        params("time", 2),
 		"kdf belleği":       params("memory_kib", 128),
 		"kdf iş parçacığı":  params("threads", 2),
@@ -156,7 +162,7 @@ func TestOpenKeyMismatch(t *testing.T) {
 	if err := json.Unmarshal(sealed(t, k), &f); err != nil {
 		t.Fatal(err)
 	}
-	f.Address = other.Address()
+	f.Address = string(other.Address())
 	aead, err := newAEAD(testPassword, f.Salt, f.KDFParams)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +178,14 @@ func TestOpenKeyMismatch(t *testing.T) {
 }
 
 func TestParseFileRejects(t *testing.T) {
-	data := sealed(t, testKey(t, "regtest"))
+	k := testKey(t, "regtest")
+	data := sealed(t, k)
+	text := string(k.Address())
+	typo := text[:len(text)-1] + "q"
+	if strings.HasSuffix(text, "q") {
+		typo = text[:len(text)-1] + "p"
+	}
+	oldAddress := "QBTC" + strings.Repeat("0", 40)
 	set := func(field string, value any) func(m map[string]any) {
 		return func(m map[string]any) { m[field] = value }
 	}
@@ -181,20 +194,31 @@ func TestParseFileRejects(t *testing.T) {
 	}
 	short := base64.StdEncoding.EncodeToString(make([]byte, 8))
 	cases := map[string][]byte{
-		"boş dosya":          nil,
-		"JSON değil":         []byte("cüzdan"),
-		"JSON dizisi":        []byte("[]"),
-		"ikinci nesne":       append(bytes.Clone(data), "{}"...),
-		"sondaki artık":      append(bytes.Clone(data), "x"...),
-		"çok büyük":          append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxFileBytes)...),
-		"bilinmeyen alan":    edit(t, data, set("master", "00")),
-		"başka biçim":        edit(t, data, set("format", "qbtc-wallet-pending")),
-		"başka sürüm":        edit(t, data, set("version", 2)),
-		"başka kdf":          edit(t, data, set("kdf", "scrypt")),
-		"başka şifre":        edit(t, data, set("cipher", "aes-256-gcm")),
-		"mainnet":            edit(t, data, set("network", "mainnet")),
-		"bilinmeyen ağ":      edit(t, data, set("network", "signet")),
-		"bozuk adres":        edit(t, data, set("address", "QBTC00")),
+		"boş dosya":       nil,
+		"JSON değil":      []byte("cüzdan"),
+		"JSON dizisi":     []byte("[]"),
+		"ikinci nesne":    append(bytes.Clone(data), "{}"...),
+		"sondaki artık":   append(bytes.Clone(data), "x"...),
+		"çok büyük":       append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxFileBytes)...),
+		"bilinmeyen alan": edit(t, data, set("master", "00")),
+		"başka biçim":     edit(t, data, set("format", "qbtc-wallet-pending")),
+		"başka sürüm":     edit(t, data, set("version", 3)),
+		// Adres biçimi değişmeden önceki sürümün dosyası: sürüm 1 ve eski biçimli adres.
+		"eski sürüm":    edit(t, data, func(m map[string]any) { m["version"], m["address"] = 1, oldAddress }),
+		"başka kdf":     edit(t, data, set("kdf", "scrypt")),
+		"başka şifre":   edit(t, data, set("cipher", "aes-256-gcm")),
+		"mainnet":       edit(t, data, set("network", "mainnet")),
+		"bilinmeyen ağ": edit(t, data, set("network", "signet")),
+		"bozuk adres":   edit(t, data, set("address", "QBTC00")),
+		// Adres alanı dosyanın ağının adresi olmalıdır, kanonik yazımıyla: hesap kimliği, eski
+		// biçimli adres, yazımı bozuk adres, başka ağın adresi ve büyük harfli yazım geçmez.
+		"eski biçimli adres": edit(t, data, set("address", oldAddress)),
+		"hesap kimliği":      edit(t, data, set("address", k.AccountID())),
+		"sağlaması bozuk":    edit(t, data, set("address", typo)),
+		"başka ağın adresi":  edit(t, data, set("address", string(headerOn(t, "testnet", k).Address))),
+		"yalnız ağ değişmiş": edit(t, data, set("network", "testnet")),
+		"büyük harfli adres": edit(t, data, set("address", strings.ToUpper(text))),
+		"boş adres":          edit(t, data, set("address", "")),
 		"sıfır geçiş":        edit(t, data, params(0, 64, 1)),
 		"çok geçiş":          edit(t, data, params(maxKDFTime+1, 64, 1)),
 		"az bellek":          edit(t, data, params(1, 7, 1)),
@@ -212,6 +236,21 @@ func TestParseFileRejects(t *testing.T) {
 		if _, err := ReadHeader(bad); !errors.Is(err, ErrBadFile) {
 			t.Errorf("%s (ReadHeader): %v", name, err)
 		}
+	}
+	// Eski sürümün dosyası açılmaz; hata nedenini ve çıkış yolunu söyler: cüzdan yedek kodundan geri
+	// getirilir, kod elde yoksa onu yalnızca eski sürüm gösterebilir.
+	for _, open := range []func() error{
+		func() error { _, err := ReadHeader(cases["eski sürüm"]); return err },
+		func() error { _, err := Open(cases["eski sürüm"], testPassword); return err },
+	} {
+		err := open()
+		if !errors.Is(err, ErrOldFile) || !strings.Contains(err.Error(), "qbtc-wallet restore") || !strings.Contains(err.Error(), "backup") {
+			t.Errorf("eski sürümün dosyası: %v", err)
+		}
+	}
+	// Sürümü bu sürümünki olan dosyada eski biçimli adres "eski dosya" sayılmaz: bozuk dosyadır.
+	if _, err := ReadHeader(cases["eski biçimli adres"]); errors.Is(err, ErrOldFile) {
+		t.Errorf("eski biçimli adres taşıyan sürüm 2 dosyası eski dosya sayıldı: %v", err)
 	}
 	// Mainnet dosyası bu sürümde açılmaz ve nedenini söyler.
 	if _, err := ReadHeader(cases["mainnet"]); !errors.Is(err, ErrMainnetClosed) {

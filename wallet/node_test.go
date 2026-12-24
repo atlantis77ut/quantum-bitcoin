@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	"quantum-bitcoin/address"
+	"quantum-bitcoin/apitx"
 	"quantum-bitcoin/core"
 	"quantum-bitcoin/network"
 )
@@ -38,7 +40,9 @@ func (n *testNode) client() *Client {
 	return serve(n.t, api.Handler())
 }
 
-// mine havuzdaki işlemleri alarak count blok kazar; ödüller miner adresine gider.
+// mine havuzdaki işlemleri alarak count blok kazar; ödüller miner hesabına gider. Düğümün içi
+// (zincir, havuz) hesap kimliğiyle çalışır: mine, fund ve balance kimlik alır; adres metni yalnızca
+// cüzdan ile düğümün API'si arasında geçer.
 func (n *testNode) mine(count int, miner string) {
 	n.t.Helper()
 	for i := 0; i < count; i++ {
@@ -52,11 +56,11 @@ func (n *testNode) mine(count int, miner string) {
 	}
 }
 
-// fund addr'ye harcanabilir bir kazım ödülü (regtest'te 50 KUANT) kazandırır.
-func (n *testNode) fund(addr string) {
+// fund id hesabına harcanabilir bir kazım ödülü (regtest'te 50 KUANT) kazandırır.
+func (n *testNode) fund(id string) {
 	n.t.Helper()
-	n.mine(1, addr)
-	n.mine(int(core.RegtestParams.CoinbaseMaturity), testKey(n.t, "regtest").Address())
+	n.mine(1, id)
+	n.mine(int(core.RegtestParams.CoinbaseMaturity), testKey(n.t, "regtest").AccountID())
 }
 
 // pooled havuzda bekleyen işlem sayısıdır.
@@ -69,10 +73,10 @@ func (n *testNode) pooled() int {
 	return count
 }
 
-// balance adresin onaylı bakiyesidir.
-func (n *testNode) balance(addr string) int64 {
+// balance id hesabının onaylı bakiyesidir.
+func (n *testNode) balance(id string) int64 {
 	n.t.Helper()
-	bal, err := n.bc.GetBalance(addr)
+	bal, err := n.bc.GetBalance(id)
 	if err != nil {
 		n.t.Fatal(err)
 	}
@@ -105,7 +109,18 @@ func downClient(t *testing.T) *Client {
 }
 
 func testHeader(k *Key) Header {
-	return Header{Network: k.Network(), Address: k.Address()}
+	return Header{Network: k.Network(), Address: k.Address(), AccountID: k.AccountID()}
+}
+
+// headerOn k'nin hesabını network ağının cüzdanı gibi gösteren başlıktır: aynı hesap kimliği, o
+// ağın önekiyle yazılmış adres (başka ağın cüzdanı durumlarını kurmak için).
+func headerOn(t *testing.T, network string, k *Key) Header {
+	t.Helper()
+	text, err := address.Encode(network, k.AccountID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Header{Network: network, Address: text, AccountID: k.AccountID()}
 }
 
 // stubNode yanıtlarını sınamanın belirlediği sahte düğümdür: gerçek düğümün yalnızca saldırı
@@ -117,15 +132,16 @@ type stubNode struct {
 	tip       int64
 	nonce     uint64
 	minFee    int64
-	minExpiry int64            // uçtan kaç blok sonrası kabul edilir (düğümün marjı)
-	spendable int64            // negatifse spendable alanı gönderilmez
-	poolOut   int64            // /balance'ın bildirdiği, havuzda bekleyen giden tutar
-	address   string           // doluysa yanıtlardaki adres (tutarsız yanıt için)
-	mined     map[string]int64 // ana zincirdeki işlemler: kimlik → yükseklik
-	txStatus  int              // 0 değilse /transaction bu durumu düz metinle döndürür
-	submit    int              // 0 değilse POST /tx bu durumla reddedilir
-	submitID  string           // doluysa POST /tx bu kimliği döndürür
-	submitted []core.Transaction
+	minExpiry int64              // uçtan kaç blok sonrası kabul edilir (düğümün marjı)
+	spendable int64              // negatifse spendable alanı gönderilmez
+	poolOut   int64              // /balance'ın bildirdiği, havuzda bekleyen giden tutar
+	address   string             // doluysa yanıtlardaki adres (tutarsız yanıt için)
+	mined     map[string]int64   // ana zincirdeki işlemler: kimlik → yükseklik
+	txStatus  int                // 0 değilse /transaction bu durumu düz metinle döndürür
+	submit    int                // 0 değilse POST /tx bu durumla reddedilir
+	submitID  string             // doluysa POST /tx bu kimliği döndürür
+	submitted []core.Transaction // gönderilen işlemler, zincirdeki biçimiyle (hesap kimlikleri)
+	views     []apitx.Tx         // aynı işlemler, cüzdanın gönderdiği biçimiyle (adres metni)
 }
 
 func newStubNode() *stubNode {
@@ -183,12 +199,22 @@ func (s *stubNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(http.StatusNotFound, map[string]string{"error": "işlem ana zincirde değil"})
 		}
 	case "/tx":
-		var tx core.Transaction
-		if err := json.NewDecoder(r.Body).Decode(&tx); err != nil {
+		// Gerçek düğüm gibi: gövde işlemin API görünümüdür (gönderen ve alıcı adres metni),
+		// bilinmeyen alan kabul edilmez ve adresler regtest'in adresi olmalıdır.
+		var view apitx.Tx
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&view); err != nil {
 			reply(http.StatusBadRequest, map[string]string{"error": "geçersiz işlem gövdesi"})
 			return
 		}
+		tx, err := view.ToCore(core.RegtestParams.Name)
+		if err != nil {
+			reply(http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
 		s.submitted = append(s.submitted, tx)
+		s.views = append(s.views, view)
 		switch {
 		case s.submit != 0:
 			reply(s.submit, map[string]string{"error": "sahte düğüm işlemi almadı"})

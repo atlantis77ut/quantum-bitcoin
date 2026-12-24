@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"quantum-bitcoin/address"
 	"quantum-bitcoin/core"
 	"quantum-bitcoin/crypto"
 	"quantum-bitcoin/gpu"
@@ -40,7 +41,7 @@ func main() {
 	discover := flag.Bool("discover", true, "Eş adreslerini güvenilen eşlerden öğrenir ve getaddr isteklerini yanıtlar (false: ikisi de kapalı, borsa profili)")
 	tlsCert := flag.String("tls-cert", "", "API için TLS sertifika dosyası (boşsa HTTP)")
 	tlsKey := flag.String("tls-key", "", "API için TLS anahtar dosyası")
-	mineTo := flag.String("mine", "", "Kazım ödüllerinin gideceği adres (boşsa kazım yapılmaz)")
+	mineTo := flag.String("mine", "", "Kazım ödüllerinin gideceği adres: bu ağın adresi (mainnet kuant1..., testnet tkuant1..., regtest rkuant1...); boşsa kazım yapılmaz")
 	mineWhileBehind := flag.Bool("mine-while-behind", false, "Düğüm bildiği daha çok işli zincire geçemeyip ~2 saatlik iş geride kalınca kazımı durdurmaz, bayat uca kazmaya devam eder (yalnızca nedeni bilen operatör için; ör. bütün düğümleri aynı blokta takan bir hatada dürüst zinciri sürdürmek)")
 	clearAlarm := flag.Bool("clear-reorg-alarm", false, "Kalıcı derin reorg alarmını temizler ve çıkar (olay incelendikten sonra)")
 	clearDataAlarm := flag.Bool("clear-data-alarm", false, "Kalıcı eksik veri alarmını (diskte olmayan ya da başlığıyla tutmayan blok gövdesi, diskte olmayan undo ya da indeks geri alma kaydı) temizler ve çıkar (disk ve bellek incelendikten sonra)")
@@ -187,6 +188,24 @@ func main() {
 	if *mineGPU && *mineTo == "" {
 		slog.Warn("-mine-gpu verildi ama -mine yok: kazım yapılmayacak, GPU açılmayacak")
 	}
+	// Kazım adresi zincir açılmadan önce çözülür: yazımı bozuk ya da başka ağa ait bir adresle düğüm
+	// hiç başlamaz (ödül yanlış ya da kimsenin harcayamayacağı bir hesaba gitmez). Coinbase'e adres
+	// metni değil, adresin gösterdiği hesap kimliği yazılır (crypto/account.go); minerAddr aynı
+	// adresin kanonik yazımıdır (günlükte bu görünür).
+	var (
+		minerID   string
+		minerAddr address.Address
+	)
+	if *mineTo != "" {
+		if minerID, err = address.Decode(params.Name, *mineTo); err == nil {
+			minerAddr, err = address.Encode(params.Name, minerID)
+		}
+		if err != nil {
+			prefix, _ := address.Prefix(params.Name)
+			slog.Error("geçersiz kazım adresi", "address", *mineTo, "network", params.Name, "beklenen", prefix+"1...", "err", err)
+			os.Exit(2)
+		}
+	}
 	if *dbPath == "" {
 		*dbPath = "qbtc_" + params.Name + "_db"
 	}
@@ -325,12 +344,12 @@ func main() {
 	// 5. Kazım (isteğe bağlı): zincir kilidi tutulmadan, uç değişince şablon yenilenerek.
 	stopMining := make(chan struct{})
 	if *mineTo != "" {
-		miner, err := network.NewMiner(p2p, *mineTo)
+		miner, err := network.NewMiner(p2p, minerID)
 		if err != nil {
-			slog.Error("geçersiz kazım adresi", "address", *mineTo)
+			slog.Error("geçersiz kazım adresi", "address", minerAddr, "err", err)
 			os.Exit(2)
 		}
-		slog.Info("kazım başlıyor", "address", *mineTo, "network", params.Name, "is_parcacigi", threads)
+		slog.Info("kazım başlıyor", "address", minerAddr, "network", params.Name, "is_parcacigi", threads)
 		go miner.Run(stopMining)
 	}
 
