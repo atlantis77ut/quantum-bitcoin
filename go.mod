@@ -6,6 +6,7 @@ require (
 	github.com/open-quantum-safe/liboqs-go v0.0.0-20260310140033-75451133b94a
 	github.com/syndtr/goleveldb v1.0.0
 	golang.org/x/crypto v0.33.0
+	golang.org/x/term v0.29.0
 )
 
 require (

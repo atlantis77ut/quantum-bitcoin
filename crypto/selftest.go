@@ -95,6 +95,21 @@ func katVector() (pk, msg, sig []byte, err error) {
 	return pk, []byte(katMessage), sig, nil
 }
 
+// KnownAnswer gömülü bilinen-yanıt vektörünü tohumuyla birlikte döndürür (selftest_vector.go):
+// FIPS 204 tohumu ξ, ondan türeyen açık anahtar, mesaj ve belirlenimci kipteki imza. Cüzdan
+// kendi imzalama gerçeklemesini (crypto/mldsa) aynı vektöre karşı bununla denetler. Tohum
+// herkesçe bilinen bir sınama değeridir; gerçek anahtar üretmek için kullanılmaz.
+func KnownAnswer() (seed, pk, msg, sig []byte, err error) {
+	if pk, msg, sig, err = katVector(); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	seed = make([]byte, 32)
+	for i := range seed {
+		seed[i] = byte(i)
+	}
+	return seed, pk, msg, sig, nil
+}
+
 // katCase reddedilmesi gereken bir (açık anahtar, mesaj, imza) üçlüsüdür.
 type katCase struct {
 	name         string

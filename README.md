@@ -46,6 +46,20 @@ GPU kazıcısı için OpenCL geliştirme paketleri (ör. `ocl-icd-opencl-dev`, `
 
 Varsayılan ağ testnet'tir. Bütün bayraklar: `./qbtc -h`. Veri dizini varsayılan olarak `qbtc_<ağ>_db`'dir. Şema sürümü değiştiğinde eski veri dizinleri açılmaz; silinip yeniden başlatılmalıdır.
 
+## Cüzdan
+
+Komut satırı cüzdanı ayrı bir ikilidir; anahtarı bu bilgisayarda tutar ve işlemleri bir düğümün API'si üzerinden gönderir. **Bu sürüm yalnızca test ağlarında cüzdan açar** ve adreslerde yazım denetimi olmadığı için henüz kimseye önerilmez.
+
+```bash
+go build -o qbtc-wallet ./cmd/qbtc-wallet
+./qbtc-wallet new -wallet ~/cuzdan.json -network testnet   # yedek kodunu gösterir; kâğıda yazın
+./qbtc-wallet info -wallet ~/cuzdan.json                   # bakiye (varsayılan düğüm http://127.0.0.1:9001)
+./qbtc-wallet send -wallet ~/cuzdan.json -to <adres> -amount 12.5
+./qbtc-wallet pending -wallet ~/cuzdan.json -close         # ödemenin sonucu; sonraki ödemeden önce kaydı kapatır
+```
+
+Cüzdan dosyasını deponun dışında tutun (örnekte ev dizini). Komutlar, yedek kodu, dosya biçimi, düğüme güven ve sınırlar: [docs/CUZDAN.md](docs/CUZDAN.md).
+
 ## Testler
 
 ```bash
@@ -53,6 +67,7 @@ go vet ./... && go test -race -count=1 ./...
 python3 -I scripts/genesis_vektor_test.py
 python3 -I scripts/lansman_commit_denetle_test.py
 python3 -I scripts/lansman_test.py
+python3 -I scripts/cuzdan_vektor.py
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
@@ -63,6 +78,7 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biç
 |---|---|
 | `core/` | Blok, zincir, bakiye defteri, zorluk, emisyon, mempool, lansman dosyası |
 | `crypto/` | ML-DSA-65 anahtarları ve açılış denetimi |
+| `wallet/`, `cmd/qbtc-wallet/` | Komut satırı cüzdanı: kitaplık ve ikili |
 | `network/` | HTTP API ve P2P |
 | `gpu/` | OpenCL kazıcısı ve çekirdek üreteci |
 | `scripts/` | Bağımsız vektör betikleri, ölçüm betikleri, lansman betiği |
