@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"quantum-bitcoin/address"
 	"quantum-bitcoin/core"
 	"quantum-bitcoin/crypto"
 )
@@ -60,7 +61,9 @@ func MinTxLifetime() int64 {
 	return core.MempoolExpiryMargin + lifetimeSlack
 }
 
-// SendRequest kullanıcının gönderim isteğidir; tutarlar taban birimdir.
+// SendRequest kullanıcının gönderim isteğidir; tutarlar taban birimdir. Receiver alıcının hesap
+// kimliğidir: çağıran, kullanıcının yazdığı adres metnini cüzdanın ağıyla address.Decode'dan
+// geçirir (yazım denetimi ve ağ öneki orada denetlenir) ve çıkan kimliği verir.
 type SendRequest struct {
 	Receiver string
 	Amount   int64
@@ -92,10 +95,15 @@ func Prepare(c *Client, h Header, p *core.Params, req SendRequest, now time.Time
 	if p == nil || p.Name != h.Network {
 		return nil, ErrNetworkMismatch
 	}
-	if !crypto.IsValidAddress(req.Receiver) {
-		return nil, fmt.Errorf("%w: alıcı adresi geçerli değil", ErrBadRequest)
+	if !crypto.IsValidAccountID(req.Receiver) {
+		return nil, fmt.Errorf("%w: alıcı bir hesap kimliği değil (adres metni address.Decode ile çözülerek verilir)", ErrBadRequest)
 	}
-	if req.Receiver == h.Address {
+	// Başlığın iki alanı aynı hesabı göstermelidir (ReadHeader öyle doldurur): düğüme adresle
+	// sorulur, kendine gönderim ve kayıt denetimi kimlikle yapılır.
+	if id, err := address.Decode(h.Network, string(h.Address)); err != nil || id != h.AccountID {
+		return nil, fmt.Errorf("%w: cüzdan başlığındaki adres ile hesap kimliği uyuşmuyor", ErrBadRequest)
+	}
+	if req.Receiver == h.AccountID {
 		return nil, fmt.Errorf("%w: alıcı cüzdanın kendi adresi", ErrBadRequest)
 	}
 	if req.Amount <= 0 {
@@ -208,7 +216,7 @@ func Send(c *Client, k *Key, p *core.Params, q *Quote, pendingPath string, now t
 	if err := SavePending(pendingPath, k.Network(), &tx, now); err != nil {
 		return nil, err
 	}
-	return &SendResult{TxID: tx.ID(), Tx: tx, SubmitErr: c.Submit(&tx)}, nil
+	return &SendResult{TxID: tx.ID(), Tx: tx, SubmitErr: c.Submit(p.Name, &tx)}, nil
 }
 
 // PendingState bekleyen işlemin düğüme göre durumudur.
@@ -275,16 +283,27 @@ func ResolvePending(c *Client, pendingPath string, h Header, p *core.Params, res
 	case pol.TipHeight-ExpiryDepth > pend.Tx.ExpiryHeight:
 		if pol.NextNonce > pend.Tx.Nonce {
 			return nil, fmt.Errorf("%w: işlem %s (alıcı %s, tutar %s KUANT, nonce %d), düğümün bildirdiği sıradaki nonce %d; kayıt yerinde bırakıldı (%s)",
-				ErrNonceMoved, pend.TxID, pend.Tx.Receiver, core.FormatAmount(pend.Tx.Amount), pend.Tx.Nonce, pol.NextNonce, pendingPath)
+				ErrNonceMoved, pend.TxID, AddressText(p.Name, pend.Tx.Receiver), core.FormatAmount(pend.Tx.Amount), pend.Tx.Nonce, pol.NextNonce, pendingPath)
 		}
 		r.State = PendingExpired
 	}
 	// Uç son kullanma yüksekliğine vardıysa işlem sıradaki bloğa giremez; yeniden göndermek
 	// yalnızca ret üretirdi.
 	if resubmit && r.State == PendingOpen && pol.TipHeight < pend.Tx.ExpiryHeight {
-		r.Resubmitted, r.SubmitErr = true, c.Submit(&pend.Tx)
+		r.Resubmitted, r.SubmitErr = true, c.Submit(p.Name, &pend.Tx)
 	}
 	return r, nil
+}
+
+// AddressText bir işlemdeki hesap kimliğini kullanıcıya gösterilecek adres metniyle yazar. Kimlik
+// cüzdanın doğruladığı bir işlemden gelir ve çevrilememesi beklenmez; çevrilemezse kullanıcı boş
+// bir satır değil, neyin yazılamadığını görür.
+func AddressText(network, accountID string) string {
+	text, err := address.Encode(network, accountID)
+	if err != nil {
+		return fmt.Sprintf("(adres yazılamadı: hesap kimliği %q)", accountID)
+	}
+	return string(text)
 }
 
 // ClosePending sonucu belli olmuş (onaylanmış ya da süresi dolmuş) işlemin kaydını kapatır; cüzdan

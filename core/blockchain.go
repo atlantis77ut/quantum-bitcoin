@@ -43,7 +43,11 @@ const (
 	//     zincir bloklarında kayıt olmadığından geri sarılamazlardı.
 	// 14: iş ispatı Autolykos v2 (isabet blok kimliğinden ayrı; pow.go), yeniden kazılmış
 	//     regtest/testnet genesis'i: SHA256d ile kazılmış eski zincirlerin blokları geçersizdir.
-	schemaVersion = "14"
+	// 15: hesap kimliği (crypto/account.go: tür baytı ve 256 bitlik etiketli özet, 66 hex) eski
+	//     "QBTC" + 40 hex adresin yerini aldı; defter anahtarları (bal_, nonce_, atx_) ve işlem
+	//     gövdeleri bu kimliği taşır. Yeniden kazılmış regtest/testnet genesis'i (alıcı değişti),
+	//     testnet yeni damga ve mesajla sıfırlandı.
+	schemaVersion = "15"
 )
 
 var (
@@ -175,7 +179,7 @@ func NewBlockchain(dbPath string, p *Params) (*Blockchain, error) {
 	// Kodda üretilen genesis, sabitlenmiş özete eşit, kendi hedefine kazılmış ve biçimce
 	// geçerli olmalı; aksi halde kodlama sessizce değişmiş demektir (ağ bölünmesi).
 	if genesis.Hash != p.GenesisHash || checkGenesis(p, genesis) != nil ||
-		!crypto.IsValidAddress(genesis.Transactions[0].Receiver) {
+		!crypto.IsValidAccountID(genesis.Transactions[0].Receiver) {
 		return nil, fmt.Errorf("%w: %s (üretilen %s)", ErrBadGenesis, p.Name, genesis.Hash)
 	}
 
@@ -262,15 +266,23 @@ func (bc *Blockchain) BitsAfter(parentHash string) (uint32, error) {
 	return bc.expectedBitsLocked(parentHash, nil)
 }
 
-// GetBalance bir adresin onaylanmış bakiyesini döndürür.
+// GetBalance bir hesabın onaylanmış bakiyesini döndürür. address hesap kimliğidir; adres metni ya
+// da başka bir dizge ErrBadAccountID ile reddedilir (hiç işlem görmemiş hesap gibi 0 dönmez).
 func (bc *Blockchain) GetBalance(address string) (int64, error) {
+	if !crypto.IsValidAccountID(address) {
+		return 0, ErrBadAccountID
+	}
 	bc.mu.RLock()
 	defer bc.mu.RUnlock()
 	return bc.readInt(prefixBalance + address)
 }
 
-// GetNonce bir adresin son onaylanmış işlem sırasını döndürür; sonraki işlem bunun +1'i olmalı.
+// GetNonce bir hesabın son onaylanmış işlem sırasını döndürür; sonraki işlem bunun +1'i olmalı.
+// address hesap kimliğidir (bkz. GetBalance).
 func (bc *Blockchain) GetNonce(address string) (uint64, error) {
+	if !crypto.IsValidAccountID(address) {
+		return 0, ErrBadAccountID
+	}
 	bc.mu.RLock()
 	defer bc.mu.RUnlock()
 	v, err := bc.readInt(prefixNonce + address)
@@ -519,7 +531,7 @@ func (bc *Blockchain) checkBody(b *Block) error {
 	}
 	cb := &b.Transactions[0]
 	if !cb.IsCoinbase || cb.Sender != CoinbaseSender || cb.Fee != 0 ||
-		!crypto.IsValidAddress(cb.Receiver) || cb.Nonce != uint64(b.Index) ||
+		!crypto.IsValidAccountID(cb.Receiver) || cb.Nonce != uint64(b.Index) ||
 		len(cb.PublicKey) != 0 || len(cb.Signature) != 0 || cb.ExpiryHeight != 0 ||
 		len(cb.Commitment) != CoinbaseCommitmentSize { // içerik denetlenmez (transaction.go)
 		return ErrBadCoinbase

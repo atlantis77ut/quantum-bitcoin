@@ -11,7 +11,7 @@ import (
 func TestConfirmationOnSchedule(t *testing.T) {
 	bc := newTestChain(t)
 	clock := fixedClock(bc, 1_900_000_000)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	for i := 0; i < 30; i++ {
 		*clock += testParams.TargetSpacing
 		mine(t, bc, 1, miner)
@@ -47,7 +47,7 @@ func TestConfirmationOnSchedule(t *testing.T) {
 			t.Fatalf("bilinmeyen blok: %+v, %v", c, err)
 		}
 	}
-	side := blockOn(t, bc, bc.mustMainBlock(t, 29), newKey(t).Address)
+	side := blockOn(t, bc, bc.mustMainBlock(t, 29), newKey(t).AccountID)
 	mustAccept(t, bc, side)
 	if c, err := bc.ConfirmationOf(side.Hash); err != nil || c.Blocks != 0 || c.Work.Sign() != 0 {
 		t.Fatalf("yan blok: %+v, %v", c, err)
@@ -62,7 +62,7 @@ func TestConfirmationOnSchedule(t *testing.T) {
 func TestConfirmationFloodHasLittleElapsedTime(t *testing.T) {
 	bc := newTestChain(t)
 	fixedClock(bc, 1_900_000_000) // saat durur: tüm bloklar aynı anda kazılır
-	mine(t, bc, 30, newKey(t).Address)
+	mine(t, bc, 30, newKey(t).AccountID)
 	c, err := bc.ConfirmationOf(bc.main[1])
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestConfirmationFloodAtFloor(t *testing.T) {
 	clock := int64(1_900_000_000)
 	bc := newChainWith(t, &p, &clock)
 	bc.now = func() int64 { return clock }
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	mine(t, bc, 1, miner)
 	clock += p.TargetSpacing
 	mine(t, bc, 1, miner)

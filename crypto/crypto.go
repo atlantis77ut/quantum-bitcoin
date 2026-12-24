@@ -7,10 +7,7 @@ package crypto
 import "C"
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"strings"
 
 	"github.com/open-quantum-safe/liboqs-go/oqs"
 )
@@ -25,12 +22,6 @@ const (
 	SignatureSize = 3309
 )
 
-// AddressPrefix tüm KuantBTC adreslerinin önekidir (ad değişikliğinden önceki "QBTC"; uzlaşma verisidir, değişmez).
-const AddressPrefix = "QBTC"
-
-// addressHexLen adresin önekten sonraki hex uzunluğudur (20 bayt).
-const addressHexLen = 40
-
 var (
 	ErrInvalidPublicKey = errors.New("geçersiz açık anahtar uzunluğu")
 	ErrInvalidSignature = errors.New("geçersiz imza uzunluğu")
@@ -39,30 +30,12 @@ var (
 )
 
 // KeyPair bir ML-DSA-65 anahtar çiftidir. SecretKey asla loglanmamalı,
-// diske şifresiz yazılmamalı ve ağ üzerinden gönderilmemelidir.
+// diske şifresiz yazılmamalı ve ağ üzerinden gönderilmemelidir. AccountID açık anahtardan
+// türetilen hesap kimliğidir (account.go).
 type KeyPair struct {
 	PublicKey []byte
 	SecretKey []byte
-	Address   string
-}
-
-// AddressFromPublicKey açık anahtardan adres türetir: "QBTC" + hex(SHA-256(pk)[:20]).
-func AddressFromPublicKey(pubKey []byte) string {
-	hash := sha256.Sum256(pubKey)
-	return AddressPrefix + hex.EncodeToString(hash[:20])
-}
-
-// IsValidAddress adresin biçimsel olarak geçerli olup olmadığını kontrol eder.
-func IsValidAddress(addr string) bool {
-	if !strings.HasPrefix(addr, AddressPrefix) || len(addr) != len(AddressPrefix)+addressHexLen {
-		return false
-	}
-	h := addr[len(AddressPrefix):]
-	if strings.ToLower(h) != h {
-		return false // tek kanonik biçim: küçük harf hex
-	}
-	_, err := hex.DecodeString(h)
-	return err == nil
+	AccountID string
 }
 
 // GenerateQuantumKeys ML-DSA-65 ile kuantum-dayanıklı anahtar çifti üretir.
@@ -82,7 +55,7 @@ func GenerateQuantumKeys() (*KeyPair, error) {
 	return &KeyPair{
 		PublicKey: append([]byte(nil), pubKey...),
 		SecretKey: append([]byte(nil), secret...),
-		Address:   AddressFromPublicKey(pubKey),
+		AccountID: AccountIDFromPublicKey(pubKey),
 	}, nil
 }
 

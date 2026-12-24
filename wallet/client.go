@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 
+	"quantum-bitcoin/address"
+	"quantum-bitcoin/apitx"
 	"quantum-bitcoin/core"
 )
 
@@ -229,13 +231,14 @@ type Policy struct {
 	MaxExpiryHeight int64  `json:"max_expiry_height"`
 }
 
-// Policy adresin sıradaki nonce'unu ve düğümün işlem politikasını okur.
-func (c *Client) Policy(address string) (Policy, error) {
+// Policy adresin sıradaki nonce'unu ve düğümün işlem politikasını okur. Düğüme adres metni
+// gönderilir; düğüm yanıtında aynı adresi (kanonik yazımıyla) geri yazmalıdır.
+func (c *Client) Policy(addr address.Address) (Policy, error) {
 	var p Policy
-	if err := c.do(http.MethodGet, "/txpolicy", url.Values{"address": {address}}, nil, &p); err != nil {
+	if err := c.do(http.MethodGet, "/txpolicy", url.Values{"address": {string(addr)}}, nil, &p); err != nil {
 		return Policy{}, err
 	}
-	if p.Address != address || p.TipHeight < 0 || p.NextNonce < 1 || p.MinFee < 0 ||
+	if p.Address != string(addr) || p.TipHeight < 0 || p.NextNonce < 1 || p.MinFee < 0 ||
 		p.MinExpiryHeight < p.TipHeight || p.MaxExpiryHeight < p.MinExpiryHeight {
 		return Policy{}, fmt.Errorf("%w: işlem politikası tutarsız", ErrNodeResponse)
 	}
@@ -258,12 +261,12 @@ type Balance struct {
 
 // Balance adresin bakiyesini okur. İşlem kabulü kapalı bir düğüm (havuzsuz) spendable alanını
 // göndermez; cüzdan öyle bir düğümle gönderim yapamayacağından bu da hata sayılır.
-func (c *Client) Balance(address string) (Balance, error) {
+func (c *Client) Balance(addr address.Address) (Balance, error) {
 	var b Balance
-	if err := c.do(http.MethodGet, "/balance", url.Values{"address": {address}}, nil, &b); err != nil {
+	if err := c.do(http.MethodGet, "/balance", url.Values{"address": {string(addr)}}, nil, &b); err != nil {
 		return Balance{}, err
 	}
-	if b.Address != address || b.TipHeight < 0 || b.Confirmed < 0 || b.Immature < 0 || b.PendingOutgoing < 0 ||
+	if b.Address != string(addr) || b.TipHeight < 0 || b.Confirmed < 0 || b.Immature < 0 || b.PendingOutgoing < 0 ||
 		b.PendingIncoming < 0 || b.Spendable == nil || *b.Spendable < 0 {
 		return Balance{}, fmt.Errorf("%w: bakiye yanıtı tutarsız ya da düğümde işlem kabulü kapalı", ErrNodeResponse)
 	}
@@ -304,8 +307,17 @@ func (c *Client) TxStatus(txid string) (TxStatus, error) {
 // Submit imzalı işlemi düğüme gönderir (POST /tx) ve düğümün döndürdüğü kimliği işleminkiyle
 // karşılaştırır. Düğümün reddi *NodeError olarak döner: 409 işlemin zaten havuzda olduğunu ya
 // da nonce çakışmasını, 400 kalıcı bir reddi, 503 düğümün şu an işlem almadığını söyler.
-func (c *Client) Submit(tx *core.Transaction) error {
-	body, err := json.Marshal(tx)
+//
+// İşlem API görünümüyle gönderilir (apitx): gönderen ve alıcı network ağının adres metni olarak
+// yazılır, düğüm onları yeniden hesap kimliğine çevirir. İmza ve işlem kimliği hesap kimliklerini
+// taşıyan gövdenin üzerindedir; çevrim bir alanı değiştirseydi düğümün döndürdüğü kimlik cüzdanın
+// imzaladığı işleminkini tutmazdı.
+func (c *Client) Submit(network string, tx *core.Transaction) error {
+	view, err := apitx.FromCore(network, tx)
+	if err != nil {
+		return fmt.Errorf("işlem düğüme gönderilecek biçime çevrilemedi: %w", err)
+	}
+	body, err := json.Marshal(view)
 	if err != nil {
 		return err
 	}

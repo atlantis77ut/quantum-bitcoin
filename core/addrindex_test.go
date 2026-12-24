@@ -54,16 +54,16 @@ func TestAddrHistoryEntriesAndPaging(t *testing.T) {
 
 	var txs []Transaction
 	for n := uint64(1); n <= 3; n++ {
-		txs = append(txs, signedTxFee(t, alice, bob.Address, int64(n)*Coin, int64(n)*MempoolMinFee, n))
+		txs = append(txs, signedTxFee(t, alice, bob.AccountID, int64(n)*Coin, int64(n)*MempoolMinFee, n))
 	}
-	blk := blockOn(t, bc, pre[len(pre)-1], miner.Address, txs...)
+	blk := blockOn(t, bc, pre[len(pre)-1], miner.AccountID, txs...)
 	mustAccept(t, bc, blk)
-	tx4 := signedTxFee(t, bob, alice.Address, Coin/2, MempoolMinFee, 1)
-	blk2 := blockOn(t, bc, blk, miner.Address, tx4)
+	tx4 := signedTxFee(t, bob, alice.AccountID, Coin/2, MempoolMinFee, 1)
+	blk2 := blockOn(t, bc, blk, miner.AccountID, tx4)
 	mustAccept(t, bc, blk2)
 
 	// alice: blk2'de gelen, blk'de üç giden (sıra 3,2,1), en altta h1 coinbase'i.
-	all := allHistory(t, bc, alice.Address, 2)
+	all := allHistory(t, bc, alice.AccountID, 2)
 	if len(all) != 5 {
 		t.Fatalf("alice'te %d kayıt, beklenen 5: %+v", len(all), all)
 	}
@@ -88,13 +88,13 @@ func TestAddrHistoryEntriesAndPaging(t *testing.T) {
 			t.Fatalf("alice[%d] = %+v, beklenen %+v", i, got, w)
 		}
 	}
-	if all[1].TxID != txs[2].ID() || all[1].Counterparty != bob.Address || all[1].BlockHash != blk.Hash ||
-		all[1].Confirmations != 2 || all[0].Counterparty != bob.Address || all[0].TxID != tx4.ID() ||
+	if all[1].TxID != txs[2].ID() || all[1].Counterparty != bob.AccountID || all[1].BlockHash != blk.Hash ||
+		all[1].Confirmations != 2 || all[0].Counterparty != bob.AccountID || all[0].TxID != tx4.ID() ||
 		all[4].Counterparty != CoinbaseSender || all[4].BlockHash != pre[0].Hash {
 		t.Fatalf("alice ayrıntıları: %+v", all)
 	}
 	// Tek sayfada da aynı sıra.
-	one := mustHistory(t, bc, alice.Address, "", AddrHistoryMaxLimit)
+	one := mustHistory(t, bc, alice.AccountID, "", AddrHistoryMaxLimit)
 	if len(one.Txs) != 5 || one.Next != "" || one.TipHash != blk2.Hash || one.TipHeight != blk2.Index {
 		t.Fatalf("tek sayfa: %+v", one)
 	}
@@ -105,29 +105,29 @@ func TestAddrHistoryEntriesAndPaging(t *testing.T) {
 	}
 
 	// bob: blk2'de giden, blk'de üç gelen.
-	bobAll := allHistory(t, bc, bob.Address, 3)
+	bobAll := allHistory(t, bc, bob.AccountID, 3)
 	if len(bobAll) != 4 || bobAll[0].Direction != "out" || bobAll[0].Fee != MempoolMinFee ||
-		bobAll[3].Direction != "in" || bobAll[3].Amount != Coin || bobAll[3].Fee != 0 || bobAll[3].Counterparty != alice.Address {
+		bobAll[3].Direction != "in" || bobAll[3].Amount != Coin || bobAll[3].Fee != 0 || bobAll[3].Counterparty != alice.AccountID {
 		t.Fatalf("bob: %+v", bobAll)
 	}
 
 	// madenci: iki coinbase, ücretler dahil.
-	mh := mustHistory(t, bc, miner.Address, "", 10)
+	mh := mustHistory(t, bc, miner.AccountID, "", 10)
 	if len(mh.Txs) != 2 || !mh.Txs[0].Coinbase || mh.Txs[0].Amount != blk2.Transactions[0].Amount ||
 		mh.Txs[1].Amount != BlockSubsidy(blk.Index, bc.params)+6*MempoolMinFee {
 		t.Fatalf("madenci: %+v", mh.Txs)
 	}
 
 	// İmleç hariçtir: blk'nin 2. işleminden önceki tek kayıt sıra 1'dir.
-	h := mustHistory(t, bc, alice.Address, FormatAddrCursor(blk.Index, 2), 1)
+	h := mustHistory(t, bc, alice.AccountID, FormatAddrCursor(blk.Index, 2), 1)
 	if len(h.Txs) != 1 || h.Txs[0].Index != 1 || h.Txs[0].Height != blk.Index || h.Next == "" {
 		t.Fatalf("imleç: %+v", h)
 	}
 
 	// Havuzdaki işlem görünmez.
 	m := NewMempool(bc)
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 4))
-	if n := len(mustHistory(t, bc, alice.Address, "", AddrHistoryMaxLimit).Txs); n != 5 {
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 4))
+	if n := len(mustHistory(t, bc, alice.AccountID, "", AddrHistoryMaxLimit).Txs); n != 5 {
 		t.Fatalf("havuzdaki işlem geçmişte: %d", n)
 	}
 }
@@ -139,38 +139,38 @@ func TestAddrHistoryReorg(t *testing.T) {
 	alice, bob, minerA, minerB := newKey(t), newKey(t), newKey(t), newKey(t)
 	pre := prefix(t, bc, alice)
 	parent := pre[len(pre)-1]
-	tx := signedTxFee(t, alice, bob.Address, Coin, MempoolMinFee, 1)
+	tx := signedTxFee(t, alice, bob.AccountID, Coin, MempoolMinFee, 1)
 
-	a1 := blockOn(t, bc, parent, minerA.Address, tx)
+	a1 := blockOn(t, bc, parent, minerA.AccountID, tx)
 	mustAccept(t, bc, a1)
-	if h := mustHistory(t, bc, bob.Address, "", 10); len(h.Txs) != 1 || h.Txs[0].BlockHash != a1.Hash {
+	if h := mustHistory(t, bc, bob.AccountID, "", 10); len(h.Txs) != 1 || h.Txs[0].BlockHash != a1.Hash {
 		t.Fatalf("A dalı bob: %+v", h.Txs)
 	}
 
-	side := extend(t, bc, parent, 2, minerB.Address)
+	side := extend(t, bc, parent, 2, minerB.AccountID)
 	mustAccept(t, bc, side...)
 	if tipHash(t, bc) != side[1].Hash {
 		t.Fatal("B dalı benimsenmedi")
 	}
-	for _, addr := range []string{bob.Address, minerA.Address} {
+	for _, addr := range []string{bob.AccountID, minerA.AccountID} {
 		if h := mustHistory(t, bc, addr, "", 10); len(h.Txs) != 0 {
 			t.Fatalf("eski dal kaydı kaldı (%s): %+v", addr, h.Txs)
 		}
 	}
-	if h := mustHistory(t, bc, alice.Address, "", 10); len(h.Txs) != 1 || !h.Txs[0].Coinbase {
+	if h := mustHistory(t, bc, alice.AccountID, "", 10); len(h.Txs) != 1 || !h.Txs[0].Coinbase {
 		t.Fatalf("alice yalnızca coinbase'ini görmeli: %+v", h.Txs)
 	}
-	if h := mustHistory(t, bc, minerB.Address, "", 10); len(h.Txs) != 2 {
+	if h := mustHistory(t, bc, minerB.AccountID, "", 10); len(h.Txs) != 2 {
 		t.Fatalf("B madencisi: %+v", h.Txs)
 	}
 	assertSameState(t, bc, replay(t, bc, with(pre, side...)...))
 
 	// İşlem C dalında yeniden kazılır: bob'un kaydı yeni bloğu gösterir.
-	c1 := blockOn(t, bc, parent, minerB.Address)
-	c2 := blockOn(t, bc, c1, minerA.Address, tx)
-	c3 := blockOn(t, bc, c2, minerA.Address)
+	c1 := blockOn(t, bc, parent, minerB.AccountID)
+	c2 := blockOn(t, bc, c1, minerA.AccountID, tx)
+	c3 := blockOn(t, bc, c2, minerA.AccountID)
 	mustAccept(t, bc, c1, c2, c3)
-	if h := mustHistory(t, bc, bob.Address, "", 10); len(h.Txs) != 1 || h.Txs[0].BlockHash != c2.Hash || h.Txs[0].Confirmations != 2 {
+	if h := mustHistory(t, bc, bob.AccountID, "", 10); len(h.Txs) != 1 || h.Txs[0].BlockHash != c2.Hash || h.Txs[0].Confirmations != 2 {
 		t.Fatalf("C dalı bob: %+v", h.Txs)
 	}
 	assertSameState(t, bc, replay(t, bc, with(pre, c1, c2, c3)...))
@@ -179,7 +179,7 @@ func TestAddrHistoryReorg(t *testing.T) {
 // Geçersiz imleç ve limit reddedilir; tutarsız kayıt bozuk durum olarak raporlanır.
 func TestAddrHistoryBadInputAndCorrupt(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	b1, err := bc.AddBlock(nil, miner)
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +250,7 @@ func TestAddrHistoryBadInputAndCorrupt(t *testing.T) {
 // yazma kilidi alınabilir ve o sırada eklenen blok sayfaya girmez (uç da eski kalır).
 func TestAddrHistorySnapshotOutsideLock(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	for range 3 {
 		if _, err := bc.AddBlock(nil, miner); err != nil {
 			t.Fatal(err)
@@ -300,7 +300,7 @@ func TestAddrHistorySnapshotOutsideLock(t *testing.T) {
 // isteğin hata döndüğünü sınar.
 func TestAddrHistoryCloseWaits(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	if _, err := bc.AddBlock(nil, miner); err != nil {
 		t.Fatal(err)
 	}

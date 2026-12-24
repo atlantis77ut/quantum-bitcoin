@@ -28,9 +28,9 @@ func TestMissingDataAlarm(t *testing.T) {
 			dir := t.TempDir()
 			bc := openTestChain(t, dir)
 			g := genesisOf(t, bc)
-			main := extend(t, bc, g, 2, newKey(t).Address)
+			main := extend(t, bc, g, 2, newKey(t).AccountID)
 			mustAccept(t, bc, main...)
-			side := extend(t, bc, g, 3, newKey(t).Address)
+			side := extend(t, bc, g, 3, newKey(t).AccountID)
 			last := side[len(side)-1]
 			mustAccept(t, bc, side[:len(side)-1]...) // eşit iş: uç değişmez
 			if tipHash(t, bc) != main[1].Hash {
@@ -118,9 +118,9 @@ func TestMissingDataAlarm(t *testing.T) {
 func TestMissingDataAlarmCounts(t *testing.T) {
 	bc := newTestChain(t)
 	g := genesisOf(t, bc)
-	main := extend(t, bc, g, 2, newKey(t).Address)
+	main := extend(t, bc, g, 2, newKey(t).AccountID)
 	mustAccept(t, bc, main...)
-	side := extend(t, bc, g, 4, newKey(t).Address)
+	side := extend(t, bc, g, 4, newKey(t).AccountID)
 	mustAccept(t, bc, side[:2]...)
 	if err := bc.db.Delete([]byte(side[0].Hash), nil); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestReorgWithoutOldBodies(t *testing.T) {
 	for _, forkM1 := range []bool{false, true} {
 		bc := newTestChain(t)
 		g := genesisOf(t, bc)
-		miner := newKey(t).Address // iki dalda aynı: coinbase kimlikleri çakışır
+		miner := newKey(t).AccountID // iki dalda aynı: coinbase kimlikleri çakışır
 		main := extend(t, bc, g, 3, miner)
 		mustAccept(t, bc, main...)
 		fork, n, win := g, 4, []*Block(nil)
@@ -232,9 +232,9 @@ func TestReorgWithoutOldBodies(t *testing.T) {
 func TestIndexUndoForeignKeyRejected(t *testing.T) {
 	bc := newTestChain(t)
 	g := genesisOf(t, bc)
-	main := extend(t, bc, g, 2, newKey(t).Address)
+	main := extend(t, bc, g, 2, newKey(t).AccountID)
 	mustAccept(t, bc, main...)
-	side := extend(t, bc, g, 3, newKey(t).Address)
+	side := extend(t, bc, g, 3, newKey(t).AccountID)
 	mustAccept(t, bc, side[:2]...)
 	if err := bc.db.Put([]byte(prefixIndexUndo+main[1].Hash), []byte(`["`+keyLastHash+`"]`), nil); err != nil {
 		t.Fatal(err)

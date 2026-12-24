@@ -79,9 +79,9 @@ func TestCorruptBranchBodyAlarm(t *testing.T) {
 			dir := t.TempDir()
 			bc := openTestChain(t, dir)
 			g := genesisOf(t, bc)
-			main := extend(t, bc, g, 2, newKey(t).Address)
+			main := extend(t, bc, g, 2, newKey(t).AccountID)
 			mustAccept(t, bc, main...)
-			side := extend(t, bc, g, 3, newKey(t).Address)
+			side := extend(t, bc, g, 3, newKey(t).AccountID)
 			s1, last := side[0], side[2]
 			mustAccept(t, bc, side[:2]...) // eşit iş: uç değişmez
 			saved, err := bc.db.Get([]byte(s1.Hash), nil)
@@ -152,22 +152,22 @@ func TestCorruptTransferNotApplied(t *testing.T) {
 			alice, bob := newKey(t), newKey(t)
 			pre := prefix(t, bc, alice) // alice'in ilk ödülü harcanabilir
 			base := pre[len(pre)-1]
-			m1 := blockOn(t, bc, base, newKey(t).Address)
+			m1 := blockOn(t, bc, base, newKey(t).AccountID)
 			mustAccept(t, bc, m1)
-			s1 := blockOn(t, bc, base, newKey(t).Address, signedTx(t, alice, bob.Address, Coin, 1))
+			s1 := blockOn(t, bc, base, newKey(t).AccountID, signedTx(t, alice, bob.AccountID, Coin, 1))
 			mustAccept(t, bc, s1) // eşit iş: yan blok olarak saklanır
 			if tipHash(t, bc) != m1.Hash {
 				t.Fatal("eşit işli yan blok ucu değiştirdi")
 			}
 			saved := rewriteBody(t, bc, s1.Hash, func(b *Block) { c.mut(&b.Transactions[1]) })
-			funds := mustBalance(t, bc, alice.Address)
+			funds := mustBalance(t, bc, alice.AccountID)
 
-			s2 := blockOn(t, bc, s1, newKey(t).Address)
+			s2 := blockOn(t, bc, s1, newKey(t).AccountID)
 			if err := bc.AcceptBlock(s2); !errors.Is(err, ErrBlockDataMissing) || !errors.Is(err, ErrCorruptState) {
 				t.Fatalf("hata %v, beklenen bozuk gövde", err)
 			}
-			if tipHash(t, bc) != m1.Hash || mustBalance(t, bc, bob.Address) != 0 ||
-				mustBalance(t, bc, alice.Address) != funds {
+			if tipHash(t, bc) != m1.Hash || mustBalance(t, bc, bob.AccountID) != 0 ||
+				mustBalance(t, bc, alice.AccountID) != funds {
 				t.Fatal("bozuk transfer zincire uygulandı")
 			}
 			noInvalid(t, bc)
@@ -181,8 +181,8 @@ func TestCorruptTransferNotApplied(t *testing.T) {
 			if err := bc.AcceptBlock(s2); err != nil {
 				t.Fatalf("gövde düzeldikten sonra: %v", err)
 			}
-			if n, _ := bc.GetNonce(alice.Address); tipHash(t, bc) != s2.Hash || n != 1 ||
-				mustBalance(t, bc, bob.Address) != Coin || mustBalance(t, bc, alice.Address) != funds-Coin {
+			if n, _ := bc.GetNonce(alice.AccountID); tipHash(t, bc) != s2.Hash || n != 1 ||
+				mustBalance(t, bc, bob.AccountID) != Coin || mustBalance(t, bc, alice.AccountID) != funds-Coin {
 				t.Fatalf("düzelen dal doğru uygulanmadı (nonce %d)", n)
 			}
 			assertSameState(t, bc, replay(t, bc, with(pre, s1, s2)...))
@@ -197,9 +197,9 @@ func TestCorruptTransferNotApplied(t *testing.T) {
 func TestCorruptBodyPrefixNotActivated(t *testing.T) {
 	bc := newTestChain(t)
 	g := genesisOf(t, bc)
-	m1 := blockOn(t, bc, g, newKey(t).Address)
+	m1 := blockOn(t, bc, g, newKey(t).AccountID)
 	mustAccept(t, bc, m1)
-	side := extend(t, bc, g, 3, newKey(t).Address) // s1-s2 sağlam ve uçtan ağır, s3 bozulacak
+	side := extend(t, bc, g, 3, newKey(t).AccountID) // s1-s2 sağlam ve uçtan ağır, s3 bozulacak
 	s2, s3 := side[1], side[2]
 	bc.mu.Lock()
 	for _, b := range side {
@@ -247,9 +247,9 @@ func TestRecoverCorruptBodyAlarm(t *testing.T) {
 	g := genesisOf(t, bc)
 	clock := max(time.Now().Unix()-1000, g.Timestamp)
 	bc.now = func() int64 { clock++; return clock }
-	m1 := blockOn(t, bc, g, newKey(t).Address)
+	m1 := blockOn(t, bc, g, newKey(t).AccountID)
 	mustAccept(t, bc, m1)
-	side := extend(t, bc, g, 3, newKey(t).Address) // s1-s2 sağlam ve uçtan ağır, s3 bozulacak
+	side := extend(t, bc, g, 3, newKey(t).AccountID) // s1-s2 sağlam ve uçtan ağır, s3 bozulacak
 	s2, s3 := side[1], side[2]
 	bc.mu.Lock()
 	for _, b := range side {
@@ -320,10 +320,10 @@ func TestIndexMismatchNotInvalid(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			bc := newTestChain(t)
 			g := genesisOf(t, bc)
-			m1 := blockOn(t, bc, g, newKey(t).Address)
+			m1 := blockOn(t, bc, g, newKey(t).AccountID)
 			mustAccept(t, bc, m1)
-			s1 := blockOn(t, bc, g, newKey(t).Address)
-			s2 := blockOn(t, bc, s1, newKey(t).Address)
+			s1 := blockOn(t, bc, g, newKey(t).AccountID)
+			s2 := blockOn(t, bc, s1, newKey(t).AccountID)
 			bc.mu.Lock()
 			storeOnly(t, bc, s1)
 			storeOnly(t, bc, s2)
@@ -403,7 +403,7 @@ func TestBodyRoundTripInvariant(t *testing.T) {
 		return b
 	}
 	coinbase := func(mut func(*Transaction)) Transaction {
-		tx := Transaction{Sender: CoinbaseSender, Receiver: kp.Address, Amount: testReward, Nonce: 1,
+		tx := Transaction{Sender: CoinbaseSender, Receiver: kp.AccountID, Amount: testReward, Nonce: 1,
 			IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)}
 		if mut != nil {
 			mut(&tx)
@@ -426,7 +426,7 @@ func TestBodyRoundTripInvariant(t *testing.T) {
 	}{
 		{"yalnızca coinbase", blk(coinbase(nil))},
 		{"boş tanık, nil taahhüt", blk(bare)},
-		{"imzalı transfer", blk(coinbase(nil), signedTx(t, kp, newKey(t).Address, Coin, 1))},
+		{"imzalı transfer", blk(coinbase(nil), signedTx(t, kp, newKey(t).AccountID, Coin, 1))},
 		{"sınır değerleri", limits},
 	} {
 		data := mustJSON(t, c.b)

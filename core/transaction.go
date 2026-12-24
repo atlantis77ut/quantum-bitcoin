@@ -29,11 +29,15 @@ const txIDTag = "QBTC-TXID-v3"
 //	kimlik = SHA256(field("QBTC-TXID-v3") ‖ SHA256(gövde) ‖ SHA256(tanık))
 //	imzalanan = field(imza alanı, Params.SigDomain) ‖ gövde
 //
+// Sender ve Receiver hesap kimliğidir (crypto/account.go): 66 küçük harf hex karakter, gövdeye
+// ASCII baytlarıyla girer. Coinbase'de Sender CoinbaseSender sabitidir. Adres metni (address
+// paketi) gövdeye, imzaya ve deftere girmez: ağ öneki ve yazım denetimi yalnızca metin
+// katmanındadır, düğüm API'si ve cüzdan adresi hesap kimliğine çevirir.
 // Tamsayılar 8 baytlık büyük-endian yazılır (int64 alanlar uint64'e çevrilerek). Kimlik imzayı
 // kapsamaya devam eder: imzası değiştirilmiş bir kopya başka kimlik taşır, ret önbellekleri bir
 // dürüst kimliği zehirleyemez. Tanık ayrı özetlendiği için ileride eski bloklarda imza ve açık
 // anahtar 32 baytlık özetle budanabilir ve hafif istemci işlem içeriğini gövde ve tanık özetiyle
-// (~185 bayt, GET /merkleproof; txbody.go) Merkle köküne karşı doğrulayabilir. Açık anahtar imzalanan gövdede yoktur ama
+// (~230 bayt, GET /merkleproof; txbody.go) Merkle köküne karşı doğrulayabilir. Açık anahtar imzalanan gövdede yoktur ama
 // imzaya bağlıdır: gövdedeki Sender açık anahtardan türetilir (checkFormat) ve ML-DSA (FIPS 204)
 // imzalanan mesajla birlikte açık anahtarın özetini (tr) de imzalar.
 
@@ -47,8 +51,9 @@ var (
 	ErrNoGenesis          = errors.New("bu ağın genesis bloğu henüz tanımlı değil")
 	ErrNonPositiveAmount  = errors.New("tutar pozitif olmalı")
 	ErrNegativeFee        = errors.New("işlem ücreti negatif olamaz")
-	ErrBadSender          = errors.New("gönderen adresi açık anahtarla eşleşmiyor")
-	ErrBadReceiver        = errors.New("geçersiz alıcı adresi")
+	ErrBadSender          = errors.New("gönderen hesap kimliği açık anahtarla eşleşmiyor")
+	ErrBadReceiver        = errors.New("geçersiz alıcı hesap kimliği")
+	ErrBadAccountID       = errors.New("geçersiz hesap kimliği")
 	ErrSelfTransfer       = errors.New("kendine transfer desteklenmiyor")
 	ErrBadSignature       = errors.New("geçersiz imza")
 	ErrUnexpectedCoinbase = errors.New("coinbase işlemi yalnızca bloğun ilk işlemi olabilir")
@@ -66,8 +71,8 @@ var (
 // Reorg bir işlemi ExpiryHeight'ın ötesine iterse işlem bir daha zincire giremez; alıcı için
 // etkin kesinlik onay sayısı ile ExpiryHeight'a kalan bloğun küçüğüdür.
 type Transaction struct {
-	Sender       string `json:"sender"`
-	Receiver     string `json:"receiver"`
+	Sender       string `json:"sender"`        // Gönderenin hesap kimliği; coinbase'de CoinbaseSender
+	Receiver     string `json:"receiver"`      // Alıcının hesap kimliği (crypto.IsValidAccountID)
 	Amount       int64  `json:"amount"`        // Taban birim (1 KUANT = Coin)
 	Fee          int64  `json:"fee"`           // Madenciye giden ücret, taban birim; göndericiden Amount+Fee düşülür
 	ExpiryHeight int64  `json:"expiry_height"` // Dahil edilebileceği son yükseklik (dahil); bkz. tür belgesi
@@ -157,7 +162,7 @@ func (tx *Transaction) Sign(kp *crypto.KeyPair, p *Params) error {
 	if err != nil {
 		return err
 	}
-	tx.Sender = kp.Address
+	tx.Sender = kp.AccountID
 	tx.PublicKey = append([]byte(nil), kp.PublicKey...)
 	sig, err := crypto.Sign(kp.SecretKey, tx.SigningBytes(domain))
 	if err != nil {
@@ -203,10 +208,10 @@ func (tx *Transaction) checkFormat() error {
 	if tx.ExpiryHeight < 1 {
 		return ErrBadExpiry
 	}
-	if !crypto.IsValidAddress(tx.Receiver) {
+	if !crypto.IsValidAccountID(tx.Receiver) {
 		return ErrBadReceiver
 	}
-	if len(tx.PublicKey) != crypto.PublicKeySize || crypto.AddressFromPublicKey(tx.PublicKey) != tx.Sender {
+	if len(tx.PublicKey) != crypto.PublicKeySize || crypto.AccountIDFromPublicKey(tx.PublicKey) != tx.Sender {
 		return ErrBadSender
 	}
 	if tx.Sender == tx.Receiver {

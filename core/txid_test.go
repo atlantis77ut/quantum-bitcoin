@@ -9,13 +9,15 @@ import (
 )
 
 // Bağımsız test vektörleri (Python hashlib ile transaction.go'daki düzen yorumundan, Go
-// kodundan ayrı yazıldı; aynı betik eski v2 genesis'ini de birebir üretti). Tanık yolunu
+// kodundan ayrı yazıldı; aynı betik eski v2 genesis'ini de birebir üretti). Gönderen ve alıcı
+// hesap kimliğidir (66 hex); değerler adres biçimi değişikliğinde (2026-12-24) aynı hesapla
+// yeniden üretildi. Tanık yolunu
 // (açık anahtar ve imzanın uzunluk önekleri ve sırası), v5 imza mesajını ve coinbase taahhüt
 // yuvasının içeriğini sabitler: genesis vektörleri yalnızca boş tanıklı, sıfır taahhütlü
 // coinbase'i kapsar.
 func TestTxIDVectors(t *testing.T) {
 	tx := Transaction{
-		Sender: "QBTC" + hexRepeat("11", 20), Receiver: "QBTC" + hexRepeat("22", 20),
+		Sender: "01" + hexRepeat("11", 32), Receiver: "01" + hexRepeat("22", 32),
 		Amount: 100_000_000, Fee: 1000, ExpiryHeight: 500, Nonce: 7,
 		PublicKey: bytes.Repeat([]byte{1}, 1952), Signature: bytes.Repeat([]byte{2}, 3309),
 	}
@@ -26,9 +28,9 @@ func TestTxIDVectors(t *testing.T) {
 		}
 	}
 	bh, wh := tx.bodyHash(), tx.witnessHash()
-	check("gövde özeti", hex.EncodeToString(bh[:]), "25baefa080bc98071d6c2c37ab8ea6f262109b933b65cd53d055728335e9b1b4")
+	check("gövde özeti", hex.EncodeToString(bh[:]), "3daf7f9ba17afdc8d284b52d6d54cebef572ba41b8f8c1e9c2820c21b4aca553")
 	check("tanık özeti", hex.EncodeToString(wh[:]), "32622eed00a269bafcaba302f679c97f8b1c25629b834218eca8f28a2114374a")
-	check("kimlik", tx.ID(), "576c82e0f458fa7d01b77961a42c11d0c327d4ceb1ca75d32b01e84c2d3ee4b0")
+	check("kimlik", tx.ID(), "e76739edfbd2770e9314027046e7b788299d2b69e152ea5e24255673bc0cf434")
 	dom, err := TestnetParams.SigDomain()
 	if err != nil {
 		t.Fatal(err)
@@ -37,15 +39,15 @@ func TestTxIDVectors(t *testing.T) {
 	// kazıldığında bu değer de değişir. Değer aynı bağımsız hesabın yeni genesis özetiyle verdiğidir
 	// (eski özetle eski sabiti verir).
 	sb := sha256.Sum256(tx.SigningBytes(dom))
-	check("imzalanan mesaj", hex.EncodeToString(sb[:]), "ea0cf4573f5a2da669a1912cd2d25adf0d2108f05ff262848af52b544d43a059")
+	check("imzalanan mesaj", hex.EncodeToString(sb[:]), "3ad33670f28e8b7c6e54d025ba16f1ddff31ed5700274c9efb1b2de1bfc2bf2a")
 
 	commit := make([]byte, CoinbaseCommitmentSize)
 	for i := range commit {
 		commit[i] = byte(i)
 	}
-	cb := Transaction{Sender: CoinbaseSender, Receiver: "QBTC" + hexRepeat("33", 20), Amount: 500_000_000,
+	cb := Transaction{Sender: CoinbaseSender, Receiver: "01" + hexRepeat("33", 32), Amount: 500_000_000,
 		Nonce: 12, IsCoinbase: true, Commitment: commit}
-	check("taahhütlü coinbase kimliği", cb.ID(), "3ce39b18c06778e08835b05ed819c4e57174d4cf1cc1bc98e77ca98f5734ab50")
+	check("taahhütlü coinbase kimliği", cb.ID(), "7c26a7d94986878fcc1af3005f7ca2edb04dc4afa67a347b73ba7d40fdbd1f64")
 }
 
 func hexRepeat(s string, n int) string {
@@ -59,7 +61,7 @@ func hexRepeat(s string, n int) string {
 // Kimlik imzayı ve açık anahtarı kapsar, imzalanan mesaj kapsamaz (tanık ayrı özetlenir).
 func TestTxIDCoversWitness(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
 	dom, err := testParams.SigDomain()
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +102,7 @@ func TestCoinbaseCommitmentRule(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			bc := newTestChain(t)
-			cb := coinbaseTo(newKey(t).Address)
+			cb := coinbaseTo(newKey(t).AccountID)
 			cb.Commitment = make([]byte, c.n)
 			for i := range cb.Commitment {
 				cb.Commitment[i] = byte(0xa0 + i)
@@ -119,7 +121,7 @@ func TestNonCoinbaseCommitmentRejected(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob := newKey(t), newKey(t)
 	// Biçim kontrolü bakiyeden önce çalışır; gönderenin fonu gerekmez.
-	tx := Transaction{Receiver: bob.Address, Amount: Coin, ExpiryHeight: testExpiry, Nonce: 1,
+	tx := Transaction{Receiver: bob.AccountID, Amount: Coin, ExpiryHeight: testExpiry, Nonce: 1,
 		Commitment: make([]byte, CoinbaseCommitmentSize)}
 	if err := tx.Sign(alice, testParams); err != nil {
 		t.Fatal(err)
@@ -127,7 +129,7 @@ func TestNonCoinbaseCommitmentRejected(t *testing.T) {
 	if err := tx.VerifyStateless(testParams); !errors.Is(err, ErrUnexpectedCommit) {
 		t.Fatalf("durumsuz doğrulama: %v", err)
 	}
-	err := bc.AcceptBlock(craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx}))
+	err := bc.AcceptBlock(craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx}))
 	if !errors.Is(err, ErrUnexpectedCommit) {
 		t.Fatalf("blok: %v", err)
 	}

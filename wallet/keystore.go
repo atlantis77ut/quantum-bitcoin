@@ -16,21 +16,27 @@ import (
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"quantum-bitcoin/crypto"
+	"quantum-bitcoin/address"
 )
 
-// Cüzdan dosyası (sürüm 1) tek bir JSON nesnesidir; alanları keyFile'dadır, ikili alanlar base64
+// Cüzdan dosyası (sürüm 2) tek bir JSON nesnesidir; alanları keyFile'dadır, ikili alanlar base64
 // yazılır. Şifreli metin 32 baytlık ana sır ile 16 baytlık kimlik doğrulama etiketidir. Şifreleme
 // anahtarı Argon2id(parola, tuz, kdf_params) çıktısının 32 baytıdır; şifreli metin dışındaki
 // bütün alanlar şifreli ana sırra ek veri olarak bağlanır (keyFile.aad). Ağ ve adres dosyada açık
 // durur: bakiye sorgusu parola istemez. Anahtar dosyada saklanmaz, her açılışta ana sırdan
 // türetilir ve dosyadaki adresle karşılaştırılır.
+//
+// address alanı adres metnidir (address paketi; ağın öneki ve yazım denetimiyle), kanonik
+// yazımıyla. Sürüm 1 aynı alanda adres biçimi değişmeden önceki adresi ("QBTC" + 40 hex) taşırdı;
+// o dosyalar açılmaz (ErrOldFile): adres değişti, test ağları sıfırlandı. Anahtar türetme ve
+// yedek kodu değişmedi; cüzdan yedek kodundan yeni bir dosyaya geri getirilir.
 const (
 	fileFormat    = "qbtc-wallet"
-	fileVersion   = 1
+	fileVersion   = 2
+	oldVersion    = 1
 	kdfName       = "argon2id"
 	cipherName    = "xchacha20-poly1305"
-	fileTag       = "QBTC-WALLET-FILE-v1"
+	fileTag       = "QBTC-WALLET-FILE-v2"
 	saltSize      = 16
 	maxFileBytes  = 16 << 10
 	maxMemoryKiB  = 1 << 20
@@ -41,6 +47,7 @@ const (
 var (
 	ErrWrongPassword = errors.New("parola yanlış ya da cüzdan dosyası değiştirilmiş")
 	ErrBadFile       = errors.New("cüzdan dosyası geçersiz")
+	ErrOldFile       = errors.New("dosya adres biçimi değişmeden önceki sürümle yazılmış")
 	ErrKeyMismatch   = errors.New("cüzdan dosyasındaki adres ana sırdan türetilen adresle uyuşmuyor")
 	ErrBadKDF        = errors.New("geçersiz anahtar türetme parametreleri")
 	ErrLooseMode     = errors.New("cüzdan dosyasını başka kullanıcılar da okuyabiliyor")
@@ -82,6 +89,11 @@ type keyFile struct {
 	Cipher     string    `json:"cipher"`
 	Nonce      []byte    `json:"nonce"`
 	Ciphertext []byte    `json:"ciphertext"`
+
+	// parseFile'ın Address alanından çözdükleri (dosyaya yazılmaz): hesap kimliği ve adresin türü
+	// belli değeri.
+	id   string
+	addr address.Address
 }
 
 // aad şifreli ana sırra bağlanan başlıktır: sürüm etiketi ile dosyanın ağ, adres, KDF adı, KDF
@@ -103,10 +115,13 @@ func (f *keyFile) aad() []byte {
 }
 
 // Header cüzdan dosyasının parola gerekmeden okunan alanlarıdır. Parolayla doğrulanmamıştır:
-// dosyayı değiştirebilen biri bunları da değiştirebilir. Open aynı alanları doğrular.
+// dosyayı değiştirebilen biri bunları da değiştirebilir. Open aynı alanları doğrular. Address
+// dosyadaki adres metnidir; AccountID onun gösterdiği hesap kimliğidir (işlemlerde geçen ad).
+// ReadHeader ikisini birlikte doldurur: AccountID, Address'in Network ağında çözülmüş hâlidir.
 type Header struct {
-	Network string
-	Address string
+	Network   string
+	Address   address.Address
+	AccountID string
 }
 
 // Seal ana sırrı parolayla şifreler ve cüzdan dosyasının içeriğini döndürür. Her çağrı yeni tuz
@@ -126,7 +141,7 @@ func (k *Key) Seal(password []byte, p KDFParams) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := keyFile{Format: fileFormat, Version: fileVersion, Network: k.network, Address: k.address, KDF: kdfName, KDFParams: p,
+	f := keyFile{Format: fileFormat, Version: fileVersion, Network: k.network, Address: string(k.address), KDF: kdfName, KDFParams: p,
 		Salt: salt, Cipher: cipherName, Nonce: nonce}
 	f.Ciphertext = aead.Seal(nil, nonce, k.master, f.aad())
 	data, err := json.MarshalIndent(f, "", "  ")
@@ -158,7 +173,7 @@ func Open(data, password []byte) (*Key, error) {
 	if err != nil {
 		return nil, err
 	}
-	if k.address != f.Address {
+	if k.address != f.addr || k.id != f.id {
 		k.Wipe()
 		return nil, ErrKeyMismatch
 	}
@@ -171,7 +186,7 @@ func ReadHeader(data []byte) (Header, error) {
 	if err != nil {
 		return Header{}, err
 	}
-	return Header{Network: f.Network, Address: f.Address}, nil
+	return Header{Network: f.Network, Address: f.addr, AccountID: f.id}, nil
 }
 
 // parseFile dosya içeriğini çözer ve şifre çözmeden önce denetlenebilen her şeyi denetler.
@@ -188,6 +203,11 @@ func parseFile(data []byte) (*keyFile, error) {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return nil, fmt.Errorf("%w: dosyada tek bir JSON nesnesi olmalı", ErrBadFile)
 	}
+	if f.Format == fileFormat && f.Version == oldVersion {
+		return nil, fmt.Errorf("%w: %w (dosya sürümü %d). O sürümün adresleri artık geçerli değil ve test ağları sıfırlandı; "+
+			"cüzdanı yedek kodundan yeni bir dosyaya geri getirin (qbtc-wallet restore). Yedek kodu elinizde yoksa onu yalnızca "+
+			"bu dosyayı yazan eski sürüm gösterebilir (o sürümün backup komutu)", ErrBadFile, ErrOldFile, oldVersion)
+	}
 	if f.Format != fileFormat || f.Version != fileVersion {
 		return nil, fmt.Errorf("%w: biçim %q sürüm %d, beklenen %q sürüm %d", ErrBadFile, f.Format, f.Version, fileFormat, fileVersion)
 	}
@@ -197,9 +217,17 @@ func parseFile(data []byte) (*keyFile, error) {
 	if err := CheckNetwork(f.Network); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadFile, err)
 	}
-	if !crypto.IsValidAddress(f.Address) {
-		return nil, fmt.Errorf("%w: adres alanı geçerli bir adres değil", ErrBadFile)
+	// Adres dosyanın ağının adresi olmalıdır (yazım denetimi ve ağ öneki) ve kanonik yazılmış
+	// olmalıdır: aynı adresin büyük harfli yazımı ayrı bir dosya içeriği sayılmaz.
+	id, err := address.Decode(f.Network, f.Address)
+	if err != nil {
+		return nil, fmt.Errorf("%w: adres alanı %s ağının adresi değil: %w", ErrBadFile, f.Network, err)
 	}
+	addr, err := address.Encode(f.Network, id)
+	if err != nil || string(addr) != f.Address {
+		return nil, fmt.Errorf("%w: adres alanı kanonik yazımda (küçük harf) değil", ErrBadFile)
+	}
+	f.id, f.addr = id, addr
 	if err := f.KDFParams.validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadFile, err)
 	}

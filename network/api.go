@@ -14,9 +14,19 @@ import (
 	"sync"
 	"time"
 
+	"quantum-bitcoin/address"
+	"quantum-bitcoin/apitx"
 	"quantum-bitcoin/core"
-	"quantum-bitcoin/crypto"
 )
+
+// Adresler: API'nin gösterdiği ve kabul ettiği her hesap, düğümün ağının adres metnidir (address
+// paketi: Bech32m, ağ öneki, yazım denetimi). address parametreleri ve POST /tx'in sender ile
+// receiver alanları adres olarak çözülür; yanıtlardaki address, sender, receiver ve counterparty
+// alanları adres olarak yazılır. Zincirdeki ad olan hesap kimliği (crypto/account.go) API'de
+// yalnızca GET /merkleproof'un body alanında, kanonik gövdenin içinde görünür: hafif istemci o
+// baytları özetler, çevrilmiş bir gövde kimliği tutturamazdı. Başka ağın adresi ve hesap
+// kimliğinin kendisi girdide reddedilir (400); büyük harfle yazılmış adres kabul edilir ve
+// yanıtta küçük harfle yazılır.
 
 // HTTP sunucu sınırları.
 const (
@@ -90,7 +100,7 @@ func (api *APIServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	// Bakiye sorgulama (borsalar kullanıcı bakiyelerini bununla doğrular): onaylı bakiye,
 	// olgunlaşmamış coinbase'ler ve (havuz açıksa) bekleyen giden/gelen ve harcanabilir tutar.
-	// Kullanım: GET /balance?address=QBTC...
+	// Kullanım: GET /balance?address=<adres>
 	mux.HandleFunc("/balance", getOnly(api.handleGetBalance))
 	// Uçtaki blok, /block ile aynı biçimde ve sayfalı (başlık, tx_count, işlemlerin bir sayfası).
 	// Zinciri izlemek için /header ve /headers daha ucuzdur.
@@ -119,7 +129,7 @@ func (api *APIServer) Handler() http.Handler {
 	mux.HandleFunc("/merkleproof", getOnly(api.handleMerkleProof))
 	// Bir adresin ana zincirdeki işlemleri, yeniden eskiye sayfalı (gelen/giden, tutar, ücret,
 	// karşı taraf, onay). Sonraki sayfa için yanıttaki next before'a verilir. Havuzdakiler görünmez.
-	// Kullanım: GET /history?address=QBTC...[&limit=<1..200, varsayılan 50>][&before=<yükseklik:sıra>]
+	// Kullanım: GET /history?address=<adres>[&limit=<1..200, varsayılan 50>][&before=<yükseklik:sıra>]
 	mux.HandleFunc("/history", getOnly(api.handleHistory))
 	// Onay sayısı (borsalar yatırımları bununla onaylar). deep_reorg_alarm ya da
 	// missing_data_alarm true ise onaylara güvenilmemeli ve operatöre danışılmalıdır.
@@ -130,11 +140,12 @@ func (api *APIServer) Handler() http.Handler {
 	// Kullanım: GET /mininginfo[?blocks=<1..10080, varsayılan 120>]
 	mux.HandleFunc("/mininginfo", getOnly(api.handleMiningInfo))
 	// İmzalı işlem gönderimi (mempool politikası: core/mempool.go).
-	// Kullanım: POST /tx, gövde core.Transaction JSON'u; yanıt {"txid": ...}
+	// Kullanım: POST /tx, gövde işlemin API görünümü (apitx.Tx: core.Transaction'ın alanları,
+	// sender ve receiver adres metni); yanıt {"txid": ...}
 	mux.HandleFunc("/tx", postOnly(api.handleSubmitTx))
 	// Cüzdanın işlemi imzalamak için gereken değerler: sıradaki nonce, en düşük ücret ve
 	// son kullanma yüksekliği aralığı (varsayılan 1 gün).
-	// Kullanım: GET /txpolicy?address=QBTC...
+	// Kullanım: GET /txpolicy?address=<adres>
 	mux.HandleFunc("/txpolicy", getOnly(api.handleTxPolicy))
 	return api.withRateLimit(mux)
 }
@@ -183,10 +194,36 @@ func (api *APIServer) Shutdown(ctx context.Context) error {
 	return api.server.Shutdown(ctx)
 }
 
-func (api *APIServer) handleGetBalance(w http.ResponseWriter, r *http.Request) {
-	address := r.URL.Query().Get("address")
-	if !crypto.IsValidAddress(address) {
+// network düğümün ağının adıdır: adres metinleri bu ağın önekiyle yazılır ve çözülür.
+func (api *APIServer) network() string {
+	name, _ := api.Blockchain.Network()
+	return name
+}
+
+// addressParam address sorgu parametresini düğümün ağının adresi olarak çözer; hesap kimliğini
+// (zincirdeki ad) ve adresin kanonik yazımını (küçük harf; yanıtta bu yazılır) döndürür.
+// Parametre yoksa, adres değilse ya da başka bir ağın adresiyse 400 yanıtını nedeniyle birlikte
+// yazar ve ok false döner. Neden address paketinin kendi metnidir, girdiyi içermez.
+func (api *APIServer) addressParam(w http.ResponseWriter, r *http.Request) (id string, text address.Address, ok bool) {
+	raw := r.URL.Query().Get("address")
+	if raw == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz veya eksik address parametresi"})
+		return "", "", false
+	}
+	id, err := address.Decode(api.network(), raw)
+	if err == nil {
+		text, err = address.Encode(api.network(), id)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz veya eksik address parametresi: " + err.Error()})
+		return "", "", false
+	}
+	return id, text, true
+}
+
+func (api *APIServer) handleGetBalance(w http.ResponseWriter, r *http.Request) {
+	id, addr, ok := api.addressParam(w, r)
+	if !ok {
 		return
 	}
 
@@ -198,14 +235,14 @@ func (api *APIServer) handleGetBalance(w http.ResponseWriter, r *http.Request) {
 	)
 	if api.Mempool != nil {
 		var pb core.PoolBalance
-		if pb, err = api.Mempool.Balance(address); err == nil {
+		if pb, err = api.Mempool.Balance(id); err == nil {
 			info, pool = pb.BalanceInfo, &pb
 		}
 	} else {
-		info, err = api.Blockchain.Balance(address)
+		info, err = api.Blockchain.Balance(id)
 	}
 	if err != nil {
-		api.log.Error("bakiye okunamadı", "address", address, "err", err)
+		api.log.Error("bakiye okunamadı", "address", addr, "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "iç hata"})
 		return
 	}
@@ -224,7 +261,7 @@ func (api *APIServer) handleGetBalance(w http.ResponseWriter, r *http.Request) {
 	// balance onaylı ve harcanabilir bakiyedir; immature henüz olgunlaşmamış coinbase'lerdir
 	// (her biri matures_at yüksekliğindeki blokla balance'a geçer).
 	resp := map[string]interface{}{
-		"address":            address,
+		"address":            addr,
 		"balance":            info.Balance,
 		"balance_qbtc":       core.FormatAmount(info.Balance),
 		"decimals":           core.AmountDecimals,
@@ -306,11 +343,24 @@ func (api *APIServer) handleHeaders(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// blockTx bir bloktaki işlemin kimliği ve blok içi sırasıyla birlikte gösterimidir.
+// blockTx bir bloktaki işlemin kimliği ve blok içi sırasıyla birlikte gösterimidir. İşlem API
+// görünümüyle yazılır: gönderen ve alıcı adres metnidir (apitx).
 type blockTx struct {
 	TxID  string `json:"txid"`
 	Index int    `json:"index"`
-	core.Transaction
+	apitx.Tx
+}
+
+// txView zincirden okunan işlemi API görünümüne çevirir. Zincirdeki işlemin göndereni ve alıcısı
+// uzlaşma gereği hesap kimliğidir; çevrilemeyen işlem bozuk veridir: 500 yazılır ve ok false döner.
+func (api *APIServer) txView(w http.ResponseWriter, tx *core.Transaction, blockHash string, pos int) (view apitx.Tx, ok bool) {
+	view, err := apitx.FromCore(api.network(), tx)
+	if err != nil {
+		api.log.Error("işlem adrese çevrilemedi", "block", blockHash, "index", pos, "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "iç hata"})
+		return apitx.Tx{}, false
+	}
+	return view, true
 }
 
 // handleBlock ana zincirdeki bir bloğun başlığını ve işlemlerinin bir sayfasını döndürür.
@@ -409,7 +459,11 @@ func (api *APIServer) serveBlock(w http.ResponseWriter, r *http.Request, latest 
 		}
 		for i := range ids {
 			if ids[i] == want {
-				txs = append(txs, blockTx{TxID: txid, Index: i, Transaction: b.Transactions[i]})
+				view, ok := api.txView(w, &b.Transactions[i], b.Hash, i)
+				if !ok {
+					return
+				}
+				txs = append(txs, blockTx{TxID: txid, Index: i, Tx: view})
 				break
 			}
 		}
@@ -420,7 +474,11 @@ func (api *APIServer) serveBlock(w http.ResponseWriter, r *http.Request, latest 
 		offset = txs[0].Index
 	} else {
 		for i := offset; i < len(b.Transactions) && len(txs) < limit; i++ {
-			txs = append(txs, blockTx{TxID: hex.EncodeToString(ids[i][:]), Index: i, Transaction: b.Transactions[i]})
+			view, ok := api.txView(w, &b.Transactions[i], b.Hash, i)
+			if !ok {
+				return
+			}
+			txs = append(txs, blockTx{TxID: hex.EncodeToString(ids[i][:]), Index: i, Tx: view})
 		}
 	}
 	header := core.BlockHeader{Version: b.Version, Index: b.Index, Timestamp: b.Timestamp, PrevHash: b.PrevHash,
@@ -454,13 +512,17 @@ func (api *APIServer) handleTransaction(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "iç hata"})
 		return
 	}
+	view, ok := api.txView(w, &b.Transactions[pos], b.Hash, pos)
+	if !ok {
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"txid":          id,
 		"block_hash":    b.Hash,
 		"height":        b.Index,
 		"index":         pos,
 		"confirmations": confirmations,
-		"transaction":   b.Transactions[pos],
+		"transaction":   view,
 	})
 }
 
@@ -469,7 +531,8 @@ func (api *APIServer) handleTransaction(w http.ResponseWriter, r *http.Request) 
 // confirmations da bu düğümün iddiasıdır: istemci kökü ve derinliği kendi doğruladığı başlık
 // zincirinden almalıdır. body (kanonik gövde, hex) ve witness_hash hafif istemci içindir: istemci
 // kimliği bunlardan kendisi hesaplar (core.TxIDFromParts), kanıtı o kimlikle doğrular ve içeriği
-// gövdeden okur (core.DecodeTxBody); yanıttaki txid'ye güvenmez.
+// gövdeden okur (core.DecodeTxBody); yanıttaki txid'ye güvenmez. Gövde çevrilmez: içindeki
+// gönderen ve alıcı adres değil hesap kimliğidir (istemci address.Encode ile adrese çevirir).
 func (api *APIServer) handleMerkleProof(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if !core.IsHashHex(id) {
@@ -515,7 +578,8 @@ func (api *APIServer) handleMerkleProof(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// addrTxJSON adres geçmişindeki bir kaydın gösterimidir.
+// addrTxJSON adres geçmişindeki bir kaydın gösterimidir. counterparty karşı tarafın adresidir;
+// coinbase girişinde bir hesap değil core.CoinbaseSender sabitidir.
 type addrTxJSON struct {
 	TxID          string `json:"txid"`
 	BlockHash     string `json:"block_hash"`
@@ -536,9 +600,8 @@ type addrTxJSON struct {
 // (/balance). Yatırım onayı için /confirmations kullanılmalıdır.
 func (api *APIServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	address := q.Get("address")
-	if !crypto.IsValidAddress(address) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz veya eksik address parametresi"})
+	id, addr, ok := api.addressParam(w, r)
+	if !ok {
 		return
 	}
 	limit := core.AddrHistoryDefaultLimit
@@ -557,20 +620,33 @@ func (api *APIServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h, err := api.Blockchain.AddressHistory(address, before, limit)
+	h, err := api.Blockchain.AddressHistory(id, before, limit)
 	if err != nil {
-		api.log.Error("adres geçmişi okunamadı", "address", address, "err", err)
+		api.log.Error("adres geçmişi okunamadı", "address", addr, "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "iç hata"})
 		return
 	}
 	txs := make([]addrTxJSON, 0, len(h.Txs))
 	for _, t := range h.Txs {
+		// Coinbase'in karşı tarafı bir hesap değildir (core.CoinbaseSender); sabit yalnızca coinbase
+		// kaydında olduğu gibi geçer. Başka her karşı taraf indekse uzlaşmadan geçmiş bir hesap
+		// kimliği olarak yazılmıştır; adrese çevrilemiyorsa indeks bozuktur.
+		counterparty := t.Counterparty
+		if !t.Coinbase || counterparty != core.CoinbaseSender {
+			text, err := address.Encode(api.network(), counterparty)
+			if err != nil {
+				api.log.Error("adres geçmişindeki karşı taraf adrese çevrilemedi", "address", addr, "txid", t.TxID, "err", err)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "iç hata"})
+				return
+			}
+			counterparty = string(text)
+		}
 		txs = append(txs, addrTxJSON{TxID: t.TxID, BlockHash: t.BlockHash, Height: t.Height, Index: t.Index,
 			Confirmations: t.Confirmations, Direction: t.Direction, Amount: t.Amount,
-			AmountQBTC: core.FormatAmount(t.Amount), Fee: t.Fee, Counterparty: t.Counterparty, Coinbase: t.Coinbase})
+			AmountQBTC: core.FormatAmount(t.Amount), Fee: t.Fee, Counterparty: counterparty, Coinbase: t.Coinbase})
 	}
 	resp := map[string]interface{}{
-		"address":      address,
+		"address":      addr,
 		"tip_height":   h.TipHeight,
 		"tip_hash":     h.TipHash,
 		"transactions": txs,
@@ -683,7 +759,10 @@ var attackShares = []struct {
 }{{"0.10", 0.10}, {"0.20", 0.20}, {"0.30", 0.30}, {"0.40", 0.40}}
 
 // handleSubmitTx imzalı bir işlemi havuza alır. Düğüm senkronize değilken (en az zincir
-// işinin altında) durum eski olduğundan işlem kabul edilmez.
+// işinin altında) durum eski olduğundan işlem kabul edilmez. Gövde işlemin API görünümüdür:
+// sender ve receiver bu ağın adresi olmalıdır; düğüm onları hesap kimliğine çevirir ve imzayı o
+// kimlikleri taşıyan gövdeye karşı doğrular (cüzdan da o gövdeyi imzalamıştır). Adres olmayan
+// (hesap kimliği dahil), yazımı bozuk ya da başka ağa ait gönderen ve alıcı 400 ile reddedilir.
 func (api *APIServer) handleSubmitTx(w http.ResponseWriter, r *http.Request) {
 	if api.Mempool == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "işlem kabulü kapalı"})
@@ -696,13 +775,18 @@ func (api *APIServer) handleSubmitTx(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxTxBodyBytes)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	var tx core.Transaction
-	if err := dec.Decode(&tx); err != nil {
+	var view apitx.Tx
+	if err := dec.Decode(&view); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz işlem gövdesi"})
 		return
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "gövdede tek işlem olmalı"})
+		return
+	}
+	tx, err := view.ToCore(api.network())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	id, err := api.Mempool.Add(tx)
@@ -752,19 +836,18 @@ func (api *APIServer) handleTxPolicy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "işlem kabulü kapalı"})
 		return
 	}
-	address := r.URL.Query().Get("address")
-	if !crypto.IsValidAddress(address) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz veya eksik address parametresi"})
+	id, addr, ok := api.addressParam(w, r)
+	if !ok {
 		return
 	}
-	p, err := api.Mempool.Policy(address)
+	p, err := api.Mempool.Policy(id)
 	if err != nil {
-		api.log.Error("işlem politikası okunamadı", "address", address, "err", err)
+		api.log.Error("işlem politikası okunamadı", "address", addr, "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "iç hata"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"address":               address,
+		"address":               addr,
 		"tip_height":            p.TipHeight,
 		"next_nonce":            p.NextNonce,
 		"min_fee":               p.MinFee,

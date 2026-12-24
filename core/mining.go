@@ -39,8 +39,8 @@ type Template struct {
 // NewTemplate işlemleri ucun durumuna göre doğrular, geçersizleri ayıklar, madenci ödülünü
 // ekler ve kazılacak bloğu kurar. Okuma kilidiyle çalışır.
 func (bc *Blockchain) NewTemplate(transactions []Transaction, minerAddress string) (*Template, error) {
-	if !crypto.IsValidAddress(minerAddress) {
-		return nil, fmt.Errorf("%w: madenci adresi", ErrBadReceiver)
+	if !crypto.IsValidAccountID(minerAddress) {
+		return nil, fmt.Errorf("%w: madencinin hesap kimliği", ErrBadReceiver)
 	}
 	bc.mu.RLock()
 	defer bc.mu.RUnlock()

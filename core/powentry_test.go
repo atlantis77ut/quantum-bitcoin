@@ -305,7 +305,7 @@ func TestCheckedHeaderOrder(t *testing.T) {
 // edilir.
 func TestAcceptIdentityFirst(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	g := genesisOf(t, bc)
 	good := blockOn(t, bc, g, miner)
 
@@ -380,12 +380,12 @@ func TestAcceptIdentityFirst(t *testing.T) {
 func TestPrePoWRejectionsChangeNothing(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob := newKey(t), newKey(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	g := genesisOf(t, bc)
 	a1 := blockOn(t, bc, g, miner)
 	mustAccept(t, bc, a1)
 	// Durum kuralını çiğneyen blok saklanır ve geçersiz işaretlenir: çocukları ebeveynden reddedilir.
-	inv := blockOn(t, bc, a1, miner, signedTx(t, alice, bob.Address, Coin, 1))
+	inv := blockOn(t, bc, a1, miner, signedTx(t, alice, bob.AccountID, Coin, 1))
 	if err := bc.AcceptBlock(inv); !errors.Is(err, ErrInsufficientBal) {
 		t.Fatalf("bakiyesiz harcama: %v, beklenen ErrInsufficientBal", err)
 	}
@@ -449,7 +449,7 @@ func TestPrePoWRejectionsChangeNothing(t *testing.T) {
 // yükseklik tohumu belirler: başka dönemin tablosuyla kazılmış blok yanıtı alamaz.
 func TestOrphanNeedsPoW(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	g := genesisOf(t, bc)
 	a1 := blockOn(t, bc, g, miner)
 	a2 := blockOn(t, bc, a1, miner)
@@ -519,7 +519,7 @@ func TestOrphanNeedsPoW(t *testing.T) {
 // TestOrphanEasierThanFloorRejected sabitler.
 func TestCheckOrphanHeader(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	g := genesisOf(t, bc)
 	a2 := blockOn(t, bc, blockOn(t, bc, g, miner), miner)
 
@@ -650,7 +650,7 @@ func TestHeaderPathsCheckOrder(t *testing.T) {
 // yazmaz. Ebeveyni uç olmayan blok bayattır: iş ispatı denetlenmeden ErrStaleTemplate alır.
 func TestSubmitBlockCheckOrder(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	g := genesisOf(t, bc)
 	inflated := coinbaseTo(miner)
 	inflated.Amount++

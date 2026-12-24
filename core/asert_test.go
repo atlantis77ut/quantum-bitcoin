@@ -170,7 +170,7 @@ func TestASERTOnChain(t *testing.T) {
 	p := asertParams()
 	clock := int64(1_900_000_000)
 	a := newChainWith(t, p, &clock)
-	mine(t, a, 150, newKey(t).Address) // ~2 sn'de bir blok: takvimin çok önünde
+	mine(t, a, 150, newKey(t).AccountID) // ~2 sn'de bir blok: takvimin çok önünde
 	tip := tipBlock(t, a)
 	start, _ := TargetFromBits(p.Bits)
 	cur, _ := TargetFromBits(tip.Bits)
@@ -182,7 +182,7 @@ func TestASERTOnChain(t *testing.T) {
 	}
 
 	// Ucun beklenenden kolay hedefiyle kazılmış blok: ucuz ret, önbellek ve gövde kontrolü yok.
-	cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).Address, Amount: BlockSubsidy(tip.Index+1, p), IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)}
+	cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).AccountID, Amount: BlockSubsidy(tip.Index+1, p), IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)}
 	easy := &Block{Index: tip.Index + 1, Timestamp: a.now(), Transactions: []Transaction{cb}, PrevHash: tip.Hash}
 	easy.Transactions[0].Nonce = uint64(easy.Index)
 	if err := easy.MineBlock(p, p.Bits); err != nil {
@@ -352,7 +352,7 @@ func TestASERTDifficultyGates(t *testing.T) {
 	p := asertParams()
 	clock := int64(1_900_000_000)
 	a := newChainWith(t, p, &clock)
-	mine(t, a, 400, newKey(t).Address) // takvimin çok önünde: hedef başlangıçtan çok zor
+	mine(t, a, 400, newKey(t).AccountID) // takvimin çok önünde: hedef başlangıçtan çok zor
 	tip := tipBlock(t, a)
 	start, _ := TargetFromBits(p.Bits)
 	next, _ := TargetFromBits(a.Bits())
@@ -361,7 +361,7 @@ func TestASERTDifficultyGates(t *testing.T) {
 	}
 
 	orphan := func(bits uint32) *Block {
-		cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).Address, Amount: 1, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize), Nonce: uint64(tip.Index + 5)}
+		cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).AccountID, Amount: 1, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize), Nonce: uint64(tip.Index + 5)}
 		b := &Block{Index: tip.Index + 5, Timestamp: a.now(), Transactions: []Transaction{cb},
 			PrevHash: strings.Repeat("ab", 32)}
 		if err := b.MineBlock(p, bits); err != nil {
@@ -389,7 +389,7 @@ func TestASERTDifficultyGates(t *testing.T) {
 	}
 
 	// AddBlock'un izlediği yol (AcceptBlock kapısı yok): precheck yanlış hedefi reddeder.
-	bad := blockOn(t, a, tip, newKey(t).Address)
+	bad := blockOn(t, a, tip, newKey(t).AccountID)
 	bad.Bits = p.Bits
 	regrind(bad)
 	a.mu.Lock()
@@ -406,10 +406,10 @@ func TestASERTAnchorPerBranch(t *testing.T) {
 	p := asertParams()
 	clock := int64(1_900_000_000)
 	a := newChainWith(t, p, &clock)
-	mine(t, a, 3, newKey(t).Address)
+	mine(t, a, 3, newKey(t).AccountID)
 	g, _ := a.BlockByHash(a.main[0])
 	clock += 5000 // rakip 1. blok çok daha geç
-	alt := blockOn(t, a, g, newKey(t).Address)
+	alt := blockOn(t, a, g, newKey(t).AccountID)
 	mustAccept(t, a, alt)
 	main1, _ := a.BlockByHash(a.main[1])
 	a.mu.RLock()
@@ -418,7 +418,7 @@ func TestASERTAnchorPerBranch(t *testing.T) {
 	if ea.AnchorTime != alt.Timestamp || em.AnchorTime != main1.Timestamp || ea.AnchorTime == em.AnchorTime {
 		t.Fatalf("çapa zamanları: rakip %d/%d, ana %d/%d", ea.AnchorTime, alt.Timestamp, em.AnchorTime, main1.Timestamp)
 	}
-	alt2 := blockOn(t, a, alt, newKey(t).Address)
+	alt2 := blockOn(t, a, alt, newKey(t).AccountID)
 	mustAccept(t, a, alt2)
 	want := p.nextBits(alt2.Index, alt2.Timestamp, alt.Timestamp)
 	if got, err := a.BitsAfter(alt2.Hash); err != nil || got != want {

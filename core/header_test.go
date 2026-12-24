@@ -87,7 +87,7 @@ func TestMerkleRootProperties(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	txs := make([]Transaction, 5)
 	for i := range txs {
-		txs[i] = signedTx(t, alice, bob.Address, int64(i+1), uint64(i+1))
+		txs[i] = signedTx(t, alice, bob.AccountID, int64(i+1), uint64(i+1))
 	}
 	seen := map[[32]byte]int{}
 	for n := 1; n <= len(txs); n++ {
@@ -127,8 +127,8 @@ func TestEveryFieldIsCommitted(t *testing.T) {
 	base := &Block{Version: BlockVersion, Index: 7, Timestamp: 1000, Bits: 0x1f00ffff, Nonce: 3,
 		PrevHash: strings.Repeat("11", 32),
 		Transactions: []Transaction{
-			{Sender: CoinbaseSender, Receiver: bob.Address, Amount: testReward, Nonce: 7, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)},
-			signedTxFee(t, alice, bob.Address, Coin, 5, 1),
+			{Sender: CoinbaseSender, Receiver: bob.AccountID, Amount: testReward, Nonce: 7, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)},
+			signedTxFee(t, alice, bob.AccountID, Coin, 5, 1),
 		}}
 	base.MerkleRoot = base.ComputeMerkleRoot()
 	h0 := base.CalculateHash()
@@ -152,8 +152,8 @@ func TestEveryFieldIsCommitted(t *testing.T) {
 
 	r0 := base.ComputeMerkleRoot()
 	txMut := map[string]func(tx *Transaction){
-		"Sender":       func(tx *Transaction) { tx.Sender = bob.Address },
-		"Receiver":     func(tx *Transaction) { tx.Receiver = alice.Address },
+		"Sender":       func(tx *Transaction) { tx.Sender = bob.AccountID },
+		"Receiver":     func(tx *Transaction) { tx.Receiver = alice.AccountID },
 		"Amount":       func(tx *Transaction) { tx.Amount++ },
 		"Fee":          func(tx *Transaction) { tx.Fee++ },
 		"ExpiryHeight": func(tx *Transaction) { tx.ExpiryHeight++ },
@@ -230,9 +230,9 @@ func TestBodyErrorIsCached(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
 	tx.Signature = flipFirst(tx.Signature)
-	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx}) // kök bozuk imzayı kapsıyor
+	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx}) // kök bozuk imzayı kapsıyor
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("ilk ret: %v", err)
 	}
@@ -247,9 +247,9 @@ func TestWrongParentRejectedBeforeSignatures(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
 	tx.Signature = flipFirst(tx.Signature)
-	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx})
+	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx})
 	b.PrevHash = strings.Repeat("ab", 32)
 	mineAt(t, bc, b)
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrBadPrevHash) {
@@ -277,12 +277,13 @@ func TestSchemaVersion(t *testing.T) {
 		t.Fatalf("şemasız dizin açıldı: %v", err)
 	}
 
-	// Şema iş ispatı Autolykos v2'ye geçerken arttı (docs/MAINNET-ONCESI.md madde 7, A2b): SHA256d ile
-	// kazılmış zincirin dizini (şema 13) açılmaz. Sürüm burada elle yazılıdır.
-	if v := schemaVersion; v != "14" {
-		t.Fatalf("şema sürümü %q, beklenen 14", v)
+	// Şema iş ispatı Autolykos v2'ye geçerken (docs/MAINNET-ONCESI.md madde 7, A2b: şema 13 açılmaz)
+	// ve hesap kimliği eski adresin yerini alırken (madde 8: defter anahtarları ve işlem gövdeleri
+	// değişti, şema 14 açılmaz) arttı. Sürüm burada elle yazılıdır.
+	if v := schemaVersion; v != "15" {
+		t.Fatalf("şema sürümü %q, beklenen 15", v)
 	}
-	for _, old := range []string{"1", "13"} {
+	for _, old := range []string{"1", "13", "14"} {
 		dir2 := t.TempDir()
 		bc2, err := NewBlockchain(dir2, testParams)
 		if err != nil {

@@ -69,8 +69,9 @@ func putBlockTxs(batch *leveldb.Batch, b *Block) error {
 // yazılır ve silinir; geri sarmada anahtarlar gövde okunmadan bu kayıttan silinir, böylece gövdesi
 // budanmış blok da geri sarılabilir. Yalnızca yazılan anahtarlar kaydedilir (sıfır değerli
 // coinbase'in hiç yazılmayan adres anahtarı yoktur; o yalnızca hiç geri sarılmayan genesis'tedir,
-// writeGenesis kayıt yazmaz). Dolu blokta (250 işlem: bir tx_ ve iki atx_ anahtarı) ~56 KB,
-// gövdenin (~1,8 MB) ~%3'üdür ve budamadan sonra da diskte kalır.
+// writeGenesis kayıt yazmaz). Dolu blokta (250 işlem: bir tx_ ve iki atx_ anahtarı; atx_ anahtarı
+// 66 karakterlik hesap kimliğini taşır) ~67 KB, gövdenin (~1,8 MB) ~%4'üdür ve budamadan sonra da
+// diskte kalır.
 const prefixIndexUndo = "iundo_"
 
 // indexUndoData bağlanan bloğun indeks anahtarlarının kaydıdır.

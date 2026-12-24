@@ -83,7 +83,7 @@ func mineFromPool(t *testing.T, bc *Blockchain, m *Mempool) *Block {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpl, err := bc.NewTemplate(txs, newKey(t).Address)
+	tpl, err := bc.NewTemplate(txs, newKey(t).AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,23 +107,23 @@ func TestMempoolAdmission(t *testing.T) {
 	exp := tip + bc.params.DefaultTxLifetime()
 	margin, horizon := MempoolExpiryMargin, bc.params.MaxTxLifetime()
 
-	badSig := mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 1)
+	badSig := mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 1)
 	badSig.Amount = 2 * Coin
 	for _, c := range []struct {
 		name string
 		tx   Transaction
 		want error
 	}{
-		{"sıfır tutar", mpTxExp(t, alice, bob.Address, 0, MempoolMinFee, 1, exp), ErrNonPositiveAmount},
-		{"negatif tutar", mpTxExp(t, alice, bob.Address, -1, MempoolMinFee, 1, exp), ErrNonPositiveAmount},
-		{"negatif ücret", mpTxExp(t, alice, bob.Address, Coin, -1, 1, exp), ErrNegativeFee},
-		{"düşük ücret", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee-1, 1, exp), ErrFeeTooLow},
-		{"tutar + ücret taşar", mpTxExp(t, alice, bob.Address, math.MaxInt64, MempoolMinFee, 1, exp), ErrOverflow},
-		{"yetersiz bakiye", mpTxExp(t, alice, bob.Address, 50*Coin, MempoolMinFee, 1, exp), ErrInsufficientBal},
-		{"onaylı nonce (replay)", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 0, exp), ErrBadNonce},
-		{"nonce boşluğu", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 2, exp), ErrNonceGap},
-		{"süre K'nin altında", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 1, tip+margin-1), ErrExpiryTooSoon},
-		{"süre ufkun ötesinde", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 1, tip+horizon+1), ErrExpiryTooFar},
+		{"sıfır tutar", mpTxExp(t, alice, bob.AccountID, 0, MempoolMinFee, 1, exp), ErrNonPositiveAmount},
+		{"negatif tutar", mpTxExp(t, alice, bob.AccountID, -1, MempoolMinFee, 1, exp), ErrNonPositiveAmount},
+		{"negatif ücret", mpTxExp(t, alice, bob.AccountID, Coin, -1, 1, exp), ErrNegativeFee},
+		{"düşük ücret", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee-1, 1, exp), ErrFeeTooLow},
+		{"tutar + ücret taşar", mpTxExp(t, alice, bob.AccountID, math.MaxInt64, MempoolMinFee, 1, exp), ErrOverflow},
+		{"yetersiz bakiye", mpTxExp(t, alice, bob.AccountID, 50*Coin, MempoolMinFee, 1, exp), ErrInsufficientBal},
+		{"onaylı nonce (replay)", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 0, exp), ErrBadNonce},
+		{"nonce boşluğu", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 2, exp), ErrNonceGap},
+		{"süre K'nin altında", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 1, tip+margin-1), ErrExpiryTooSoon},
+		{"süre ufkun ötesinde", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 1, tip+horizon+1), ErrExpiryTooFar},
 		{"geçersiz imza", badSig, ErrBadSignature},
 	} {
 		if _, err := m.Add(c.tx); !errors.Is(err, c.want) {
@@ -134,20 +134,20 @@ func TestMempoolAdmission(t *testing.T) {
 		t.Fatalf("reddedilen işlemler havuza girdi: %d", n)
 	}
 
-	first := mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 1, tip+margin) // K sınırı: kabul
+	first := mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 1, tip+margin) // K sınırı: kabul
 	mustAdd(t, m, first)
 	if _, err := m.Add(first); !errors.Is(err, ErrTxKnown) {
 		t.Fatalf("yinelenen işlem: %v", err)
 	}
-	mustAdd(t, m, mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 2, tip+horizon)) // ufuk sınırı: kabul
+	mustAdd(t, m, mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 2, tip+horizon)) // ufuk sınırı: kabul
 	// Kümülatif bakiye: 2 KUANT + ücretler havuzda, 48 KUANT artık yetmez.
-	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, 48*Coin, MempoolMinFee, 3)); !errors.Is(err, ErrInsufficientBal) {
+	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, 48*Coin, MempoolMinFee, 3)); !errors.Is(err, ErrInsufficientBal) {
 		t.Fatalf("kümülatif bakiye: %v", err)
 	}
 	if n := poolLen(t, m); n != 2 {
 		t.Fatalf("havuzda %d işlem, beklenen 2", n)
 	}
-	p, err := m.Policy(alice.Address)
+	p, err := m.Policy(alice.AccountID)
 	if err != nil || p.NextNonce != 3 || p.MinExpiryHeight != tip+margin || p.DefaultExpiryHeight != exp {
 		t.Fatalf("politika %+v, %v", p, err)
 	}
@@ -163,16 +163,16 @@ func TestMempoolTemplateOrderAndReplacement(t *testing.T) {
 	fund(t, bc, alice, 1)
 	fund(t, bc, carol, 1)
 
-	a1 := mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 1)
-	a2 := mpTx(t, bc, alice, bob.Address, Coin, 5000, 2)
-	c1 := mpTx(t, bc, carol, bob.Address, Coin, 3000, 1)
+	a1 := mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 1)
+	a2 := mpTx(t, bc, alice, bob.AccountID, Coin, 5000, 2)
+	c1 := mpTx(t, bc, carol, bob.AccountID, Coin, 3000, 1)
 	for _, tx := range []Transaction{a1, a2, c1} {
 		mustAdd(t, m, tx)
 	}
-	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, Coin, 1999, 1)); !errors.Is(err, ErrReplaceFee) {
+	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, Coin, 1999, 1)); !errors.Is(err, ErrReplaceFee) {
 		t.Fatalf("yetersiz artışla yer değiştirme: %v", err)
 	}
-	a1x := mpTx(t, bc, alice, bob.Address, Coin, 2000, 1)
+	a1x := mpTx(t, bc, alice, bob.AccountID, Coin, 2000, 1)
 	mustAdd(t, m, a1x)
 
 	txs, err := m.Select(MaxTxPerBlock)
@@ -193,7 +193,7 @@ func TestMempoolTemplateOrderAndReplacement(t *testing.T) {
 	if len(b.Transactions) != 4 {
 		t.Fatalf("blokta %d işlem, beklenen coinbase + 3", len(b.Transactions))
 	}
-	if got := mustBalance(t, bc, bob.Address); got != 3*Coin {
+	if got := mustBalance(t, bc, bob.AccountID); got != 3*Coin {
 		t.Fatalf("alıcı bakiyesi %d", got)
 	}
 	if n := poolLen(t, m); n != 0 {
@@ -208,22 +208,22 @@ func TestMempoolReplacementDropsUnaffordable(t *testing.T) {
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1) // 50 KUANT
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 20*Coin, MempoolMinFee, 1))
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 20*Coin, MempoolMinFee, 2))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 20*Coin, MempoolMinFee, 1))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 20*Coin, MempoolMinFee, 2))
 	before := inventory(t, m)
 	gen := m.gen
 	// Eski ücret 1.000 → artış 1.000; düşecek nonce 2'nin ücreti 1.000: gereken 3.000.
-	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, 40*Coin, 3*MempoolMinFee-1, 1)); !errors.Is(err, ErrReplaceFee) {
+	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, 40*Coin, 3*MempoolMinFee-1, 1)); !errors.Is(err, ErrReplaceFee) {
 		t.Fatalf("düşenleri karşılamayan ücret: %v", err)
 	}
 	if got := inventory(t, m); len(got) != 2 || got[0] != before[0] || got[1] != before[1] || m.gen != gen {
 		t.Fatalf("reddedilen yer değiştirme havuzu değiştirdi: %v", got)
 	}
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 40*Coin, 3*MempoolMinFee, 1))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 40*Coin, 3*MempoolMinFee, 1))
 	if n := poolLen(t, m); n != 1 {
 		t.Fatalf("havuzda %d işlem, beklenen 1", n)
 	}
-	if p, err := m.Policy(alice.Address); err != nil || p.NextNonce != 2 {
+	if p, err := m.Policy(alice.AccountID); err != nil || p.NextNonce != 2 {
 		t.Fatalf("politika %+v, %v", p, err)
 	}
 }
@@ -235,17 +235,17 @@ func TestMempoolReplacementPaysOnlyDropped(t *testing.T) {
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1) // 50 KUANT
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 10*Coin, MempoolMinFee, 1))
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 10*Coin, 2*MempoolMinFee, 2))
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 20*Coin, 7*MempoolMinFee, 3))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 10*Coin, MempoolMinFee, 1))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 10*Coin, 2*MempoolMinFee, 2))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 20*Coin, 7*MempoolMinFee, 3))
 	// Düşüş yok: nonce 2'nin artışı 1.000 → 3.000 yeter.
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 10*Coin, 3*MempoolMinFee, 2))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 10*Coin, 3*MempoolMinFee, 2))
 	// nonce 1 → 25 KUANT: 1+2 (35 KUANT) kalır, 3 (20 KUANT) düşer. Gereken 2.000 + 7.000.
-	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, 25*Coin, 9*MempoolMinFee-1, 1)); !errors.Is(err, ErrReplaceFee) {
+	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, 25*Coin, 9*MempoolMinFee-1, 1)); !errors.Is(err, ErrReplaceFee) {
 		t.Fatalf("kısmi düşüş, yetersiz ücret: %v", err)
 	}
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, 25*Coin, 9*MempoolMinFee, 1))
-	if p, err := m.Policy(alice.Address); err != nil || p.NextNonce != 3 {
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 25*Coin, 9*MempoolMinFee, 1))
+	if p, err := m.Policy(alice.AccountID); err != nil || p.NextNonce != 3 {
 		t.Fatalf("politika %+v, %v (beklenen nonce 2 kalır, 3 düşer)", p, err)
 	}
 }
@@ -258,12 +258,12 @@ func TestMempoolReplacementLargeDroppedFee(t *testing.T) {
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
-	big := mustBalance(t, bc, alice.Address) - 2*Coin - 2*MempoolMinFee
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 1))
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, big, 2))
+	big := mustBalance(t, bc, alice.AccountID) - 2*Coin - 2*MempoolMinFee
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 1))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, big, 2))
 	// nonce 1'i bakiyeyi tüketecek biçimde değiştirmek nonce 2'yi düşürür: gereken 2.000 + big,
 	// gönderilen big bunun altında kalır.
-	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, 2*Coin, big, 1)); !errors.Is(err, ErrReplaceFee) {
+	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, 2*Coin, big, 1)); !errors.Is(err, ErrReplaceFee) {
 		t.Fatalf("bakiyeyi aşan gereken ücret: %v", err)
 	}
 	if _, ok := replaceFee(math.MaxInt64); ok {
@@ -279,28 +279,28 @@ func TestMempoolReplacementLimit(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
 	fee := MempoolMinFee
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, fee, 1))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, fee, 1))
 	for i := 1; i <= MempoolMaxReplacements; i++ {
 		need, _ := replaceFee(fee)
 		fee = need
-		mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, fee, 1))
+		mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, fee, 1))
 		if i == MempoolMaxReplacements/2 { // boş blok: uç değişir, sayaç korunmalı
-			if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+			if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	need, _ := replaceFee(fee)
-	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, Coin, need, 1)); !errors.Is(err, ErrReplaceLimit) {
+	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, Coin, need, 1)); !errors.Is(err, ErrReplaceLimit) {
 		t.Fatalf("%d. yer değiştirme: %v, beklenen ErrReplaceLimit", MempoolMaxReplacements+1, err)
 	}
-	if _, err := m.Add(mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 2)); err != nil {
+	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 2)); err != nil {
 		t.Fatalf("sonraki nonce kotadan etkilenmemeli: %v", err)
 	}
 	mineFromPool(t, bc, m) // yuvalar onaylanır, sayaç havuzla birlikte gider
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 3))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 3))
 	need, _ = replaceFee(MempoolMinFee)
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, need, 3))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, need, 3))
 }
 
 // Süresi dolan işlem uç+1'e göre düşer ve gönderenin sonraki işlemleri de onunla düşer.
@@ -310,10 +310,10 @@ func TestMempoolExpiryDropsDependents(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
 	tip := tipBlock(t, bc).Index
-	mustAdd(t, m, mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 1, tip+MempoolExpiryMargin))
-	mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 2))
+	mustAdd(t, m, mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 1, tip+MempoolExpiryMargin))
+	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 2))
 
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	mine(t, bc, int(MempoolExpiryMargin)-1, miner) // uç+1 = son kullanma yüksekliği: hâlâ geçerli
 	if n := poolLen(t, m); n != 2 {
 		t.Fatalf("süresi dolmamış işlemler düştü: %d", n)
@@ -332,14 +332,14 @@ func TestMempoolReorgResurrects(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
 	parent := tipBlock(t, bc)
-	tx := mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 1)
+	tx := mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 1)
 	mustAdd(t, m, tx)
 	mineFromPool(t, bc, m)
 	if n := poolLen(t, m); n != 0 {
 		t.Fatalf("kazılan işlem havuzda: %d", n)
 	}
 
-	side := extend(t, bc, parent, 2, newKey(t).Address)
+	side := extend(t, bc, parent, 2, newKey(t).AccountID)
 	mustAccept(t, bc, side...)
 	if bc.TipHash() != side[1].Hash {
 		t.Fatal("rakip dal benimsenmedi")
@@ -349,8 +349,8 @@ func TestMempoolReorgResurrects(t *testing.T) {
 		t.Fatalf("düşen işlem havuza dönmedi: %d işlem, %v", len(txs), err)
 	}
 
-	withTx := blockOn(t, bc, parent, newKey(t).Address, tx)
-	again := append([]*Block{withTx}, extend(t, bc, withTx, 2, newKey(t).Address)...)
+	withTx := blockOn(t, bc, parent, newKey(t).AccountID, tx)
+	again := append([]*Block{withTx}, extend(t, bc, withTx, 2, newKey(t).AccountID)...)
 	mustAccept(t, bc, again...)
 	if bc.TipHash() != again[2].Hash {
 		t.Fatal("işlemi içeren dal benimsenmedi")
@@ -370,17 +370,17 @@ func TestMempoolEviction(t *testing.T) {
 	for _, kp := range []*crypto.KeyPair{alice, bob, carol} {
 		fund(t, bc, kp, 1)
 	}
-	mustAdd(t, m, mpTx(t, bc, alice, dest.Address, Coin, 2000, 1))
-	a2 := mpTx(t, bc, alice, dest.Address, Coin, 1500, 2)
+	mustAdd(t, m, mpTx(t, bc, alice, dest.AccountID, Coin, 2000, 1))
+	a2 := mpTx(t, bc, alice, dest.AccountID, Coin, 1500, 2)
 	mustAdd(t, m, a2)
-	mustAdd(t, m, mpTx(t, bc, bob, dest.Address, Coin, 5000, 1))
+	mustAdd(t, m, mpTx(t, bc, bob, dest.AccountID, Coin, 5000, 1))
 
 	for _, fee := range []int64{MempoolMinFee, 1500} { // en düşük kuyruk 1500: eşit ücret yetmez
-		if _, err := m.Add(mpTx(t, bc, carol, dest.Address, Coin, fee, 1)); !errors.Is(err, ErrMempoolFull) {
+		if _, err := m.Add(mpTx(t, bc, carol, dest.AccountID, Coin, fee, 1)); !errors.Is(err, ErrMempoolFull) {
 			t.Fatalf("ücret %d: %v, beklenen ErrMempoolFull", fee, err)
 		}
 	}
-	mustAdd(t, m, mpTx(t, bc, carol, dest.Address, Coin, 1600, 1))
+	mustAdd(t, m, mpTx(t, bc, carol, dest.AccountID, Coin, 1600, 1))
 	if n := poolLen(t, m); n != 3 {
 		t.Fatalf("havuzda %d işlem, beklenen 3", n)
 	}
@@ -406,9 +406,9 @@ func TestMempoolInventory(t *testing.T) {
 	alice, carol, bob := newKey(t), newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
 	fund(t, bc, carol, 1)
-	a1 := mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, 1)
-	a2 := mpTx(t, bc, alice, bob.Address, Coin, 5000, 2)
-	c1 := mpTx(t, bc, carol, bob.Address, Coin, 3000, 1)
+	a1 := mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, 1)
+	a2 := mpTx(t, bc, alice, bob.AccountID, Coin, 5000, 2)
+	c1 := mpTx(t, bc, carol, bob.AccountID, Coin, 3000, 1)
 	for _, tx := range []Transaction{a1, a2, c1} {
 		mustAdd(t, m, tx)
 	}
@@ -425,7 +425,7 @@ func TestMempoolInventory(t *testing.T) {
 			t.Fatalf("envanter sırası %d yanlış", i)
 		}
 	}
-	u := mpTx(t, bc, bob, alice.Address, Coin, MempoolMinFee, 1)
+	u := mpTx(t, bc, bob, alice.AccountID, Coin, MempoolMinFee, 1)
 	unknown := u.ID()
 	missing := m.Missing([]string{a1.ID(), "zz", unknown, unknown, "ABC"})
 	if len(missing) != 1 || missing[0] != unknown {

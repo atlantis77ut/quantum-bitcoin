@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 
 	"quantum-bitcoin/crypto"
@@ -14,7 +15,8 @@ import (
 // döner. Betiğin ürettiği dosyalar testdata altındadır (TestGenesisVectorFiles); buradaki
 // sabitler elle yazılır ve betikle birlikte yeniden üretilmez. hash blok kimliğidir (başlığın SHA256d
 // özeti), hit iş ispatıdır (Autolykos v2 isabeti, yükseklik 0); nonce'lar betiğin 0'dan başlayarak
-// bulduğu ilk geçerli değerlerdir (madde 7, A2b: genesis'ler Autolykos v2 ile yeniden kazıldı).
+// bulduğu ilk geçerli değerlerdir (madde 7, A2b: genesis'ler Autolykos v2 ile yeniden kazıldı; adres
+// biçimi değişikliğinde, 2026-12-24, alıcı hesap kimliği olduğu için bir kez daha).
 var genesisVectors = []struct {
 	p        *Params
 	receiver string
@@ -26,21 +28,21 @@ var genesisVectors = []struct {
 }{
 	{
 		p:        RegtestParams,
-		receiver: "QBTC4e6964f9e432957c47b419629131c28aea8f3e6e",
-		txid:     "63a8d5fbe5f111b7aca94c3cac5210d99d4765b98924229404a3f9a57ddb554b",
-		merkle:   "82ab1a2dd38881206fbdbf76cc3c03a76694e3994d6a4c2241d3d3068f4d5d72",
-		nonce:    8,
-		hash:     "1d1ac86e67c7bce3d53e9b83eb2bb8a9eda21a8e46874712034e604a4ac4c2a5",
-		hit:      "088d1106969c03e0e875ca91b3f64cfd65cdea9f2861e3609bfebb87cdb08d17",
+		receiver: "014e6964f9e432957c47b419629131c28aea8f3e6ecccbed9892f3b981f5e41074",
+		txid:     "3506b150698e094a0731bd2d971afba20931211c2342eef89fc11dfe8a567dcf",
+		merkle:   "3061a335b80b0e6fc1c7153021f2d8aca2b6becf4f0a549933e83d412449e965",
+		nonce:    25,
+		hash:     "6e39d104ec1abc4880af2570b710e2c6e076a7dd20f42fc1c3686bf5224362bc",
+		hit:      "09294dfacf6de7f5f906f1b439f40eb254c058d5c161faf62c355281752ab60a",
 	},
 	{
 		p:        TestnetParams,
-		receiver: "QBTCd3a378937e0e43e9baf18c21b24dd539e398f1bf",
-		txid:     "239630bf032f8b41f44ee5bac43d6b4026bf4acd9995fe6d9f13e5001c7789ed",
-		merkle:   "9329198a9da4c1a5ca1e84fd22da73c0d1ae5ad091cc8ea6ebf8f00996a2db45",
-		nonce:    31135,
-		hash:     "115ee75cfd0e4ab13498244a5d9f6a2ee9fd972706cf04b6a7f0254c272d07e2",
-		hit:      "0000224589fde8a3f230d7935616d9531f3a85fba22d6adc0ff95024b22bfa5d",
+		receiver: "0117b6cab076cad1dfa1d55a3484e9549ee20c7b71fdfad4d7846a91c7f68926e3",
+		txid:     "56c54993ce7246ee90578e8719e22655561fd6cc42418abf0e8d347f6f4a72a9",
+		merkle:   "dd8e596d4926981a55c9248a439a0a13171fe3710fa70a0be13eb10ba5dc97b8",
+		nonce:    26666,
+		hash:     "2ad551d94f71e350dd577e639f7a5d66a3698b6393166228564d6aa09f004996",
+		hit:      "00006b5cdb9804fb9277ee1bd050305ebaa551646cf8e2493b195256e26b03e5",
 	},
 }
 
@@ -76,8 +78,12 @@ func TestGenesisPinned(t *testing.T) {
 			if len(g.Transactions) != 1 || !cb.IsCoinbase || cb.Amount != 0 || cb.Fee != 0 {
 				t.Fatalf("genesis sıfır değerli tek coinbase değil: %+v", g.Transactions)
 			}
-			if cb.Receiver != v.receiver || !crypto.IsValidAddress(cb.Receiver) {
-				t.Fatalf("alıcı %q, beklenen %q (geçerli adres olmalı)", cb.Receiver, v.receiver)
+			if cb.Receiver != v.receiver || !crypto.IsValidAccountID(cb.Receiver) {
+				t.Fatalf("alıcı %q, beklenen %q (geçerli hesap kimliği olmalı)", cb.Receiver, v.receiver)
+			}
+			// Alıcı mesajın özetinden kurulur (tür baytı ‖ SHA-256(mesaj)), bir açık anahtardan değil.
+			if sum := sha256.Sum256([]byte(v.p.GenesisMessage)); cb.Receiver != "01"+hex.EncodeToString(sum[:]) {
+				t.Fatalf("alıcı %q mesajın özetinden kurulmamış", cb.Receiver)
 			}
 			if id := cb.ID(); id != v.txid {
 				t.Fatalf("coinbase kimliği %s, beklenen %s", id, v.txid)
@@ -153,8 +159,8 @@ func katTx() Transaction {
 		sig[i] = 0xAB
 	}
 	return Transaction{
-		Sender:       "QBTC" + "1111111111111111111111111111111111111111",
-		Receiver:     "QBTC" + "2222222222222222222222222222222222222222",
+		Sender:       "01" + strings.Repeat("11", 32),
+		Receiver:     "01" + strings.Repeat("22", 32),
 		Amount:       123456789,
 		Fee:          1000,
 		ExpiryHeight: 500000,
@@ -166,12 +172,12 @@ func katTx() Transaction {
 
 func TestTransactionKAT(t *testing.T) {
 	tx := katTx()
-	if id := tx.ID(); id != "f9ac5dab63d144232a87371c58c0795d67bfd7ba5ec573c2dcb0c708bb07765f" {
+	if id := tx.ID(); id != "c10b9ede6b18a8a8e83a805877dc944398859f9624e1b8482f2af3707d0a397d" {
 		t.Fatalf("işlem kimliği %s", id)
 	}
 	want := map[*Params]string{
-		RegtestParams: "c9b25fd62f2c7fe79c4b8005d708b208f6cb3c22e7512b1a4140eef1ce6e1e37",
-		TestnetParams: "0e5326701f89050661734344db085b262d6ab996061bc62f1923a999f7f55a8e",
+		RegtestParams: "250d5c50772ca6a058c3ff40af65a2f5425e36a9e1625f500b6f65dd66a69741",
+		TestnetParams: "e584b2f0c3e6064e38b6eb9a833ca1b608f0ee9fbb081373ba8ab02db3c66968",
 	}
 	for p, w := range want {
 		d, err := p.SigDomain()
@@ -188,7 +194,7 @@ func TestTransactionKAT(t *testing.T) {
 // İmza ağa ve genesis'e bağlıdır: başka ağın veya eski alan etiketlerinin imzası geçersizdir.
 func TestSignatureBoundToNetwork(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
-	tx := Transaction{Receiver: bob.Address, Amount: Coin, Fee: 7, ExpiryHeight: testExpiry, Nonce: 1}
+	tx := Transaction{Receiver: bob.AccountID, Amount: Coin, Fee: 7, ExpiryHeight: testExpiry, Nonce: 1}
 	if err := tx.Sign(alice, TestnetParams); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +248,7 @@ func TestNetworkWithoutGenesisRefused(t *testing.T) {
 		if _, err := NewGenesisBlock(p); !errors.Is(err, ErrNoGenesis) {
 			t.Fatalf("NewGenesisBlock: %v", err)
 		}
-		tx := Transaction{Receiver: bob.Address, Amount: Coin, ExpiryHeight: testExpiry, Nonce: 1}
+		tx := Transaction{Receiver: bob.AccountID, Amount: Coin, ExpiryHeight: testExpiry, Nonce: 1}
 		if err := tx.Sign(alice, p); !errors.Is(err, ErrNoGenesis) {
 			t.Fatalf("Sign: %v", err)
 		}

@@ -13,24 +13,24 @@ func TestValidTransfer(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 2) // 100 KUANT
 
-	b, err := bc.AddBlock([]Transaction{signedTx(t, alice, bob.Address, 30*Coin, 1)}, alice.Address)
+	b, err := bc.AddBlock([]Transaction{signedTx(t, alice, bob.AccountID, 30*Coin, 1)}, alice.AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(b.Transactions) != 2 {
 		t.Fatalf("blokta %d işlem, beklenen 2", len(b.Transactions))
 	}
-	if got := mustBalance(t, bc, alice.Address); got != (100-30)*Coin {
+	if got := mustBalance(t, bc, alice.AccountID); got != (100-30)*Coin {
 		t.Fatalf("alice bakiyesi %d (yeni coinbase henüz olgunlaşmamalı)", got)
 	}
-	if got := mustBalance(t, bc, bob.Address); got != 30*Coin {
+	if got := mustBalance(t, bc, bob.AccountID); got != 30*Coin {
 		t.Fatalf("bob bakiyesi %d", got)
 	}
-	if n, _ := bc.GetNonce(alice.Address); n != 1 {
+	if n, _ := bc.GetNonce(alice.AccountID); n != 1 {
 		t.Fatalf("alice nonce %d", n)
 	}
 	mature(t, bc)
-	if got := mustBalance(t, bc, alice.Address); got != (100-30+50)*Coin {
+	if got := mustBalance(t, bc, alice.AccountID); got != (100-30+50)*Coin {
 		t.Fatalf("olgunluktan sonra alice bakiyesi %d", got)
 	}
 }
@@ -41,18 +41,18 @@ func TestRejectsForgedTransactions(t *testing.T) {
 	alice, bob, mallory := newKey(t), newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
 
-	tampered := signedTx(t, alice, bob.Address, 1, 1)
+	tampered := signedTx(t, alice, bob.AccountID, 1, 1)
 	tampered.Amount = 50 // imzadan sonra tutar değiştirildi
 
-	stolen := signedTx(t, mallory, mallory.Address+"", 1, 1)
-	stolen.Sender = alice.Address // mallory kendi anahtarıyla alice adına imzalıyor
-	stolen.Receiver = bob.Address
+	stolen := signedTx(t, mallory, mallory.AccountID+"", 1, 1)
+	stolen.Sender = alice.AccountID // mallory kendi anahtarıyla alice adına imzalıyor
+	stolen.Receiver = bob.AccountID
 
-	unsigned := Transaction{Sender: alice.Address, Receiver: bob.Address, Amount: 10, Nonce: 1,
+	unsigned := Transaction{Sender: alice.AccountID, Receiver: bob.AccountID, Amount: 10, Nonce: 1,
 		ExpiryHeight: testExpiry, PublicKey: alice.PublicKey}
 
-	redirected := signedTx(t, alice, bob.Address, 10, 1)
-	redirected.Receiver = mallory.Address // alıcı imzadan sonra değiştirildi
+	redirected := signedTx(t, alice, bob.AccountID, 10, 1)
+	redirected.Receiver = mallory.AccountID // alıcı imzadan sonra değiştirildi
 
 	// Her sahtecilik belirli hatayla düşer; blok iş ispatı taşır (craftBlock), ret nedeni işlemdir.
 	// Başkasının adresi biçim denetiminde (açık anahtar göndericinin adresini vermiyor), diğerleri
@@ -71,7 +71,7 @@ func TestRejectsForgedTransactions(t *testing.T) {
 			if err := c.tx.VerifyStateless(testParams); !errors.Is(err, c.want) {
 				t.Fatalf("sahte işlem: %v, beklenen %v", err, c.want)
 			}
-			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address), c.tx})
+			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.AccountID), c.tx})
 			if err := bc.AcceptBlock(b); !errors.Is(err, c.want) {
 				t.Fatalf("sahte işlem içeren blok: %v, beklenen %v", err, c.want)
 			}
@@ -80,7 +80,7 @@ func TestRejectsForgedTransactions(t *testing.T) {
 			}
 		})
 	}
-	if got := mustBalance(t, bc, alice.Address); got != testReward {
+	if got := mustBalance(t, bc, alice.AccountID); got != testReward {
 		t.Fatalf("alice bakiyesi değişti: %d", got)
 	}
 }
@@ -90,10 +90,10 @@ func TestRejectsInvalidBlocks(t *testing.T) {
 	bc := newTestChain(t)
 	mallory := newKey(t)
 
-	bigCoinbase := coinbaseTo(mallory.Address)
+	bigCoinbase := coinbaseTo(mallory.AccountID)
 	bigCoinbase.Amount = testReward + 1 // fazla talep (para basma)
 
-	extraCoinbase := coinbaseTo(mallory.Address)
+	extraCoinbase := coinbaseTo(mallory.AccountID)
 
 	type invalidCase struct {
 		mk   func() *Block
@@ -102,56 +102,56 @@ func TestRejectsInvalidBlocks(t *testing.T) {
 	cases := map[string]invalidCase{
 		"şişirilmiş coinbase": {func() *Block { return craftBlock(t, bc, []Transaction{bigCoinbase}) }, ErrBadCoinbase},
 		"ikinci coinbase": {func() *Block {
-			return craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address), extraCoinbase})
+			return craftBlock(t, bc, []Transaction{coinbaseTo(mallory.AccountID), extraCoinbase})
 		}, ErrUnexpectedCoinbase},
 		"coinbase yok": {func() *Block { return craftBlock(t, bc, nil) }, ErrBadCoinbase},
 		"gövde başlıkla uyuşmuyor": {func() *Block {
-			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)})
+			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.AccountID)})
 			b.Transactions[0].Amount = 500
 			return b
 		}, ErrBadMerkleRoot},
 		"PoW yok": {func() *Block {
-			return withoutPoW(t, craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)}))
+			return withoutPoW(t, craftBlock(t, bc, []Transaction{coinbaseTo(mallory.AccountID)}))
 		}, ErrInsufficientPoW},
 		"PoW başka dönemin tohumuyla": {func() *Block {
-			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)})
+			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.AccountID)})
 			grindWrongSeed(bc.params, b, b.Index+bc.params.PowEpochBlocks)
 			return b
 		}, ErrInsufficientPoW},
 		"zorluk düşürülmüş": {func() *Block {
-			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)})
+			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.AccountID)})
 			if err := b.MineBlock(bc.params, easierThanLimitBits()); err != nil {
 				t.Fatal(err)
 			}
 			return b
 		}, ErrBadDifficulty},
 		"yanlış sürüm": {func() *Block {
-			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)})
+			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.AccountID)})
 			b.Version = 2
 			regrind(b) // MineBlock sürümü ezer; geçerli PoW ile yalnızca sürüm hatalı kalsın
 			return b
 		}, ErrBadVersion},
 		"coinbase nonce yükseklik değil": {func() *Block {
-			cb := coinbaseTo(mallory.Address)
+			cb := coinbaseTo(mallory.AccountID)
 			cb.Nonce = 99
 			return craftBlock(t, bc, []Transaction{cb})
 		}, ErrBadCoinbase},
 		"zaman geçmişte": {func() *Block {
 			prev, _ := bc.GetLatestBlock()
 			b := &Block{Index: prev.Index + 1, Timestamp: prev.Timestamp - 100,
-				Transactions: []Transaction{coinbaseTo(mallory.Address)}, PrevHash: prev.Hash}
+				Transactions: []Transaction{coinbaseTo(mallory.AccountID)}, PrevHash: prev.Hash}
 			mineAt(t, bc, b)
 			return b
 		}, ErrTimestampOld},
 		"zaman çok ileride": {func() *Block {
 			prev, _ := bc.GetLatestBlock()
 			b := &Block{Index: prev.Index + 1, Timestamp: bc.now() + MaxFutureDrift + 1000,
-				Transactions: []Transaction{coinbaseTo(mallory.Address)}, PrevHash: prev.Hash}
+				Transactions: []Transaction{coinbaseTo(mallory.AccountID)}, PrevHash: prev.Hash}
 			mineAt(t, bc, b)
 			return b
 		}, ErrTimestampFuture},
 		"yanlış önceki hash": {func() *Block {
-			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.Address)})
+			b := craftBlock(t, bc, []Transaction{coinbaseTo(mallory.AccountID)})
 			b.PrevHash = strings.Repeat("ab", 32)
 			mineAt(t, bc, b)
 			return b
@@ -166,7 +166,7 @@ func TestRejectsInvalidBlocks(t *testing.T) {
 		})
 	}
 	after, _ := bc.GetLatestBlock()
-	if after.Hash != before.Hash || mustBalance(t, bc, mallory.Address) != 0 {
+	if after.Hash != before.Hash || mustBalance(t, bc, mallory.AccountID) != 0 {
 		t.Fatal("reddedilen bloklar durumu değiştirdi")
 	}
 }
@@ -179,7 +179,7 @@ func TestFutureBlockAcceptedWhenClockCatchesUp(t *testing.T) {
 	prev, _ := bc.GetLatestBlock()
 	ts := bc.now() + MaxFutureDrift + 100
 	b := &Block{Index: prev.Index + 1, Timestamp: ts,
-		Transactions: []Transaction{coinbaseTo(miner.Address)}, PrevHash: prev.Hash}
+		Transactions: []Transaction{coinbaseTo(miner.AccountID)}, PrevHash: prev.Hash}
 	mineAt(t, bc, b)
 
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrTimestampFuture) {
@@ -218,17 +218,17 @@ func TestRejectsNonPositiveAmounts(t *testing.T) {
 	fund(t, bc, alice, 1)
 
 	for _, amt := range []int64{0, -1, math.MinInt64} {
-		tx := signedTx(t, alice, bob.Address, amt, 1)
+		tx := signedTx(t, alice, bob.AccountID, amt, 1)
 		if err := tx.VerifyStateless(testParams); !errors.Is(err, ErrNonPositiveAmount) {
 			t.Fatalf("tutar %d: hata %v", amt, err)
 		}
 		// Blok iş ispatı taşır (craftBlock); ret nedeni işlemin tutarıdır.
-		b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx})
+		b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx})
 		if err := bc.AcceptBlock(b); !errors.Is(err, ErrNonPositiveAmount) {
 			t.Fatalf("tutar %d: blok hatası %v, beklenen ErrNonPositiveAmount", amt, err)
 		}
 	}
-	if mustBalance(t, bc, alice.Address) != testReward || mustBalance(t, bc, bob.Address) != 0 {
+	if mustBalance(t, bc, alice.AccountID) != testReward || mustBalance(t, bc, bob.AccountID) != 0 {
 		t.Fatal("bakiyeler değişti")
 	}
 }
@@ -239,24 +239,24 @@ func TestRejectsDoubleSpendInSameBlock(t *testing.T) {
 	alice, bob, carol := newKey(t), newKey(t), newKey(t)
 	fund(t, bc, alice, 1) // 50
 
-	tx1 := signedTx(t, alice, bob.Address, 40*Coin, 1)
-	tx2 := signedTx(t, alice, carol.Address, 40*Coin, 2)
+	tx1 := signedTx(t, alice, bob.AccountID, 40*Coin, 1)
+	tx2 := signedTx(t, alice, carol.AccountID, 40*Coin, 2)
 
 	// Ağdan gelen blok: tamamı reddedilmeli.
-	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx1, tx2})
+	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx1, tx2})
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrInsufficientBal) {
 		t.Fatalf("çift harcamalı blok: hata %v", err)
 	}
 
 	// Yerel madencilik: ikinci işlem ayıklanmalı.
-	mined, err := bc.AddBlock([]Transaction{tx1, tx2}, bob.Address)
+	mined, err := bc.AddBlock([]Transaction{tx1, tx2}, bob.AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(mined.Transactions) != 2 {
 		t.Fatalf("blokta %d işlem, beklenen coinbase + 1", len(mined.Transactions))
 	}
-	if mustBalance(t, bc, alice.Address) != 10*Coin || mustBalance(t, bc, carol.Address) != 0 {
+	if mustBalance(t, bc, alice.AccountID) != 10*Coin || mustBalance(t, bc, carol.AccountID) != 0 {
 		t.Fatal("bakiyeler yanlış")
 	}
 }
@@ -267,20 +267,20 @@ func TestRejectsReplay(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 2)
 
-	tx := signedTx(t, alice, bob.Address, 10*Coin, 1)
-	if _, err := bc.AddBlock([]Transaction{tx}, bob.Address); err != nil {
+	tx := signedTx(t, alice, bob.AccountID, 10*Coin, 1)
+	if _, err := bc.AddBlock([]Transaction{tx}, bob.AccountID); err != nil {
 		t.Fatal(err)
 	}
-	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx})
+	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx})
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrBadNonce) {
 		t.Fatalf("replay: hata %v", err)
 	}
-	skip := signedTx(t, alice, bob.Address, 10*Coin, 5)
-	b = craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), skip})
+	skip := signedTx(t, alice, bob.AccountID, 10*Coin, 5)
+	b = craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), skip})
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrBadNonce) {
 		t.Fatalf("atlanan nonce: hata %v", err)
 	}
-	if got := mustBalance(t, bc, bob.Address); got != 10*Coin {
+	if got := mustBalance(t, bc, bob.AccountID); got != 10*Coin {
 		t.Fatalf("bob bakiyesi %d (coinbase'i henüz olgunlaşmamalı)", got)
 	}
 }
@@ -297,7 +297,7 @@ func TestRejectsTooManyTransactions(t *testing.T) {
 	bc := newTestChain(t)
 	m := newKey(t)
 	txs := make([]Transaction, MaxTxPerBlock+2)
-	txs[0] = coinbaseTo(m.Address)
+	txs[0] = coinbaseTo(m.AccountID)
 	b := craftBlock(t, bc, txs)
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrTooManyTx) {
 		t.Fatalf("hata %v", err)
@@ -313,7 +313,7 @@ func TestStatePersistsAcrossReopen(t *testing.T) {
 	}
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
-	if _, err := bc.AddBlock([]Transaction{signedTx(t, alice, bob.Address, 20*Coin, 1)}, alice.Address); err != nil {
+	if _, err := bc.AddBlock([]Transaction{signedTx(t, alice, bob.AccountID, 20*Coin, 1)}, alice.AccountID); err != nil {
 		t.Fatal(err)
 	}
 	tip, _ := bc.GetLatestBlock()
@@ -328,10 +328,10 @@ func TestStatePersistsAcrossReopen(t *testing.T) {
 	if err != nil || tip2.Hash != tip.Hash {
 		t.Fatalf("uç blok korunmadı: %v", err)
 	}
-	if mustBalance(t, bc2, alice.Address) != 30*Coin || mustBalance(t, bc2, bob.Address) != 20*Coin {
+	if mustBalance(t, bc2, alice.AccountID) != 30*Coin || mustBalance(t, bc2, bob.AccountID) != 20*Coin {
 		t.Fatal("bakiyeler korunmadı")
 	}
-	if n, _ := bc2.GetNonce(alice.Address); n != 1 {
+	if n, _ := bc2.GetNonce(alice.AccountID); n != 1 {
 		t.Fatalf("nonce korunmadı: %d", n)
 	}
 }
@@ -343,7 +343,7 @@ func TestRejectCache(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
 
-	bad := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), signedTx(t, alice, bob.Address, 999*Coin, 1)})
+	bad := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), signedTx(t, alice, bob.AccountID, 999*Coin, 1)})
 	if err := bc.AcceptBlock(bad); !errors.Is(err, ErrInsufficientBal) {
 		t.Fatalf("ilk ret: %v", err)
 	}
@@ -353,14 +353,14 @@ func TestRejectCache(t *testing.T) {
 
 	// Dürüst başlık + değiştirilmiş gövde: özet yalnızca başlığı kapsadığı için bu bloklar
 	// dürüst bloğun özetini taşır. Hiçbiri önbelleğe girmemeli; dürüst blok sonra kabul edilmeli.
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
-	good := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx})
-	extra := signedTx(t, alice, bob.Address, Coin, 2)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
+	good := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx})
+	extra := signedTx(t, alice, bob.AccountID, Coin, 2)
 	manyTxs := make([]Transaction, MaxTxPerBlock+2)
 	copy(manyTxs, good.Transactions)
 
 	bodies := map[string][]Transaction{
-		"farklı coinbase":    {coinbaseTo(alice.Address), tx},
+		"farklı coinbase":    {coinbaseTo(alice.AccountID), tx},
 		"fazladan işlem":     {good.Transactions[0], tx, extra},
 		"yer değiştirmiş":    {tx, good.Transactions[0]},
 		"çok fazla işlem":    manyTxs,

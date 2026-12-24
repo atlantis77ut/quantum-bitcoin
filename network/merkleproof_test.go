@@ -33,19 +33,19 @@ func TestMerkleProofEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bc.AddBlock(nil, alice.Address); err != nil {
+	if _, err := bc.AddBlock(nil, alice.AccountID); err != nil {
 		t.Fatal(err)
 	}
 	mineN(t, bc, int(core.RegtestParams.CoinbaseMaturity)) // ödül olgunlaşsın
 	var txs []core.Transaction
 	for nonce := uint64(1); nonce <= 2; nonce++ {
-		tx := core.Transaction{Receiver: bob.Address, Amount: core.Coin, ExpiryHeight: 1_000_000, Nonce: nonce}
+		tx := core.Transaction{Receiver: bob.AccountID, Amount: core.Coin, ExpiryHeight: 1_000_000, Nonce: nonce}
 		if err := tx.Sign(alice, core.RegtestParams); err != nil {
 			t.Fatal(err)
 		}
 		txs = append(txs, tx)
 	}
-	blk, err := bc.AddBlock(txs, bob.Address)
+	blk, err := bc.AddBlock(txs, bob.AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -189,7 +189,7 @@ class LaunchCommitTest(GuardTestCase):
     def test_launch_file_must_be_canonical_and_reproduce_the_vector(self):
         doc = json.loads(LAUNCH.decode("ascii"))
         reordered = json.dumps(dict(reversed(list(doc.items()))), indent=2).encode("ascii") + b"\n"
-        extra = json.dumps(dict(doc, receiver="QBTC" + "0" * 40), indent=2).encode("ascii") + b"\n"
+        extra = json.dumps(dict(doc, receiver="01" + "0" * 64), indent=2).encode("ascii") + b"\n"
         missing = json.dumps({k: v for k, v in doc.items() if k != "hash"}, indent=2).encode("ascii") + b"\n"
         cases = (
             ("CRLF lansman dosyası", {guard.LAUNCH_PATH: LAUNCH.replace(b"\n", b"\r\n")}, "CR karakteri"),
@@ -205,7 +205,7 @@ class LaunchCommitTest(GuardTestCase):
             ("başka nonce", {guard.LAUNCH_PATH: OTHER_NONCE}, "bağımsız betikten geçmedi: genesis isabeti"),
             ("başka özet", {guard.LAUNCH_PATH: LAUNCH.replace(GENESIS_HASH.encode("ascii"), b"0" * 64)},
              "bağımsız betikten geçmedi: hash: dosyada"),
-            ("vektörde başka alıcı", {guard.VECTOR_PATH: VECTOR.replace(b'"receiver": "QBTC', b'"receiver": "QBTD')},
+            ("vektörde başka alıcı", {guard.VECTOR_PATH: VECTOR.replace(b'"receiver": "01', b'"receiver": "02')},
              "bağımsız betikten geçmedi: receiver: dosyada"),
             ("vektör biçimi", {guard.VECTOR_PATH: json.dumps(json.loads(VECTOR.decode("ascii"))).encode("ascii") + b"\n"},
              "bağımsız betikten geçmedi: dosya betiğin üreteceği biçimde değil"),

@@ -10,6 +10,7 @@ Kuantuma dayanıklı imzalı, iş ispatı (PoW) tabanlı bir Layer-1 prototipi. 
 - **İş ispatı:** Autolykos v2 (Ergo'nun fonksiyonu) zincire özgü sabitlerle; tablo 2^26 eleman (2 GiB), tablo tohumu günde bir değişir. Blok kimliği 96 baytlık başlığın SHA256d özetidir; iş ispatı ondan ayrı denetlenir (isabet ≤ hedef). Zincire özgü sabitler hazır kazıcıları ve kiralama pazarını dışarıda bırakır; bu bir güvenlik önlemi değildir ([docs/GUVENLIK-VARSAYIMLARI.md](docs/GUVENLIK-VARSAYIMLARI.md)).
 - **Blok süresi:** 60 saniye. Zorluk her blokta ASERT ile ayarlanır (yarı ömür 2 saat).
 - **Emisyon:** premine yok. İlk 20.000 blokta doğrusal artan ödül, sonra blok başına 5 KUANT; 2.100.000 blokta bir yarılanma; blok başına 0,1 KUANT kuyruk ödülü. Kazım ödülü 240 blok sonra harcanabilir.
+- **Adresler:** Bech32m; ağ öneki (`kuant1…`, testnet `tkuant1…`, regtest `rkuant1…`) ve yazım denetimi taşır ([docs/CUZDAN.md](docs/CUZDAN.md), "Adres"). Zincire adres değil, gösterdiği hesap kimliği yazılır.
 - **İşlemler:** her işlemin zorunlu bir son kullanma yüksekliği vardır.
 - **Zincir seçimi:** en çok birikmiş iş.
 - **Depolama:** LevelDB; durum güncellemeleri atomik batch'lerle yazılır.
@@ -39,7 +40,7 @@ GPU kazıcısı için OpenCL geliştirme paketleri (ör. `ocl-icd-opencl-dev`, `
 ```bash
 ./qbtc -network regtest                  # yerel deneme ağı
 ./qbtc -network testnet -peer host:18001 # testnet, bir eşe bağlanarak
-./qbtc -network regtest -mine <adres>    # kazım; ödül <adres>'e
+./qbtc -network regtest -mine <adres>    # kazım; ödül <adres>'e (o ağın adresi, regtest'te rkuant1...)
 ./qbtc -gpu-list                         # OpenCL aygıtları (-tags opencl)
 ./qbtc -bench-hashrate 30s               # KuantBTC başlığında hashrate ölçümü
 ```
@@ -48,7 +49,7 @@ Varsayılan ağ testnet'tir. Bütün bayraklar: `./qbtc -h`. Veri dizini varsay�
 
 ## Cüzdan
 
-Komut satırı cüzdanı ayrı bir ikilidir; anahtarı bu bilgisayarda tutar ve işlemleri bir düğümün API'si üzerinden gönderir. **Bu sürüm yalnızca test ağlarında cüzdan açar** ve adreslerde yazım denetimi olmadığı için henüz kimseye önerilmez.
+Komut satırı cüzdanı ayrı bir ikilidir; anahtarı bu bilgisayarda tutar ve işlemleri bir düğümün API'si üzerinden gönderir. **Bu sürüm yalnızca test ağlarında cüzdan açar** ve bağımsız bir güvenlik incelemesinden geçmedi.
 
 ```bash
 go build -o qbtc-wallet ./cmd/qbtc-wallet
@@ -68,6 +69,7 @@ python3 -I scripts/genesis_vektor_test.py
 python3 -I scripts/lansman_commit_denetle_test.py
 python3 -I scripts/lansman_test.py
 python3 -I scripts/cuzdan_vektor.py
+python3 -I scripts/adres_vektor_test.py
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
@@ -79,6 +81,8 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biç
 | `core/` | Blok, zincir, bakiye defteri, zorluk, emisyon, mempool, lansman dosyası |
 | `crypto/` | ML-DSA-65 anahtarları ve açılış denetimi |
 | `wallet/`, `cmd/qbtc-wallet/` | Komut satırı cüzdanı: kitaplık ve ikili |
+| `address/` | Adres metni: Bech32m, ağ öneki, yazım denetimi |
+| `apitx/` | İşlemin HTTP API'sindeki görünümü (adresli) |
 | `network/` | HTTP API ve P2P |
 | `gpu/` | OpenCL kazıcısı ve çekirdek üreteci |
 | `scripts/` | Bağımsız vektör betikleri, ölçüm betikleri, lansman betiği |

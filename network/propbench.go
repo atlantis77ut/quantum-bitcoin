@@ -111,7 +111,7 @@ func NewPropFixture(dir string, txs int) (*PropFixture, error) {
 	maxPrefix := core.RegtestParams.CoinbaseMaturity + 200
 	var prefix []*core.Block
 	for {
-		bal, err := bc.GetBalance(sender.Address)
+		bal, err := bc.GetBalance(sender.AccountID)
 		if err != nil {
 			return nil, err
 		}
@@ -121,26 +121,26 @@ func NewPropFixture(dir string, txs int) (*PropFixture, error) {
 		if int64(len(prefix)) >= maxPrefix {
 			return nil, fmt.Errorf("önek %d blokta %d birim fonlayamadı (bakiye %d)", len(prefix), need, bal)
 		}
-		b, err := bc.AddBlock(nil, sender.Address)
+		b, err := bc.AddBlock(nil, sender.AccountID)
 		if err != nil {
 			return nil, err
 		}
 		prefix = append(prefix, b)
 	}
-	nonce, err := bc.GetNonce(sender.Address)
+	nonce, err := bc.GetNonce(sender.AccountID)
 	if err != nil {
 		return nil, err
 	}
 	expiry := int64(len(prefix)) + 1 + core.RegtestParams.DefaultTxLifetime()
 	list := make([]core.Transaction, txs)
 	for i := range list {
-		list[i] = core.Transaction{Receiver: recv.Address, Amount: amount, Fee: fee, ExpiryHeight: expiry,
+		list[i] = core.Transaction{Receiver: recv.AccountID, Amount: amount, Fee: fee, ExpiryHeight: expiry,
 			Nonce: nonce + uint64(i) + 1}
 		if err := list[i].Sign(sender, core.RegtestParams); err != nil {
 			return nil, err
 		}
 	}
-	b, err := bc.AddBlock(list, sender.Address)
+	b, err := bc.AddBlock(list, sender.AccountID)
 	if err != nil {
 		return nil, err
 	}

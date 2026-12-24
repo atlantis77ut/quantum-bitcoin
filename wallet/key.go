@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"quantum-bitcoin/address"
 	"quantum-bitcoin/core"
 	"quantum-bitcoin/crypto"
 )
@@ -50,12 +51,16 @@ func CheckNetwork(name string) error {
 }
 
 // Key açılmış bir cüzdandır: ana sır ve ondan türetilen ML-DSA-65 anahtarı (0 numaralı adres).
+// Hesabın iki yazımı vardır: id zincirdeki addır (hesap kimliği, crypto/account.go; işlemlere bu
+// yazılır ve imzalanır), address insanların gördüğü metindir (aynı kimlik, ağın öneki ve yazım
+// denetimiyle; address paketi). Cüzdan kullanıcıya yalnızca adresi gösterir.
 type Key struct {
 	network string
 	master  []byte
 	priv    *mldsa.PrivateKey
 	pub     []byte
-	address string
+	id      string
+	address address.Address
 }
 
 // NewKey işletim sisteminin rastgeleliğinden yeni bir ana sır üretir ve cüzdanı kurar.
@@ -87,9 +92,12 @@ func KeyFromMaster(network string, master []byte) (*Key, error) {
 	if len(pub) != crypto.PublicKeySize {
 		return nil, fmt.Errorf("açık anahtar %d bayt, beklenen %d", len(pub), crypto.PublicKeySize)
 	}
-	k := &Key{network: network, master: append([]byte(nil), master...), priv: priv, pub: pub}
-	k.address = crypto.AddressFromPublicKey(pub)
-	return k, nil
+	id := crypto.AccountIDFromPublicKey(pub)
+	text, err := address.Encode(network, id)
+	if err != nil {
+		return nil, fmt.Errorf("adres yazılamadı: %w", err)
+	}
+	return &Key{network: network, master: append([]byte(nil), master...), priv: priv, pub: pub, id: id, address: text}, nil
 }
 
 // accountSeed ana sırdan index numaralı adresin ML-DSA-65 tohumunu (FIPS 204 ξ, 32 bayt) türetir:
@@ -114,9 +122,16 @@ func (k *Key) Network() string {
 	return k.network
 }
 
-// Address cüzdanın adresidir.
-func (k *Key) Address() string {
+// Address cüzdanın adresidir: ağın önekini ve yazım denetimini taşıyan metin. Para almak için
+// verilen ve kullanıcıya gösterilen budur.
+func (k *Key) Address() address.Address {
 	return k.address
+}
+
+// AccountID adresin gösterdiği hesap kimliğidir: işlemlerde ve zincirde geçen ad. Kullanıcıya
+// gösterilmez; düğüme adres gönderilir (docs/CUZDAN.md, adres).
+func (k *Key) AccountID() string {
+	return k.id
 }
 
 // RecoveryCode ana sırrın kâğıda yazılan biçimidir (recovery.go). Kodu bilen parayı harcar.
@@ -163,7 +178,7 @@ func (k *Key) SignTx(tx *core.Transaction, p *core.Params) error {
 	if err != nil {
 		return err
 	}
-	tx.Sender = k.address
+	tx.Sender = k.id
 	tx.PublicKey = append([]byte(nil), k.pub...)
 	sig, err := k.priv.Sign(nil, tx.SigningBytes(domain), nil)
 	if err != nil {

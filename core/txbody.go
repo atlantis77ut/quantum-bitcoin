@@ -8,10 +8,12 @@ import (
 )
 
 // Hafif istemci (SPV) için işlem gövdesi ve tanık özeti. GET /merkleproof bir işlemin gövdesini
-// (~153 bayt) ve tanık özetini (32 bayt) verir; istemci kimliği TxIDFromParts ile kendisi
+// (~197 bayt) ve tanık özetini (32 bayt) verir; istemci kimliği TxIDFromParts ile kendisi
 // hesaplar, Merkle kanıtını kendi doğruladığı başlığın köküne karşı denetler ve gövdeyi
-// DecodeTxBody ile çözer. Bu dosyadaki çözücü uzlaşma yolunda kullanılmaz (blok ve havuz işlemleri
-// JSON'dan gelir); istemciler için başvuru uygulamasıdır.
+// DecodeTxBody ile çözer. Gövdedeki gönderen ve alıcı hesap kimliğidir (66 hex; adres metni
+// değil): gövde kanoniktir ve olduğu gibi verilir, istemci kimliği kendi ağının adresine kendisi
+// çevirir (address paketi). Bu dosyadaki çözücü uzlaşma yolunda kullanılmaz (blok ve havuz
+// işlemleri JSON'dan gelir); istemciler için başvuru uygulamasıdır.
 
 // ErrBadTxBody gövde baytlarının kanonik gövde düzenine (transaction.go) uymadığını söyler.
 var ErrBadTxBody = errors.New("geçersiz işlem gövdesi")
@@ -47,7 +49,7 @@ func TxIDFromParts(body []byte, witnessHash [32]byte) [32]byte {
 // DecodeTxBody kanonik gövdeyi tanıksız bir işleme çözer (PublicKey ve Signature boş kalır).
 // Katıdır: tam 8 alan, tamsayılar tam 8 bayt, coinbase işareti tam 1 bayt ve 0 ya da 1, artık
 // bayt yok; sonuç yeniden kodlandığında girdiyle bayt bayt aynı olmalıdır. Biçim denetimi yapar,
-// geçerlilik (adres, tutar, imza) denetlemez: hafif istemci zincirin geçerli olduğuna güvenir.
+// geçerlilik (hesap kimliği, tutar, imza) denetlemez: hafif istemci zincirin geçerli olduğuna güvenir.
 func DecodeTxBody(body []byte) (*Transaction, error) {
 	fields := make([][]byte, 0, txBodyFields)
 	rest := body

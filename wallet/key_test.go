@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"quantum-bitcoin/address"
 	"quantum-bitcoin/core"
 	"quantum-bitcoin/crypto"
 )
@@ -80,15 +81,23 @@ func TestKeyFromMaster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Address() != b.Address() || !crypto.IsValidAddress(a.Address()) {
+	if a.Address() != b.Address() || a.AccountID() != b.AccountID() || !crypto.IsValidAccountID(a.AccountID()) {
 		t.Fatalf("aynı ana sır iki adres verdi: %s, %s", a.Address(), b.Address())
+	}
+	// Adres, hesap kimliğinin cüzdanın ağındaki yazımıdır: çözülünce aynı kimliği verir, kimliğin
+	// kendisi değildir ve başka ağda çözülmez.
+	if id, err := address.Decode("regtest", string(a.Address())); err != nil || id != a.AccountID() || string(a.Address()) == a.AccountID() {
+		t.Fatalf("adres %s kimliğe çözülmedi: %q, %v", a.Address(), id, err)
+	}
+	if _, err := address.Decode("testnet", string(a.Address())); !errors.Is(err, address.ErrWrongNetwork) {
+		t.Fatalf("regtest cüzdanının adresi testnet'te çözüldü: %v", err)
 	}
 	// Ağ adı türetmeye girer: aynı ana sır başka ağda başka adrestir.
 	other, err := KeyFromMaster("testnet", master)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if other.Address() == a.Address() {
+	if other.Address() == a.Address() || other.AccountID() == a.AccountID() {
 		t.Fatal("aynı ana sır iki ağda aynı adresi verdi")
 	}
 	// Cüzdan ana sırrı kopyalar: çağıranın dilimi silinince cüzdan bozulmaz.
@@ -110,11 +119,11 @@ func TestKeyFromMaster(t *testing.T) {
 
 func TestSignTx(t *testing.T) {
 	k, other := testKey(t, "regtest"), testKey(t, "regtest")
-	tx := core.Transaction{Receiver: other.Address(), Amount: core.Coin, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1}
+	tx := core.Transaction{Receiver: other.AccountID(), Amount: core.Coin, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1}
 	if err := k.SignTx(&tx, core.RegtestParams); err != nil {
 		t.Fatal(err)
 	}
-	if tx.Sender != k.Address() || len(tx.PublicKey) != crypto.PublicKeySize || len(tx.Signature) != crypto.SignatureSize {
+	if tx.Sender != k.AccountID() || len(tx.PublicKey) != crypto.PublicKeySize || len(tx.Signature) != crypto.SignatureSize {
 		t.Fatalf("imzalı işlem eksik: gönderen %s, açık anahtar %d, imza %d", tx.Sender, len(tx.PublicKey), len(tx.Signature))
 	}
 	// Düğümün yolu (liboqs) imzayı kabul eder; imza ağa bağlıdır, başka ağın alanında geçmez.
@@ -142,7 +151,7 @@ func TestSignTx(t *testing.T) {
 	}
 
 	// Cüzdan yalnızca kendi ağının imza alanında imzalar.
-	wrong := core.Transaction{Receiver: other.Address(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1}
+	wrong := core.Transaction{Receiver: other.AccountID(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1}
 	if err := k.SignTx(&wrong, core.TestnetParams); !errors.Is(err, ErrNetworkMismatch) || wrong.Signature != nil {
 		t.Fatalf("başka ağın parametreleriyle imza: %v", err)
 	}
@@ -152,10 +161,13 @@ func TestSignTx(t *testing.T) {
 
 	// Düğümün reddedeceği işlem cüzdandan imzalı çıkmaz.
 	for name, bad := range map[string]core.Transaction{
-		"kendine transfer": {Receiver: k.Address(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1},
-		"sıfır tutar":      {Receiver: other.Address(), Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1},
-		"süresiz":          {Receiver: other.Address(), Amount: 1, Fee: core.MempoolMinFee, Nonce: 1},
+		"kendine transfer": {Receiver: k.AccountID(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1},
+		"sıfır tutar":      {Receiver: other.AccountID(), Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1},
+		"süresiz":          {Receiver: other.AccountID(), Amount: 1, Fee: core.MempoolMinFee, Nonce: 1},
 		"bozuk alıcı":      {Receiver: "QBTC00", Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1},
+		// İşlemde alıcı hesap kimliğidir: adres metni ve eski biçimli adres imzalanmaz.
+		"adres metni alıcı": {Receiver: string(other.Address()), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1},
+		"eski biçim alıcı":  {Receiver: "QBTC0000000000000000000000000000000000000000", Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1},
 	} {
 		if err := k.SignTx(&bad, core.RegtestParams); !errors.Is(err, ErrSignCheck) || bad.Signature != nil {
 			t.Errorf("%s: hata %v, imza %d bayt", name, err, len(bad.Signature))

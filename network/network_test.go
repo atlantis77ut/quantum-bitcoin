@@ -30,7 +30,7 @@ func TestBalanceEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bc.AddBlock(nil, kp.Address); err != nil {
+	if _, err := bc.AddBlock(nil, kp.AccountID); err != nil {
 		t.Fatal(err)
 	}
 	other, err := crypto.GenerateQuantumKeys()
@@ -38,7 +38,7 @@ func TestBalanceEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := int64(0); i < core.RegtestParams.CoinbaseMaturity; i++ { // coinbase olgunlaşsın
-		if _, err := bc.AddBlock(nil, other.Address); err != nil {
+		if _, err := bc.AddBlock(nil, other.AccountID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,10 +48,10 @@ func TestBalanceEndpoint(t *testing.T) {
 		method, url string
 		want        int
 	}{
-		{"GET", "/balance?address=" + kp.Address, http.StatusOK},
+		{"GET", "/balance?address=" + addrOf(t, kp.AccountID), http.StatusOK},
 		{"GET", "/balance", http.StatusBadRequest},
 		{"GET", "/balance?address=bal_x", http.StatusBadRequest},
-		{"POST", "/balance?address=" + kp.Address, http.StatusMethodNotAllowed},
+		{"POST", "/balance?address=" + addrOf(t, kp.AccountID), http.StatusMethodNotAllowed},
 		{"GET", "/latestblock", http.StatusOK},
 		{"GET", "/nope", http.StatusNotFound},
 	}
@@ -64,7 +64,7 @@ func TestBalanceEndpoint(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest("GET", "/balance?address="+kp.Address, nil)
+	req := httptest.NewRequest("GET", "/balance?address="+addrOf(t, kp.AccountID), nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	var body struct {
@@ -140,7 +140,7 @@ func TestP2PRejectsForgedCoinbase(t *testing.T) {
 		Timestamp: prev.Timestamp + 1,
 		PrevHash:  prev.Hash,
 		Transactions: []core.Transaction{{
-			Sender: core.CoinbaseSender, Receiver: mallory.Address, Nonce: uint64(prev.Index + 1),
+			Sender: core.CoinbaseSender, Receiver: mallory.AccountID, Nonce: uint64(prev.Index + 1),
 			Amount: 21_000_000 * core.Coin, IsCoinbase: true, Commitment: make([]byte, core.CoinbaseCommitmentSize),
 		}},
 	}
@@ -176,7 +176,7 @@ func TestP2PRejectsForgedCoinbase(t *testing.T) {
 	if tip.Index != prev.Index {
 		t.Fatal("sahte blok zincire eklendi")
 	}
-	if b, _ := bc.GetBalance(mallory.Address); b != 0 {
+	if b, _ := bc.GetBalance(mallory.AccountID); b != 0 {
 		t.Fatalf("saldırgan bakiyesi %d", b)
 	}
 }
@@ -198,7 +198,7 @@ func TestP2PAcceptsValidBlock(t *testing.T) {
 	prev, _ := dst.GetLatestBlock()
 	b := &core.Block{
 		Index: prev.Index + 1, Timestamp: prev.Timestamp + 1, PrevHash: prev.Hash,
-		Transactions: []core.Transaction{{Sender: core.CoinbaseSender, Receiver: miner.Address, Amount: core.RegtestParams.InitialSubsidy,
+		Transactions: []core.Transaction{{Sender: core.CoinbaseSender, Receiver: miner.AccountID, Amount: core.RegtestParams.InitialSubsidy,
 			Nonce: uint64(prev.Index + 1), IsCoinbase: true, Commitment: make([]byte, core.CoinbaseCommitmentSize)}},
 	}
 	if err := b.MineBlock(core.RegtestParams, dst.Bits()); err != nil {

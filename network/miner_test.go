@@ -20,7 +20,7 @@ func minerAddr(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return kp.Address
+	return kp.AccountID
 }
 
 // runMiner madenciyi test boyunca çalıştırır; dönen işlev onu erken durdurur ve döngünün

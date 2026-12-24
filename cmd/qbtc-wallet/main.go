@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/term"
 
+	"quantum-bitcoin/address"
 	"quantum-bitcoin/core"
 	"quantum-bitcoin/crypto"
 	"quantum-bitcoin/wallet"
@@ -78,9 +79,10 @@ Ayrıntı: docs/CUZDAN.md, bekleyen işlem kaydı.
 
 // badPendingHelp wallet.ErrBadPending hatasının ardından yazılır: okunamayan kaydı hiçbir komut silmez.
 const badPendingHelp = `Cüzdan bu kaydı okuyamadığı sürece açık bir işlemi olup olmadığını bilemez ve yeni işlem imzalamaz; kaydı hiçbir komut silmez.
-Kayıt, cüzdan dosyasının yanındaki <cüzdan dosyası>.pending.json dosyasıdır. Test ağı sıfırlandıysa (yeni genesis) eski zincirde
-imzalanmış işlem yeni zincirde geçemez: kayıt silinebilir. Başka durumda dosyayı silmeden önce son ödemenizin alıcıya ulaşıp
-ulaşmadığını denetleyin: işlem hâlâ geçerliyse kaydı silmek ikinci bir ödemeye yol açabilir.
+Kayıt, cüzdan dosyasının yanındaki <cüzdan dosyası>.pending.json dosyasıdır. Test ağı sıfırlandıysa (yeni genesis; adres
+biçiminin değiştiği sürümde ikisi de sıfırlandı) eski zincirde imzalanmış işlem yeni zincirde geçemez: kayıt elle silinebilir.
+Başka durumda dosyayı silmeden önce son ödemenizin alıcıya ulaşıp ulaşmadığını denetleyin: işlem hâlâ geçerliyse kaydı silmek
+ikinci bir ödemeye yol açabilir.
 Ayrıntı: docs/CUZDAN.md, bekleyen işlem kaydı.
 `
 
@@ -265,6 +267,10 @@ func (a *app) header(path string) (wallet.Header, error) {
 func (a *app) open(path, passFile string) (*wallet.Key, error) {
 	data, err := wallet.ReadFile(path)
 	if err != nil {
+		return nil, err
+	}
+	// Dosya açılamayacaksa (bozuk, başka sürümün dosyası) parola sorulmadan söylenir.
+	if _, err := wallet.ReadHeader(data); err != nil {
 		return nil, err
 	}
 	a.warnMode(path)
@@ -656,7 +662,7 @@ func roughly(blocks int64, p *core.Params) string {
 func (a *app) printPending(r *wallet.PendingReport, p *core.Params) {
 	tx := &r.Pending.Tx
 	fmt.Fprintf(a.out, "Cüzdanın son işlemi: %s\n  Alıcı: %s\n  Tutar: %s KUANT, ücret: %s KUANT, nonce: %d\n  İmzalandı: %s, son geçerli yükseklik: %d\n",
-		r.Pending.TxID, tx.Receiver, core.FormatAmount(tx.Amount), core.FormatAmount(tx.Fee), tx.Nonce,
+		r.Pending.TxID, wallet.AddressText(p.Name, tx.Receiver), core.FormatAmount(tx.Amount), core.FormatAmount(tx.Fee), tx.Nonce,
 		r.Pending.Created.UTC().Format("2006-01-02 15:04 MST"), tx.ExpiryHeight)
 	switch r.State {
 	case wallet.PendingConfirmed:
@@ -759,7 +765,7 @@ func (a *app) cmdSend(args []string) (int, error) {
 	path := fs.String("wallet", "", "cüzdan dosyası")
 	nf := addNodeFlags(fs)
 	passFile := fs.String("password-file", "", "parolanın okunacağı dosya (betikler için)")
-	to := fs.String("to", "", "alıcı adresi")
+	to := fs.String("to", "", "alıcı adresi (cüzdanın ağının adresi: testnet tkuant1..., regtest rkuant1...)")
 	amountText := fs.String("amount", "", "tutar, KUANT (örnek: 12.5)")
 	feeText := fs.String("fee", "", "işlem ücreti, KUANT (verilmezse en az ücret)")
 	lifetime := fs.Int64("lifetime", 0, "işlemin geçerli kalacağı blok sayısı (verilmezse ağın varsayılanı, yaklaşık 1 gün)")
@@ -770,7 +776,7 @@ func (a *app) cmdSend(args []string) (int, error) {
 	if *path == "" || *to == "" || *amountText == "" {
 		return exitUsage, errors.New("-wallet, -to ve -amount gerekli")
 	}
-	req := wallet.SendRequest{Receiver: *to, Fee: wallet.FeeAuto, Lifetime: *lifetime}
+	req := wallet.SendRequest{Fee: wallet.FeeAuto, Lifetime: *lifetime}
 	var err error
 	if req.Amount, err = core.ParseAmount(*amountText); err != nil {
 		return exitUsage, err
@@ -787,6 +793,17 @@ func (a *app) cmdSend(args []string) (int, error) {
 	h, err := a.header(*path)
 	if err != nil {
 		return exitError, err
+	}
+	// Alıcı adresi bir kez, cüzdanın ağıyla çözülür: yazım denetimi ve ağ öneki burada, düğüme
+	// sorulmadan denetlenir. Bundan sonra alıcı hesap kimliğidir (işleme yazılan ve imzalanan ad);
+	// receiver verilen adresin kanonik yazımıdır ve imzadan önce işlemdeki kimlikle karşılaştırılır
+	// (checkReceiver).
+	if req.Receiver, err = address.Decode(h.Network, *to); err != nil {
+		return exitError, fmt.Errorf("alıcı adresi geçerli değil: %w", err)
+	}
+	receiver, err := address.Encode(h.Network, req.Receiver)
+	if err != nil {
+		return exitError, fmt.Errorf("alıcı adresi geçerli değil: %w", err)
 	}
 	c, p, err := a.connect(h, nf)
 	if err != nil {
@@ -830,6 +847,9 @@ func (a *app) cmdSend(args []string) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
+	if err := checkReceiver(h.Network, &q.Tx, receiver); err != nil {
+		return exitError, err
+	}
 	// Özet, onay sorusunun yazıldığı yere yazılır: standart çıktısı dosyaya yönlendirilmiş bir
 	// komutta kullanıcı neyi onayladığını görmeden "evet" yazmasın.
 	summary := a.out
@@ -865,10 +885,24 @@ func (a *app) cmdSend(args []string) (int, error) {
 	return exitOK, nil
 }
 
-// printQuote imzalanacak işlemin özetini yazar.
+// checkReceiver imzalanacak işlemin alıcısının, kullanıcının verdiği adresin gösterdiği hesap
+// olduğunu denetler: işlemdeki hesap kimliği adrese yeniden yazılır ve verilen adresin kanonik
+// yazımıyla karşılaştırılır. Çözme ile işlemin kurulması arasında bir hata alıcıyı değiştirdiyse
+// hiçbir şey gösterilmez ve imzalanmaz.
+func checkReceiver(network string, tx *core.Transaction, want address.Address) error {
+	got, err := address.Encode(network, tx.Receiver)
+	if err != nil || got != want {
+		return errors.New("hazırlanan işlemin alıcısı verilen adresle aynı değil; hiçbir şey imzalanmadı")
+	}
+	return nil
+}
+
+// printQuote imzalanacak işlemin özetini yazar. Alıcı, işlemdeki hesap kimliğinden yeniden yazılan
+// adrestir: kullanıcı imzalanacak şeyi görür, yazdığı metnin yankısını değil.
 func printQuote(w io.Writer, h wallet.Header, q *wallet.Quote, p *core.Params) {
 	tx := &q.Tx
-	fmt.Fprintf(w, "Gönderim özeti (%s ağı)\n  Gönderen: %s\n  Alıcı:    %s\n            %s\n", h.Network, h.Address, tx.Receiver, groupAddress(tx.Receiver))
+	receiver := wallet.AddressText(h.Network, tx.Receiver)
+	fmt.Fprintf(w, "Gönderim özeti (%s ağı)\n  Gönderen: %s\n  Alıcı:    %s\n            %s\n", h.Network, h.Address, receiver, groupAddress(receiver))
 	fmt.Fprintf(w, "  Tutar:    %s KUANT\n  Ücret:    %s KUANT\n  Toplam:   %s KUANT (gönderimden sonra harcanabilir: %s KUANT)\n",
 		core.FormatAmount(tx.Amount), core.FormatAmount(tx.Fee), core.FormatAmount(tx.Amount+tx.Fee), core.FormatAmount(q.Remaining))
 	fmt.Fprintf(w, "  Nonce %d; %d yüksekliğine kadar geçerli (düğümün ucu %d)\n", tx.Nonce, tx.ExpiryHeight, q.TipHeight)
@@ -877,18 +911,22 @@ func printQuote(w io.Writer, h wallet.Header, q *wallet.Quote, p *core.Params) {
 	if wallet.UnusualFee(tx.Fee) {
 		fmt.Fprintf(w, "DİKKAT: ücret olağan en az ücretin (%s KUANT) çok üstünde.\n", core.FormatAmount(core.MempoolMinFee))
 	}
-	fmt.Fprintln(w, "Adreslerde yazım denetimi yoktur: tek hanesi yanlış bir adrese giden para geri gelmez. Alıcı adresini kaynağıyla hane hane karşılaştırın.")
+	fmt.Fprintln(w, "Adresin yazım denetimi tuttu: yazımı bozuk ya da başka ağa ait bir adres reddedilirdi. Denetim, doğru yazılmış ama "+
+		"başka birine ait adresi yakalamaz (yanlış kopyalanan adres, panodaki adresi değiştiren zararlı yazılım): alıcı adresini kaynağıyla karşılaştırın.")
 }
 
-// groupAddress adresi gözle karşılaştırmayı kolaylaştırmak için önek ve sekizer hanelik gruplara
-// böler. Yalnızca gösterim içindir; adres biçimi değildir.
+// groupAddress adresi gözle karşılaştırmayı kolaylaştırmak için ağ önekine (ayırıcı "1" dahil) ve
+// beşer karakterlik gruplara böler. Yalnızca gösterim içindir; adres biçimi değildir ve gruplanmış
+// yazım adres olarak kabul edilmez. Ayırıcı metindeki son "1"dir (adresin veri alfabesinde "1"
+// yoktur); ayırıcısı olmayan metin olduğu gibi döner.
 func groupAddress(addr string) string {
-	const prefix, group = 4, 8
-	if len(addr) <= prefix {
+	const group = 5
+	sep := strings.LastIndexByte(addr, '1')
+	if sep < 0 {
 		return addr
 	}
-	parts := []string{addr[:prefix]}
-	for rest := addr[prefix:]; rest != ""; {
+	parts := []string{addr[:sep+1]}
+	for rest := addr[sep+1:]; rest != ""; {
 		n := min(group, len(rest))
 		parts = append(parts, rest[:n])
 		rest = rest[n:]

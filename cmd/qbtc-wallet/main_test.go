@@ -3,18 +3,20 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"quantum-bitcoin/address"
 	"quantum-bitcoin/core"
-	"quantum-bitcoin/crypto"
 	"quantum-bitcoin/network"
 	"quantum-bitcoin/wallet"
 )
@@ -153,7 +155,31 @@ func newAddress(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return k.Address()
+	return string(k.Address())
+}
+
+// regtestAddress regtest adresinin yazımıdır: önek, ayırıcı ve adres alfabesinden 59 karakter.
+var regtestAddress = regexp.MustCompile(`^rkuant1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{59}$`)
+
+// accountOf regtest adresinin gösterdiği hesap kimliğidir. Sınamalar kullanıcının gördüğü adres
+// metnini taşır; düğümün içi (zincir, havuz) hesap kimliğiyle çalışır.
+func accountOf(t *testing.T, text string) string {
+	t.Helper()
+	id, err := address.Decode("regtest", text)
+	if err != nil {
+		t.Fatalf("%q regtest adresi değil: %v", text, err)
+	}
+	return id
+}
+
+// addressOn regtest adresinin gösterdiği hesabın network ağındaki adresidir.
+func addressOn(t *testing.T, network, text string) string {
+	t.Helper()
+	out, err := address.Encode(network, accountOf(t, text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 // node sınamaların düğümüdür: regtest zinciri ve işlem havuzu, düğümün gerçek HTTP API'siyle
@@ -193,12 +219,13 @@ func (n *node) url(wrap ...func(http.Handler) http.Handler) string {
 // mine havuzdaki işlemleri alarak count blok kazar; ödüller miner adresine gider.
 func (n *node) mine(count int, miner string) {
 	n.t.Helper()
+	id := accountOf(n.t, miner)
 	for i := 0; i < count; i++ {
 		txs, err := n.mp.Select(core.MaxTxPerBlock)
 		if err != nil {
 			n.t.Fatal(err)
 		}
-		if _, err := n.bc.AddBlock(txs, miner); err != nil {
+		if _, err := n.bc.AddBlock(txs, id); err != nil {
 			n.t.Fatal(err)
 		}
 	}
@@ -224,7 +251,7 @@ func (n *node) pooled() int {
 // balance adresin onaylı bakiyesidir.
 func (n *node) balance(addr string) int64 {
 	n.t.Helper()
-	bal, err := n.bc.GetBalance(addr)
+	bal, err := n.bc.GetBalance(accountOf(n.t, addr))
 	if err != nil {
 		n.t.Fatal(err)
 	}
@@ -262,16 +289,25 @@ func TestHelpers(t *testing.T) {
 			t.Errorf("roughly(%d) = %q, beklenen %q", blocks, got, want)
 		}
 	}
-	long := "QBTC" + strings.Repeat("0123456789abcdef", 2) + "01234567"
+	// Adres önek (ayırıcıyla) ve beşer karakterlik gruplar olarak gösterilir; ayırıcısı olmayan
+	// metin olduğu gibi kalır. Gruplar yalnızca gösterimdir: boşluklar atılınca adresin kendisidir.
 	for addr, want := range map[string]string{
 		"":               "",
-		"QBT":            "QBT",
-		"QBTC":           "QBTC",
-		"QBTC0123456789": "QBTC 01234567 89",
-		long:             "QBTC 01234567 89abcdef 01234567 89abcdef 01234567",
+		"rkuant":         "rkuant",
+		"rkuant1":        "rkuant1",
+		"rkuant1qpzry9x": "rkuant1 qpzry 9x",
+		"kuant1qpzry":    "kuant1 qpzry",
+		testReceiver:     "rkuant1 q8a44 azmec a3la2 06wap 9qcr0 cj8xm g0u5y 6ygdw 4076a 3q8ed 6sg6x j3gf",
 	} {
 		if got := groupAddress(addr); got != want {
 			t.Errorf("groupAddress(%q) = %q, beklenen %q", addr, got, want)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		addr := newAddress(t)
+		parts := strings.Fields(groupAddress(addr))
+		if strings.Join(parts, "") != addr || parts[0] != "rkuant1" || len(parts) != 13 || len(parts[12]) != 4 {
+			t.Errorf("groupAddress(%q) = %q", addr, groupAddress(addr))
 		}
 	}
 	// Düğümden ya da dosyadan gelen metin ekrana yazılmadan önce terminali etkileyen
@@ -286,11 +322,18 @@ func TestHelpers(t *testing.T) {
 	}
 }
 
+// Bağımsız betiğin (scripts/adres_vektor.py) boş açık anahtar için verdiği hesap kimliği ve onun
+// regtest adresi (address/testdata/vectors.json).
+const (
+	testReceiverID = "01fb5af45bce3b1ff54fd3ba1283037e24736d0fe509a221aeabfdaec407cb7504"
+	testReceiver   = "rkuant1q8a44azmeca3la206wap9qcr0cj8xmg0u5y6ygdw4076a3q8ed6sg6xj3gf"
+)
+
 // printPending'in her durum için yazdığı özet.
 func TestPrintPending(t *testing.T) {
 	p := core.RegtestParams
 	report := func(state wallet.PendingState, tip int64) *wallet.PendingReport {
-		tx := core.Transaction{Receiver: "QBTC" + strings.Repeat("0", 40), Amount: 7 * core.Coin, Fee: 1000, ExpiryHeight: 500, Nonce: 3}
+		tx := core.Transaction{Receiver: testReceiverID, Amount: 7 * core.Coin, Fee: 1000, ExpiryHeight: 500, Nonce: 3}
 		return &wallet.PendingReport{State: state, TipHeight: tip, Pending: &wallet.Pending{TxID: strings.Repeat("ab", 32), Created: testNow, Tx: tx}}
 	}
 	show := func(r *wallet.PendingReport) string {
@@ -310,7 +353,11 @@ func TestPrintPending(t *testing.T) {
 	// Açık işlemde kalan süre: son geçerli yükseklik + ExpiryDepth + 1 − uç.
 	open := show(report(wallet.PendingOpen, 400))
 	check("açık", open, strings.Repeat("ab", 32), "Tutar: 7.00000000 KUANT, ücret: 0.00001000 KUANT, nonce: 3", "son geçerli yükseklik: 500",
-		"Durum: AÇIK. Henüz onaylanmadı (düğümün ucu 400)", "107 blok sonra (yaklaşık 107 dakika)")
+		"Durum: AÇIK. Henüz onaylanmadı (düğümün ucu 400)", "107 blok sonra (yaklaşık 107 dakika)", "  Alıcı: "+testReceiver+"\n")
+	// Kayıttaki işlem alıcıyı hesap kimliğiyle taşır; kullanıcıya adres gösterilir, kimlik değil.
+	if strings.Contains(open, testReceiverID) {
+		t.Errorf("özet hesap kimliğini gösteriyor:\n%s", open)
+	}
 	if strings.Contains(open, "yeniden gönderildi") {
 		t.Errorf("yeniden gönderilmeyen işlem için gönderim satırı yazıldı:\n%s", open)
 	}
@@ -351,7 +398,7 @@ func TestNewWallet(t *testing.T) {
 	// address parola istemez; standart çıktıya yalnızca adresi yazar (betikler için).
 	addr := cli(t, "", "address", "-wallet", path).want(t, exitOK, "regtest ağı")
 	address := strings.TrimSpace(addr.out)
-	if addr.out != address+"\n" || !crypto.IsValidAddress(address) || !strings.Contains(r.out, "Adres: "+address+"\n") {
+	if addr.out != address+"\n" || !regtestAddress.MatchString(address) || !strings.Contains(r.out, "Adres: "+address+"\n") {
 		t.Fatalf("address çıktısı %q, new çıktısı:\n%s", addr.out, r.out)
 	}
 	// address -verify adresi parolayla açılan ana sırdan türetir ve yedek kodunu göstermez.
@@ -551,7 +598,13 @@ func TestSendFlow(t *testing.T) {
 		"Gönderen: "+address, "Alıcı:    "+to, groupAddress(to),
 		"Tutar:    7.00000000 KUANT", "Ücret:    0.00001000 KUANT", "Toplam:   7.00001000 KUANT (gönderimden sonra harcanabilir: 42.99999000 KUANT)",
 		"Nonce 1; 1444 yüksekliğine kadar geçerli (düğümün ucu 4)", "cüzdan yaklaşık 24 saat boyunca yeni işlem imzalamaz",
-		"Adreslerde yazım denetimi yoktur", "İşlem imzalandı. Kimlik: ", "Düğüm işlemi havuza aldı")
+		"Adresin yazım denetimi tuttu", "alıcı adresini kaynağıyla karşılaştırın", "İşlem imzalandı. Kimlik: ", "Düğüm işlemi havuza aldı")
+	// Özet ve çıktı hesapları adresle gösterir; zincirdeki ad olan hesap kimliği hiçbir yerde yazılmaz.
+	for _, id := range []string{accountOf(t, to), accountOf(t, address)} {
+		if strings.Contains(asked.out+asked.err, id) {
+			t.Fatalf("çıktıda hesap kimliği %s var:\n%v", id, asked)
+		}
+	}
 	// Onay sorulurken özet, sorunun yazıldığı yere (standart hata) yazılır.
 	if !strings.Contains(asked.err, "Gönderim özeti") || strings.Contains(asked.out, "Gönderim özeti") {
 		t.Fatalf("özet onay sorusunun yazıldığı yerde değil:\n%v", asked)
@@ -586,6 +639,8 @@ func TestSendFlow(t *testing.T) {
 			t.Fatalf("başka bir ödemede aynı ödeme uyarısı:\n%v", other)
 		}
 		send("evet\n", "-amount", "7").want(t, exitOpen, "Yeni işlem imzalanmadı: önceki ödeme yapıldı", "DİKKAT: kayıttaki işlem bu komutla istenenle aynı alıcıya ve aynı tutarda")
+		// Aynı adresin büyük harfli yazımı aynı alıcıdır: uyarı yine yazılır.
+		send("evet\n", "-to", strings.ToUpper(to), "-amount", "7").want(t, exitOpen, "DİKKAT: kayıttaki işlem bu komutla istenenle aynı alıcıya ve aynı tutarda")
 		pending().want(t, exitConfirmed, "Durum: ONAYLANDI.", "Kayıt duruyor", "qbtc-wallet pending -close -wallet "+path)
 	}
 	if n.pooled() != 0 || !fileExists(t, pendingPath) || n.balance(to) != 7*core.Coin {
@@ -597,8 +652,9 @@ func TestSendFlow(t *testing.T) {
 	}
 
 	// İkinci ödeme: açık ücret ve süre, onay sorulmadan; özet standart çıktıya yazılır.
-	unasked := send("", "-amount", "1.5", "-fee", "0.002", "-lifetime", "150", "-yes").want(t, exitOK,
-		"Tutar:    1.50000000 KUANT", "Ücret:    0.00200000 KUANT", "Nonce 2; 155 yüksekliğine kadar geçerli (düğümün ucu 5)",
+	// Alıcı büyük harfle yazılmış: aynı adrestir, özette kanonik (küçük harf) yazımıyla görünür.
+	unasked := send("", "-to", strings.ToUpper(to), "-amount", "1.5", "-fee", "0.002", "-lifetime", "150", "-yes").want(t, exitOK,
+		"Alıcı:    "+to+"\n", "Tutar:    1.50000000 KUANT", "Ücret:    0.00200000 KUANT", "Nonce 2; 155 yüksekliğine kadar geçerli (düğümün ucu 5)",
 		"cüzdan yaklaşık 3 saat boyunca yeni işlem imzalamaz", "DİKKAT: ücret olağan en az ücretin (0.00001000 KUANT) çok üstünde.", "Düğüm işlemi havuza aldı")
 	if !strings.Contains(unasked.out, "Gönderim özeti") || strings.Contains(unasked.err, "Gönderim özeti") {
 		t.Fatalf("-yes ile özet standart çıktıda değil:\n%v", unasked)
@@ -639,8 +695,9 @@ func TestSendRejects(t *testing.T) {
 	send("-password-file", pass, "-to", to, "-amount", "1", "-fee", "0").want(t, exitError, "en az ücret 0.00001000 KUANT")
 	send("-password-file", pass, "-to", to, "-amount", "1", "-lifetime", "119").want(t, exitError, "120 ile 10080 arasında olmalı")
 	send("-password-file", pass, "-to", address, "-amount", "1").want(t, exitError, "alıcı cüzdanın kendi adresi")
-	send("-password-file", pass, "-to", strings.ToUpper(to), "-amount", "1").want(t, exitError, "alıcı adresi geçerli değil")
-	send("-password-file", pass, "-to", to[:len(to)-1], "-amount", "1").want(t, exitError, "alıcı adresi geçerli değil")
+	send("-password-file", pass, "-to", strings.ToUpper(address), "-amount", "1").want(t, exitError, "alıcı cüzdanın kendi adresi")
+	// Büyük harfli yazım aynı adrestir: adres denetiminden geçer, ret bakiyeden gelir.
+	send("-password-file", pass, "-to", strings.ToUpper(to), "-amount", "50").want(t, exitError, "bakiye yetersiz")
 	// Parola yanlış ya da okunamıyor: özet gösterilir ama imza atılmaz.
 	send("-password-file", passFile(t, "baska bir parola 99"), "-to", to, "-amount", "1").want(t, exitError, "Gönderim özeti", "parola yanlış")
 	send("-to", to, "-amount", "1").want(t, exitError, "parola terminalden okunur")
@@ -654,6 +711,31 @@ func TestSendRejects(t *testing.T) {
 		return cli(t, "", "send", "-wallet", path, "-node", url, "-password-file", pass, "-to", to, "-amount", "1", "-yes")
 	}
 	via(down.URL).want(t, exitError, "düğüme ulaşılamadı")
+	// Alıcı adresi düğüme gidilmeden, cüzdanın ağıyla denetlenir: düğüm kapalıyken de ret adresten
+	// gelir. Yazım denetimi tek hanelik hatayı, ağ öneki başka ağın adresini yakalar; hesap kimliği
+	// (zincirdeki ad), eski biçimli adres ve gruplanmış gösterim adres sayılmaz.
+	typo := to[:len(to)-1] + "q"
+	if strings.HasSuffix(to, "q") {
+		typo = to[:len(to)-1] + "p"
+	}
+	for name, c := range map[string]struct{ to, want string }{
+		"tek hanesi yanlış":  {typo, "yazım denetimi (sağlama) tutmuyor"},
+		"son hanesi eksik":   {to[:len(to)-1], "geçersiz adres"},
+		"bir hane fazla":     {to + "q", "geçersiz adres"},
+		"karışık harf":       {strings.ToUpper(to[:12]) + to[12:], "büyük ve küçük harf karışık"},
+		"testnet adresi":     {addressOn(t, "testnet", to), "adres başka bir ağa ait: testnet adresi (önek tkuant), beklenen ağ regtest (önek rkuant)"},
+		"mainnet adresi":     {addressOn(t, "mainnet", to), "adres başka bir ağa ait: mainnet adresi (önek kuant), beklenen ağ regtest (önek rkuant)"},
+		"hesap kimliği":      {accountOf(t, to), "geçersiz adres"},
+		"eski biçimli adres": {"QBTC" + strings.Repeat("0", 40), "geçersiz adres"},
+		"gruplanmış adres":   {groupAddress(to), "geçersiz adres"},
+		"öneksiz adres":      {to[len("rkuant1"):], "geçersiz adres"},
+	} {
+		r := cli(t, "evet\n", "send", "-wallet", path, "-node", down.URL, "-password-file", pass, "-to", c.to, "-amount", "1")
+		if r.code != exitError || !strings.Contains(r.err, "alıcı adresi geçerli değil") || !strings.Contains(r.err, c.want) ||
+			strings.Contains(r.out+r.err, "Gönderim özeti") || strings.Contains(r.err, "düğüme ulaşılamadı") {
+			t.Errorf("%s: adres düğüme gidilmeden, nedeniyle reddedilmedi (beklenen neden %q):\n%v", name, c.want, r)
+		}
+	}
 	via("http://dugum.example:9001").want(t, exitError, "şifresiz (http) bağlantı yalnızca bu bilgisayardaki düğüme açılır")
 	via("ftp://127.0.0.1:9001").want(t, exitError, "düğüm adresi geçersiz")
 	via(n.url()+"/api").want(t, exitError, "düğüm adresi geçersiz")
@@ -669,7 +751,11 @@ func TestSendRejects(t *testing.T) {
 	for _, cmd := range []string{"info", "pending"} {
 		cli(t, "", cmd, "-wallet", testnet, "-node", n.url()).want(t, exitError, "düğüm cüzdanın ağında değil")
 	}
-	cli(t, "", "send", "-wallet", testnet, "-node", n.url(), "-password-file", pass, "-to", to, "-amount", "1", "-yes").want(t, exitError, "düğüm cüzdanın ağında değil")
+	cli(t, "", "send", "-wallet", testnet, "-node", n.url(), "-password-file", pass, "-to", addressOn(t, "testnet", to), "-amount", "1", "-yes").
+		want(t, exitError, "düğüm cüzdanın ağında değil")
+	// Testnet cüzdanına regtest adresi verilirse ret adresten gelir: adres cüzdanın ağının değildir.
+	cli(t, "", "send", "-wallet", testnet, "-node", n.url(), "-password-file", pass, "-to", to, "-amount", "1", "-yes").
+		want(t, exitError, "alıcı adresi geçerli değil", "adres başka bir ağa ait: regtest adresi (önek rkuant), beklenen ağ testnet (önek tkuant)")
 	// İşlem kabulü kapalı düğümle (havuzsuz) gönderim yapılamaz.
 	api := network.NewAPIServer(":0", n.bc)
 	closed := httptest.NewServer(api.Handler())
@@ -837,7 +923,7 @@ func TestSendExpired(t *testing.T) {
 	idle := func(count int) {
 		t.Helper()
 		for i := 0; i < count; i++ {
-			if _, err := n.bc.AddBlock(nil, miner); err != nil {
+			if _, err := n.bc.AddBlock(nil, accountOf(t, miner)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -894,7 +980,7 @@ func TestPendingNonceMoved(t *testing.T) {
 	pay(path).want(t, exitOK, "Nonce 1; 124 yüksekliğine kadar geçerli (düğümün ucu 4)")
 	// İşlem onaylanmadan süresi dolar; düğüm onu havuzundan düşürür.
 	for i := 0; i < 127; i++ {
-		if _, err := n.bc.AddBlock(nil, miner); err != nil {
+		if _, err := n.bc.AddBlock(nil, accountOf(t, miner)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -974,4 +1060,109 @@ func TestPendingResultNotWritten(t *testing.T) {
 	if fileExists(t, wallet.PendingPath(path)) {
 		t.Fatal("pending -close kaydı kapatmadı")
 	}
+}
+
+// İmzadan önceki son denetim: hazırlanan işlemin alıcısı, verilen adresin gösterdiği hesap değilse
+// hiçbir şey imzalanmaz.
+func TestCheckReceiver(t *testing.T) {
+	to, other := newAddress(t), newAddress(t)
+	tx := core.Transaction{Receiver: accountOf(t, to)}
+	if err := checkReceiver("regtest", &tx, address.Address(to)); err != nil {
+		t.Fatalf("aynı alıcı reddedildi: %v", err)
+	}
+	for name, c := range map[string]struct {
+		network, receiver, want string
+	}{
+		"başka hesap":        {"regtest", accountOf(t, other), to},
+		"alıcı adres metni":  {"regtest", to, to},
+		"boş alıcı":          {"regtest", "", to},
+		"başka ağın adresi":  {"regtest", accountOf(t, to), addressOn(t, "testnet", to)},
+		"başka ağ":           {"testnet", accountOf(t, to), to},
+		"büyük harfli istek": {"regtest", accountOf(t, to), strings.ToUpper(to)},
+	} {
+		tx := core.Transaction{Receiver: c.receiver}
+		if err := checkReceiver(c.network, &tx, address.Address(c.want)); err == nil || !strings.Contains(err.Error(), "hiçbir şey imzalanmadı") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Adres biçimi değişmeden önceki sürümün dosyaları: bekleyen işlem kaydı (sürüm 1) ve cüzdan dosyası
+// (sürüm 1) okunmaz. Hata nedeni ve çıkış yolunu söyler; hiçbir komut dosyayı değiştirmez ya da silmez.
+func TestOldVersionFiles(t *testing.T) {
+	n := newNode(t)
+	pass := passFile(t, testPassword)
+	path, addr, code := newWallet(t, pass)
+	to := newAddress(t)
+	n.fund(addr)
+
+	// Eski sürümün kaydı: yeni işlem imzalanmaz, kayıt yerinde kalır; ileti dosyanın yolunu ve elle
+	// silinebileceğini söyler.
+	pendingPath := wallet.PendingPath(path)
+	old := []byte(`{"format":"qbtc-wallet-pending","version":1,"network":"regtest","txid":"` + strings.Repeat("ab", 32) +
+		`","created":"2026-12-01T00:00:00Z","transaction":{"sender":"QBTC` + strings.Repeat("1", 40) + `","receiver":"QBTC` + strings.Repeat("2", 40) +
+		`","amount":1,"fee":1000,"expiry_height":5,"nonce":1,"public_key":"","signature":"","is_coinbase":false}}`)
+	if err := os.WriteFile(pendingPath, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"info", "pending"} {
+		cli(t, "", cmd, "-wallet", path, "-node", n.url()).want(t, exitError, "bekleyen işlem kaydı geçersiz",
+			"adres biçimi değişmeden önceki sürümle yazılmış", pendingPath, "elle silinebilir", "kaydı hiçbir komut silmez")
+	}
+	send := func(file string) result {
+		t.Helper()
+		return cli(t, "", "send", "-wallet", file, "-node", n.url(), "-password-file", pass, "-to", to, "-amount", "2", "-yes")
+	}
+	send(path).want(t, exitError, "adres biçimi değişmeden önceki sürümle yazılmış", "elle silinebilir")
+	if data, err := os.ReadFile(pendingPath); err != nil || !bytes.Equal(data, old) || n.pooled() != 0 {
+		t.Fatalf("eski kayıt değişti (%v) ya da havuzda %d işlem var", err, n.pooled())
+	}
+	// Kullanıcı dosyayı elle siler; cüzdan yeniden gönderebilir.
+	if err := os.Remove(pendingPath); err != nil {
+		t.Fatal(err)
+	}
+	send(path).want(t, exitOK, "Düğüm işlemi havuza aldı")
+
+	// Eski sürümün cüzdan dosyası (sürüm 1, eski biçimli adres): hiçbir komut açmaz ve parola
+	// sormaz; ileti yedek kodundan geri getirmeyi, kod elde yoksa eski sürümün backup komutunu söyler.
+	stored, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(stored, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["version"] != float64(2) || fields["address"] != addr {
+		t.Fatalf("cüzdan dosyası sürüm %v, adres %v; beklenen sürüm 2 ve %s", fields["version"], fields["address"], addr)
+	}
+	fields["version"], fields["address"] = 1, "QBTC"+strings.Repeat("0", 40)
+	v1, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldWallet := filepath.Join(t.TempDir(), "eski.json")
+	if err := os.WriteFile(oldWallet, v1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, r := range map[string]result{
+		"address": cli(t, "", "address", "-wallet", oldWallet),
+		"info":    cli(t, "", "info", "-wallet", oldWallet, "-node", n.url()),
+		"pending": cli(t, "", "pending", "-wallet", oldWallet, "-node", n.url()),
+		"send":    send(oldWallet),
+		// Parola dosyası verilmedi: dosya açılamayacağı için parola hiç sorulmaz.
+		"backup": cli(t, "", "backup", "-wallet", oldWallet),
+	} {
+		if r.code != exitError || !strings.Contains(r.err, "adres biçimi değişmeden önceki sürümle yazılmış") ||
+			!strings.Contains(r.err, "qbtc-wallet restore") || !strings.Contains(r.err, "backup komutu") ||
+			strings.Contains(r.out+r.err, "kuantbtc-yedek-v1") || strings.Contains(r.err, "parola") {
+			t.Errorf("%s: eski cüzdan dosyası beklenen iletiyle reddedilmedi:\n%v", name, r)
+		}
+	}
+	if data, err := os.ReadFile(oldWallet); err != nil || !bytes.Equal(data, v1) {
+		t.Fatalf("eski cüzdan dosyası değişti: %v", err)
+	}
+	// Çıkış yolu çalışır: yedek kodu yeni bir dosyaya aynı hesabı, yeni biçimli adresiyle geri getirir.
+	restored := filepath.Join(t.TempDir(), "yeni.json")
+	cli(t, code+"\n", "restore", "-wallet", restored, "-password-file", pass).want(t, exitOK, "Adres: "+addr)
 }

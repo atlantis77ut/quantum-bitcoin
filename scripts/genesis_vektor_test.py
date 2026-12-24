@@ -44,15 +44,15 @@ BTC_0_HASH = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
 # core/params_test.go'daki elle yazılmış sabitlerin kopyaları. Özet blok kimliğidir (başlığın SHA256d
 # özeti); isabet iş ispatıdır (Autolykos v2) ve hedefi karşılayan odur.
 GENESIS_HASHES = {
-    "regtest": "1d1ac86e67c7bce3d53e9b83eb2bb8a9eda21a8e46874712034e604a4ac4c2a5",
-    "testnet": "115ee75cfd0e4ab13498244a5d9f6a2ee9fd972706cf04b6a7f0254c272d07e2",
+    "regtest": "6e39d104ec1abc4880af2570b710e2c6e076a7dd20f42fc1c3686bf5224362bc",
+    "testnet": "2ad551d94f71e350dd577e639f7a5d66a3698b6393166228564d6aa09f004996",
 }
 GENESIS_HITS = {
-    "regtest": "088d1106969c03e0e875ca91b3f64cfd65cdea9f2861e3609bfebb87cdb08d17",
-    "testnet": "0000224589fde8a3f230d7935616d9531f3a85fba22d6adc0ff95024b22bfa5d",
+    "regtest": "09294dfacf6de7f5f906f1b439f40eb254c058d5c161faf62c355281752ab60a",
+    "testnet": "00006b5cdb9804fb9277ee1bd050305ebaa551646cf8e2493b195256e26b03e5",
 }
-GENESIS_NONCES = {"regtest": 8, "testnet": 31135}
-KAT_TXID = "f9ac5dab63d144232a87371c58c0795d67bfd7ba5ec573c2dcb0c708bb07765f"
+GENESIS_NONCES = {"regtest": 25, "testnet": 26666}
+KAT_TXID = "c10b9ede6b18a8a8e83a805877dc944398859f9624e1b8482f2af3707d0a397d"
 
 # Mainnet şartları, genesis hedefi gevşetilmiş olarak: taban kuralı (2^16) ve Bitcoin zorluk tabanı
 # gerçek değerlerindedir, yalnızca tavan regtest hedefine çekilmiştir.
@@ -170,7 +170,7 @@ class VectorFileTest(unittest.TestCase):
 
     def test_regtest_nonce_is_the_first(self):
         # Regtest nonce'u 0'dan başlayan ilk geçerli nonce'tur: küçükleri isabet hedefi karşılamadığı
-        # için reddedilir. (Testnet'te 31135 deneme gerekir; burada yinelenmez.)
+        # için reddedilir. (Testnet'te 26666 deneme gerekir; burada yinelenmez.)
         doc = json.loads(vector_text("regtest"))
         inputs = {key: doc[key] for key in INPUT_KEYS}
         for nonce in range(GENESIS_NONCES["regtest"]):
@@ -205,7 +205,7 @@ class VectorFileTest(unittest.TestCase):
                 gv.check(gv.serialize(dict(doc, **{key: value})))
 
     def test_easier_bits_is_another_block(self):
-        # Hedef başlığın içindedir, başlık da isabetin girdisidir (msg). Testnet isabeti (0x00002245...)
+        # Hedef başlığın içindedir, başlık da isabetin girdisidir (msg). Testnet isabeti (0x00006b5c...)
         # 256 kat kolay 2000ffff hedefini de karşılar: hedef başlığa girmeseydi isabet değişmez ve bu
         # dosya geçerli sayılırdı. Girdiği için başlık başka bir bloktur ve yeni isabeti hedefi
         # karşılamaz.
@@ -253,11 +253,13 @@ class VectorFileTest(unittest.TestCase):
         # özetin içinde de geçebilir).
         nonce_field = '"nonce": %d' % doc["nonce"]
         self.assertEqual(text.count(nonce_field + ","), 1)
+        timestamp_field = '"timestamp": %d' % doc["timestamp"]
+        self.assertEqual(text.count(timestamp_field + ","), 1)
         cases = (
             ("bilinmeyen alan", gv.serialize(dict(doc, height=0)), "bilinmeyen alan: height"),
             ("büyük harfli anahtar", text.replace('"nonce"', '"Nonce"'), "bilinmeyen alan: Nonce"),
             ("yinelenen anahtar", text.replace("{", "{\n  %s," % nonce_field, 1), "yinelenen anahtar"),
-            ("kesirli sayı", text.replace("1794096000", "1794096000.0"), "tamsayı olmayan sayı"),
+            ("kesirli sayı", text.replace(timestamp_field, timestamp_field + ".0"), "tamsayı olmayan sayı"),
             ("üslü sayı", text.replace(nonce_field, nonce_field + "e0"), "tamsayı olmayan sayı"),
             ("NaN", text.replace(nonce_field, '"nonce": NaN'), "tamsayı olmayan sayı"),
             ("dizi", "[]\n", "JSON nesnesi"),

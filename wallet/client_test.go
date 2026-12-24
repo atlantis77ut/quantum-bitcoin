@@ -216,21 +216,21 @@ func TestClientResponses(t *testing.T) {
 
 	// Düğümün döndürdüğü kimlik işleminkiyle aynı olmalı.
 	k := testKey(t, "regtest")
-	tx := core.Transaction{Receiver: testKey(t, "regtest").Address(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1}
+	tx := core.Transaction{Receiver: testKey(t, "regtest").AccountID(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 200, Nonce: 1}
 	if err := k.SignTx(&tx, core.RegtestParams); err != nil {
 		t.Fatal(err)
 	}
 	status(http.StatusOK, `{"txid":"`+id+`"}`)
-	if err := c.Submit(&tx); !errors.Is(err, ErrNodeResponse) {
+	if err := c.Submit("regtest", &tx); !errors.Is(err, ErrNodeResponse) {
 		t.Fatalf("başka kimlikle kabul: %v", err)
 	}
 	status(http.StatusOK, `{"txid":"`+tx.ID()+`"}`)
-	if err := c.Submit(&tx); err != nil {
+	if err := c.Submit("regtest", &tx); err != nil {
 		t.Fatal(err)
 	}
 
 	// Ulaşılamayan düğüm NodeError değildir: istek düğüme varmış da olabilir, varmamış da.
-	err := downClient(t).Submit(&tx)
+	err := downClient(t).Submit("regtest", &tx)
 	if err == nil || errors.As(err, &ne) || !strings.Contains(err.Error(), "düğüme ulaşılamadı") {
 		t.Fatalf("ulaşılamayan düğüm: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestClientNode(t *testing.T) {
 		t.Fatalf("regtest düğümü testnet cüzdanıyla: %v", err)
 	}
 	pol, err := c.Policy(k.Address())
-	want := Policy{Address: k.Address(), NextNonce: 1, MinFee: core.MempoolMinFee, MinExpiryHeight: core.MempoolExpiryMargin, MaxExpiryHeight: p.MaxTxLifetime()}
+	want := Policy{Address: string(k.Address()), NextNonce: 1, MinFee: core.MempoolMinFee, MinExpiryHeight: core.MempoolExpiryMargin, MaxExpiryHeight: p.MaxTxLifetime()}
 	if err != nil || pol != want {
 		t.Fatalf("politika %+v, %v; beklenen %+v", pol, err, want)
 	}
@@ -258,26 +258,26 @@ func TestClientNode(t *testing.T) {
 		t.Fatalf("boş adresin bakiyesi %+v, %v", bal, err)
 	}
 
-	n.fund(k.Address())
+	n.fund(k.AccountID())
 	tip := 1 + p.CoinbaseMaturity
 	bal, err := c.Balance(k.Address())
 	if err != nil || bal.TipHeight != tip || bal.Confirmed != 50*core.Coin || *bal.Spendable != 50*core.Coin || bal.PendingOutgoing != 0 {
 		t.Fatalf("ödülden sonra bakiye %+v, %v", bal, err)
 	}
 
-	tx := core.Transaction{Receiver: other.Address(), Amount: 3 * core.Coin, Fee: core.MempoolMinFee, ExpiryHeight: tip + p.DefaultTxLifetime(), Nonce: 1}
+	tx := core.Transaction{Receiver: other.AccountID(), Amount: 3 * core.Coin, Fee: core.MempoolMinFee, ExpiryHeight: tip + p.DefaultTxLifetime(), Nonce: 1}
 	if err := k.SignTx(&tx, p); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := c.TxStatus(tx.ID()); err != nil || st.Found {
 		t.Fatalf("gönderilmemiş işlem: %+v, %v", st, err)
 	}
-	if err := c.Submit(&tx); err != nil {
+	if err := c.Submit("regtest", &tx); err != nil {
 		t.Fatal(err)
 	}
 	// Aynı işlem yeniden gönderilince düğüm onu ikinci kez almaz (409); havuzda tek işlem durur.
 	var ne *NodeError
-	if err := c.Submit(&tx); !errors.As(err, &ne) || ne.Status != http.StatusConflict || !ne.structured {
+	if err := c.Submit("regtest", &tx); !errors.As(err, &ne) || ne.Status != http.StatusConflict || !ne.structured {
 		t.Fatalf("yinelenen gönderim: %v", err)
 	}
 	if n.pooled() != 1 {
@@ -291,16 +291,16 @@ func TestClientNode(t *testing.T) {
 		t.Fatalf("havuzdayken politika %+v, %v", pol, err)
 	}
 
-	n.mine(1, other.Address())
+	n.mine(1, other.AccountID())
 	if st, err := c.TxStatus(tx.ID()); err != nil || st != (TxStatus{Found: true, Height: tip + 1, Confirmations: 1}) {
 		t.Fatalf("kazılan işlem: %+v, %v", st, err)
 	}
-	n.mine(2, other.Address())
+	n.mine(2, other.AccountID())
 	if st, err := c.TxStatus(tx.ID()); err != nil || st.Height != tip+1 || st.Confirmations != 3 {
 		t.Fatalf("üç onaylı işlem: %+v, %v", st, err)
 	}
-	if n.balance(other.Address()) < tx.Amount {
-		t.Fatalf("alıcının bakiyesi %d", n.balance(other.Address()))
+	if n.balance(other.AccountID()) < tx.Amount {
+		t.Fatalf("alıcının bakiyesi %d", n.balance(other.AccountID()))
 	}
 
 	// İşlem kabulü kapalı düğüm (havuzsuz): politika 503, bakiye yanıtında spendable yok.

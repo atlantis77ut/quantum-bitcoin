@@ -297,7 +297,7 @@ func TestMineMultiWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 		bc.mineChunk = 7
-		miner := newKey(t).Address
+		miner := newKey(t).AccountID
 		for i := 0; i < 4; i++ {
 			b, err := bc.AddBlock(nil, miner)
 			if err != nil {
@@ -317,7 +317,7 @@ func TestMineMultiWorkerStopAndStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	bc.mineChunk = 1
-	tmpl, err := bc.NewTemplate(nil, newKey(t).Address)
+	tmpl, err := bc.NewTemplate(nil, newKey(t).AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestMineMultiWorkerStopAndStale(t *testing.T) {
 	if _, err := bc.Mine(tmpl, stop); !errors.Is(err, ErrMiningStopped) {
 		t.Fatalf("durdurma: %v", err)
 	}
-	if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+	if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bc.Mine(tmpl, nil); !errors.Is(err, ErrStaleTemplate) {

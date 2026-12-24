@@ -8,8 +8,19 @@ import (
 	"strings"
 	"testing"
 
+	"quantum-bitcoin/apitx"
 	"quantum-bitcoin/core"
 )
+
+// coreTx API'nin gösterdiği işlemi (adres metni) zincirdeki işleme geri çevirir.
+func coreTx(t *testing.T, view apitx.Tx) core.Transaction {
+	t.Helper()
+	tx, err := view.ToCore(core.RegtestParams.Name)
+	if err != nil {
+		t.Fatalf("API görünümü işleme çevrilemedi: %v", err)
+	}
+	return tx
+}
 
 type blockPage struct {
 	Header        core.BlockHeader `json:"header"`
@@ -65,12 +76,12 @@ func TestBlockEndpoint(t *testing.T) {
 		t.Fatalf("blok sayfası %+v", p)
 	}
 	for i, tx := range p.Transactions {
-		if tx.Index != i || tx.TxID != blk.Transactions[i].ID() || tx.Transaction.ID() != tx.TxID {
+		if back := coreTx(t, tx.Tx); tx.Index != i || tx.TxID != blk.Transactions[i].ID() || back.ID() != tx.TxID {
 			t.Fatalf("işlem %d: sıra %d, kimlik %s", i, tx.Index, tx.TxID)
 		}
 	}
-	if !p.Transactions[0].IsCoinbase || p.Transactions[1].Sender != from.Address {
-		t.Fatalf("işlem sırası beklenmiyor: %+v", p.Transactions[0].Transaction)
+	if !p.Transactions[0].IsCoinbase || p.Transactions[1].Sender != addrOf(t, from.AccountID) {
+		t.Fatalf("işlem sırası beklenmiyor: %+v", p.Transactions[0].Tx)
 	}
 
 	// Yükseklikle aynı blok; sayfalama.
@@ -222,19 +233,22 @@ func TestTransactionEndpoint(t *testing.T) {
 		return rec
 	}
 	var got struct {
-		TxID          string           `json:"txid"`
-		BlockHash     string           `json:"block_hash"`
-		Height        int64            `json:"height"`
-		Index         int              `json:"index"`
-		Confirmations int64            `json:"confirmations"`
-		Transaction   core.Transaction `json:"transaction"`
+		TxID          string   `json:"txid"`
+		BlockHash     string   `json:"block_hash"`
+		Height        int64    `json:"height"`
+		Index         int      `json:"index"`
+		Confirmations int64    `json:"confirmations"`
+		Transaction   apitx.Tx `json:"transaction"`
 	}
 	rec := get("/transaction?id=" + tx.ID())
 	if rec.Code != http.StatusOK || json.NewDecoder(rec.Body).Decode(&got) != nil {
 		t.Fatalf("işlem = %d %s", rec.Code, rec.Body.String())
 	}
 	if got.TxID != tx.ID() || got.BlockHash != blk.Hash || got.Height != blk.Index || got.Index != 1 ||
-		got.Confirmations != 2 || got.Transaction.ID() != tx.ID() || got.Transaction.Amount != 7 {
+		got.Confirmations != 2 || got.Transaction.Amount != 7 || got.Transaction.Sender != addrOf(t, tx.Sender) {
+		t.Fatalf("işlem yanıtı %+v", got)
+	}
+	if back := coreTx(t, got.Transaction); back.ID() != tx.ID() {
 		t.Fatalf("işlem yanıtı %+v", got)
 	}
 	for _, c := range []struct {

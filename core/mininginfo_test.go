@@ -41,7 +41,7 @@ func TestMiningInfoGenesis(t *testing.T) {
 // farkıdır; hashrate yalnızca pencere en az MedianTimeSpan blok ve süre pozitifken verilir.
 func TestMiningInfoWindowAndRate(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	for i := 0; i < 15; i++ {
 		if _, err := bc.AddBlock(nil, miner); err != nil {
 			t.Fatal(err)
@@ -87,7 +87,7 @@ func TestMiningInfoWindowAndRate(t *testing.T) {
 // blok yan blok olur.
 func TestMiningInfoStaleBlocks(t *testing.T) {
 	bc := newTestChain(t)
-	a, b := newKey(t).Address, newKey(t).Address
+	a, b := newKey(t).AccountID, newKey(t).AccountID
 	g := genesisOf(t, bc)
 	main := extend(t, bc, g, 4, a) // yükseklik 1..4
 	mustAccept(t, bc, main...)

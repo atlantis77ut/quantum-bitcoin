@@ -14,13 +14,15 @@ import (
 )
 
 // Adres geçmişi indeksi (şema 10, düğüm özelliği, uzlaşma kuralı değil): yalnızca ana zincir için
-// atx_<adres>_<16 hex yükseklik>_<8 hex blok içi sıra> → işlemin özeti. Her transfer iki kayıt
+// atx_<hesap kimliği>_<16 hex yükseklik>_<8 hex blok içi sıra> → işlemin özeti. Bu dosyada "adres"
+// hesap kimliğidir (crypto/account.go); adres metni deftere girmez. Her transfer iki kayıt
 // üretir (gönderende "out", alıcıda "in"; kendine transfer uzlaşma gereği yoktur), coinbase
 // yalnızca alıcıda "in" üretir; sıfır değerli coinbase (yalnızca genesis, premine yok) indekslenmez.
 // Kayıtlar işlem indeksiyle aynı yerde ve aynı batch'te yazılır/silinir (blockTxPuts; geri
-// sarmada indeks geri alma kaydından, txindex.go). Adresler uzlaşma gereği sabit uzunluklu küçük harf hex olduğundan bir adresin
-// aralığı başka bir adresinkiyle çakışmaz; "atx_" hex olmayan 't' ve '_' içerdiğinden blok gövdesi
-// anahtarlarıyla (çıplak 64 karakter hex özet) da çakışmaz.
+// sarmada indeks geri alma kaydından, txindex.go). Hesap kimlikleri uzlaşma gereği sabit uzunluklu
+// (66 karakter) küçük harf hex olduğundan bir hesabın aralığı başka bir hesabınkiyle çakışmaz;
+// "atx_" hex olmayan 't' ve '_' içerdiğinden blok gövdesi anahtarlarıyla (çıplak 64 karakter hex
+// özet) da çakışmaz.
 
 const prefixAddrTx = "atx_"
 
@@ -104,13 +106,13 @@ func isDecimal(s string) bool {
 	return true
 }
 
-// blockAddrPuts b'nin işlemleri için adres geçmişi kayıtlarını döndürür. Adresler uzlaşmada
-// denetlenir; yine de kanonik olmayan adres anahtar aralıklarını bozmasın diye reddedilir.
+// blockAddrPuts b'nin işlemleri için adres geçmişi kayıtlarını döndürür. Hesap kimlikleri
+// uzlaşmada denetlenir; yine de kanonik olmayan kimlik anahtar aralıklarını bozmasın diye reddedilir.
 func blockAddrPuts(b *Block) ([]txIndexPut, error) {
 	var out []txIndexPut
 	put := func(addr string, pos int, v addrTxVal) error {
-		if !crypto.IsValidAddress(addr) {
-			return fmt.Errorf("%w: %s bloğunda kanonik olmayan adres", ErrCorruptState, b.Hash)
+		if !crypto.IsValidAccountID(addr) {
+			return fmt.Errorf("%w: %s bloğunda kanonik olmayan hesap kimliği", ErrCorruptState, b.Hash)
 		}
 		data, err := json.Marshal(v)
 		if err != nil {
@@ -144,8 +146,8 @@ func blockAddrPuts(b *Block) ([]txIndexPut, error) {
 	return out, nil
 }
 
-// AddressHistory address'in ana zincirdeki işlemlerini yeniden eskiye, en çok limit kayıt
-// döndürür. before boş değilse yalnızca o imleçten (hariç) eskiler gelir. Sayfa tek anlık
+// AddressHistory address'in (hesap kimliği) ana zincirdeki işlemlerini yeniden eskiye, en çok
+// limit kayıt döndürür. before boş değilse yalnızca o imleçten (hariç) eskiler gelir. Sayfa tek anlık
 // görüntüdür; sayfalar arasında reorg olursa imlecin altındaki kayıtlar değişebilir (TipHash ile
 // denetlenir). Tutarsız kayıt ErrCorruptState döner. Havuzdaki işlemler görünmez.
 //
@@ -157,8 +159,8 @@ func blockAddrPuts(b *Block) ([]txIndexPut, error) {
 // yineleyicisi açıkken veritabanı kapatılmamalıdır: tarama boyunca closeMu okuma kilidi tutulur,
 // Close onu bekler; kapanıştan sonra gelen istek anlık görüntü alamaz ve hata döner.
 func (bc *Blockchain) AddressHistory(address, before string, limit int) (AddrHistory, error) {
-	if !crypto.IsValidAddress(address) {
-		return AddrHistory{}, fmt.Errorf("%w: adres", ErrBadCursor)
+	if !crypto.IsValidAccountID(address) {
+		return AddrHistory{}, fmt.Errorf("%w: hesap kimliği", ErrBadCursor)
 	}
 	if limit < 1 || limit > AddrHistoryMaxLimit {
 		return AddrHistory{}, fmt.Errorf("%w: limit %d", ErrBadCursor, limit)

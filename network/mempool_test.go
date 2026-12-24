@@ -24,7 +24,7 @@ func TestSubmitTxMinedByMiner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bc.AddBlock(nil, alice.Address); err != nil {
+	if _, err := bc.AddBlock(nil, alice.AccountID); err != nil {
 		t.Fatal(err)
 	}
 	mineN(t, bc, int(core.RegtestParams.CoinbaseMaturity)) // ödül olgunlaşsın
@@ -39,7 +39,7 @@ func TestSubmitTxMinedByMiner(t *testing.T) {
 	h := api.Handler()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/txpolicy?address="+alice.Address, nil))
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/txpolicy?address="+addrOf(t, alice.AccountID), nil))
 	var pol struct {
 		NextNonce uint64 `json:"next_nonce"`
 		MinFee    int64  `json:"min_fee"`
@@ -49,14 +49,11 @@ func TestSubmitTxMinedByMiner(t *testing.T) {
 		t.Fatalf("politika %d %+v, %v", rec.Code, pol, err)
 	}
 
-	tx := core.Transaction{Receiver: bob.Address, Amount: core.Coin, Fee: pol.MinFee, ExpiryHeight: pol.Expiry, Nonce: pol.NextNonce}
+	tx := core.Transaction{Receiver: bob.AccountID, Amount: core.Coin, Fee: pol.MinFee, ExpiryHeight: pol.Expiry, Nonce: pol.NextNonce}
 	if err := tx.Sign(alice, core.RegtestParams); err != nil {
 		t.Fatal(err)
 	}
-	body, err := json.Marshal(tx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := apiBody(t, tx)
 	rec = postTx(h, body)
 	var res struct {
 		TxID string `json:"txid"`
@@ -91,7 +88,7 @@ func TestSubmitTxMinedByMiner(t *testing.T) {
 	runMiner(t, m)
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		bal, err := bc.GetBalance(bob.Address)
+		bal, err := bc.GetBalance(bob.AccountID)
 		if err != nil {
 			t.Fatal(err)
 		}

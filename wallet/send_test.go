@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"quantum-bitcoin/apitx"
 	"quantum-bitcoin/core"
 )
 
@@ -69,9 +70,9 @@ func TestSendPolicy(t *testing.T) {
 
 func TestPrepare(t *testing.T) {
 	n := newTestNode(t)
-	k, to := testKey(t, "regtest"), testKey(t, "regtest").Address()
+	k, to := testKey(t, "regtest"), testKey(t, "regtest").AccountID()
 	h, p := testHeader(k), core.RegtestParams
-	n.fund(k.Address())
+	n.fund(k.AccountID())
 	tip := 1 + p.CoinbaseMaturity
 	funds := 50 * core.Coin
 	// Her çağrı düğümün API'sini yeni bir sunucuda açar: düğümün istek sınırına takılmaz.
@@ -117,7 +118,7 @@ func TestPrepare(t *testing.T) {
 		"boş alıcı":             {SendRequest{Amount: 1, Fee: FeeAuto}, ErrBadRequest},
 		"geçersiz alıcı":        {SendRequest{Receiver: "QBTC00", Amount: 1, Fee: FeeAuto}, ErrBadRequest},
 		"büyük harfli alıcı":    {SendRequest{Receiver: strings.ToUpper(to), Amount: 1, Fee: FeeAuto}, ErrBadRequest},
-		"kendi adresi":          {SendRequest{Receiver: k.Address(), Amount: 1, Fee: FeeAuto}, ErrBadRequest},
+		"kendi adresi":          {SendRequest{Receiver: k.AccountID(), Amount: 1, Fee: FeeAuto}, ErrBadRequest},
 		"sıfır tutar":           {SendRequest{Receiver: to, Fee: FeeAuto}, ErrBadRequest},
 		"negatif tutar":         {SendRequest{Receiver: to, Amount: -1, Fee: FeeAuto}, ErrBadRequest},
 		"negatif ücret":         {SendRequest{Receiver: to, Amount: 1, Fee: -2}, ErrBadRequest},
@@ -172,7 +173,7 @@ func TestPrepare(t *testing.T) {
 // Düğümün sözüne bağlı denetimler: gerçek düğümün yalnızca saldırı altında ya da arızada
 // söyleyeceği şeyleri sahte düğüm söyler.
 func TestPrepareNodeClaims(t *testing.T) {
-	k, to := testKey(t, "regtest"), testKey(t, "regtest").Address()
+	k, to := testKey(t, "regtest"), testKey(t, "regtest").AccountID()
 	h, p := testHeader(k), core.RegtestParams
 	s := newStubNode()
 	c := serve(t, s)
@@ -294,7 +295,7 @@ func TestSend(t *testing.T) {
 		}
 		s.ServeHTTP(w, r)
 	}))
-	q, err := Prepare(c, h, p, SendRequest{Receiver: testKey(t, "regtest").Address(), Amount: core.Coin, Fee: FeeAuto}, testNow)
+	q, err := Prepare(c, h, p, SendRequest{Receiver: testKey(t, "regtest").AccountID(), Amount: core.Coin, Fee: FeeAuto}, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +329,7 @@ func TestSend(t *testing.T) {
 	// İmzalanan işlem özetteki işlemdir: cüzdanın adresinden, bu ağ için geçerli imzalı. Özetin
 	// kendisi değişmez.
 	want := q.Tx
-	want.Sender, want.PublicKey, want.Signature = k.Address(), res.Tx.PublicKey, res.Tx.Signature
+	want.Sender, want.PublicKey, want.Signature = k.AccountID(), res.Tx.PublicKey, res.Tx.Signature
 	if !reflect.DeepEqual(res.Tx, want) || res.TxID != res.Tx.ID() || res.Tx.VerifyStateless(p) != nil {
 		t.Fatal("imzalanan işlem özetteki işlem değil ya da imzası geçersiz")
 	}
@@ -340,6 +341,14 @@ func TestSend(t *testing.T) {
 	s.set(func(s *stubNode) { got = s.submitted[0] })
 	if got.ID() != res.TxID {
 		t.Fatal("düğüme giden işlem imzalanan işlem değil")
+	}
+	// Düğüme giden gövde işlemin API görünümüdür: gönderen ve alıcı hesap kimliği değil, cüzdanın
+	// ağının adres metnidir. Kayıttaki işlem zincirdeki biçimiyle (hesap kimlikleri) durur.
+	var view apitx.Tx
+	s.set(func(s *stubNode) { view = s.views[0] })
+	if view.Sender != string(k.Address()) || view.Receiver != AddressText("regtest", q.Tx.Receiver) ||
+		view.Sender == k.AccountID() || view.Receiver == q.Tx.Receiver {
+		t.Fatalf("düğüme giden gövdede gönderen %q, alıcı %q", view.Sender, view.Receiver)
 	}
 	pend, err := LoadPending(path, h, p)
 	if err != nil {
@@ -368,7 +377,7 @@ func TestSendSubmitErrors(t *testing.T) {
 	h, p := testHeader(k), core.RegtestParams
 	s := newStubNode()
 	c := serve(t, s)
-	q, err := Prepare(c, h, p, SendRequest{Receiver: testKey(t, "regtest").Address(), Amount: core.Coin, Fee: FeeAuto}, testNow)
+	q, err := Prepare(c, h, p, SendRequest{Receiver: testKey(t, "regtest").AccountID(), Amount: core.Coin, Fee: FeeAuto}, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +420,7 @@ func TestResolvePending(t *testing.T) {
 	s := newStubNode()
 	c := serve(t, s)
 	path := newPendingPath(t)
-	req := SendRequest{Receiver: testKey(t, "regtest").Address(), Amount: core.Coin, Fee: FeeAuto, Lifetime: MinTxLifetime()}
+	req := SendRequest{Receiver: testKey(t, "regtest").AccountID(), Amount: core.Coin, Fee: FeeAuto, Lifetime: MinTxLifetime()}
 
 	// Kayıt yoksa çözülecek bir şey de yoktur; düğüme sorulmaz.
 	if r, err := ResolvePending(downClient(t), path, h, p, true); r != nil || err != nil {
@@ -592,9 +601,9 @@ func TestClosePendingRace(t *testing.T) {
 // Gerçek düğümle uçtan uca: gönderim, açık işlem, onay.
 func TestSendCycle(t *testing.T) {
 	n := newTestNode(t)
-	k, to, miner := testKey(t, "regtest"), testKey(t, "regtest").Address(), testKey(t, "regtest").Address()
+	k, to, miner := testKey(t, "regtest"), testKey(t, "regtest").AccountID(), testKey(t, "regtest").AccountID()
 	h, p := testHeader(k), core.RegtestParams
-	n.fund(k.Address())
+	n.fund(k.AccountID())
 	tip, funds, amount := 1+p.CoinbaseMaturity, 50*core.Coin, 7*core.Coin
 	path := newPendingPath(t)
 	req := SendRequest{Receiver: to, Amount: amount, Fee: FeeAuto}
@@ -655,7 +664,7 @@ func TestSendCycle(t *testing.T) {
 	if got := n.balance(to); got != amount {
 		t.Fatalf("alıcının bakiyesi %d", got)
 	}
-	if got := n.balance(k.Address()); got != funds-amount-core.MempoolMinFee {
+	if got := n.balance(k.AccountID()); got != funds-amount-core.MempoolMinFee {
 		t.Fatalf("gönderenin bakiyesi %d", got)
 	}
 	if r, err := ResolvePending(n.client(), path, h, p, true); r != nil || err != nil {
@@ -671,9 +680,9 @@ func TestSendCycle(t *testing.T) {
 // işlem yeniden gönderilir ve ödeme bir kez yapılır.
 func TestSendLostReply(t *testing.T) {
 	n := newTestNode(t)
-	k, to, miner := testKey(t, "regtest"), testKey(t, "regtest").Address(), testKey(t, "regtest").Address()
+	k, to, miner := testKey(t, "regtest"), testKey(t, "regtest").AccountID(), testKey(t, "regtest").AccountID()
 	h, p := testHeader(k), core.RegtestParams
-	n.fund(k.Address())
+	n.fund(k.AccountID())
 	path := newPendingPath(t)
 
 	q, err := Prepare(n.client(), h, p, SendRequest{Receiver: to, Amount: core.Coin, Fee: FeeAuto}, testNow)
@@ -721,9 +730,9 @@ func TestSendLostReply(t *testing.T) {
 // ile yeni işlem imzalanır.
 func TestSendExpiry(t *testing.T) {
 	n := newTestNode(t)
-	k, to, miner := testKey(t, "regtest"), testKey(t, "regtest").Address(), testKey(t, "regtest").Address()
+	k, to, miner := testKey(t, "regtest"), testKey(t, "regtest").AccountID(), testKey(t, "regtest").AccountID()
 	h, p := testHeader(k), core.RegtestParams
-	n.fund(k.Address())
+	n.fund(k.AccountID())
 	tip := 1 + p.CoinbaseMaturity
 	path := newPendingPath(t)
 	send := func() *SendResult {

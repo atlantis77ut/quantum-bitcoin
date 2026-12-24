@@ -40,7 +40,7 @@ func TestAcceptBlockConcurrentVerifiesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := blockOn(t, bc, tip, alice.Address, signedTx(t, alice, bob.Address, Coin, 1))
+	b := blockOn(t, bc, tip, alice.AccountID, signedTx(t, alice, bob.AccountID, Coin, 1))
 	checks := bc.bodyChecks.Load()
 	ok := 0
 	for _, err := range acceptAll(bc, b, 8) {
@@ -65,9 +65,9 @@ func TestAcceptBlockConcurrentInvalidOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := signedTx(t, alice, bob.Address, Coin, 1)
+	bad := signedTx(t, alice, bob.AccountID, Coin, 1)
 	bad.Amount = 2 * Coin // imzadan sonra değişti; Merkle kökü yine bu işleme göre hesaplanır
-	b := blockOn(t, bc, tip, alice.Address, bad)
+	b := blockOn(t, bc, tip, alice.AccountID, bad)
 	checks := bc.bodyChecks.Load()
 	sig := 0
 	for _, err := range acceptAll(bc, b, 8) {
@@ -91,7 +91,7 @@ func TestAcceptBlockWaitsForInflight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := blockOn(t, bc, tip, newKey(t).Address)
+	b := blockOn(t, bc, tip, newKey(t).AccountID)
 	release, busy := bc.inflight.claim(b.Hash)
 	if busy != nil {
 		t.Fatal("kayıt alınamadı")

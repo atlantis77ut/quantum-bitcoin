@@ -25,7 +25,7 @@ import (
 const (
 	testBitcoinHash      = "00000000000000000001fbea30dad96a9449de2ac465309922f20cfe2b09eb86"
 	testConfirmationHash = "00000000000000000001f07afd7e1e27a7d64535f3d62d4a98bf6156a7ad453d"
-	testGenesisHash      = "d6935fd608dd325ec2c114c36abf2fe526d0500b49509b40d0dc779da18dd05c"
+	testGenesisHash      = "a438e0bbc5c62364dfeddd5f08866ac6500017714f70b99616d90d59b156e844"
 	testBitcoinTime      = 1795102857
 	testGenesisTime      = 1795103757
 )

@@ -10,7 +10,7 @@ import (
 // taşmaz.
 func TestHeaderByHashAndRange(t *testing.T) {
 	bc := openTestChain(t, t.TempDir())
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	g := genesisOf(t, bc)
 	a := extend(t, bc, g, 2, miner)
 	mustAccept(t, bc, a...)

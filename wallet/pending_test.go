@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 // signedTx k'nin regtest için imzaladığı geçerli bir işlemdir.
 func signedTx(t *testing.T, k *Key, nonce uint64) core.Transaction {
 	t.Helper()
-	tx := core.Transaction{Receiver: testKey(t, "regtest").Address(), Amount: 3 * core.Coin, Fee: core.MempoolMinFee, ExpiryHeight: 500, Nonce: nonce}
+	tx := core.Transaction{Receiver: testKey(t, "regtest").AccountID(), Amount: 3 * core.Coin, Fee: core.MempoolMinFee, ExpiryHeight: 500, Nonce: nonce}
 	if err := k.SignTx(&tx, core.RegtestParams); err != nil {
 		t.Fatal(err)
 	}
@@ -127,25 +128,34 @@ func TestLoadPendingRejects(t *testing.T) {
 	flipped[len(flipped)-1] ^= 1
 	second := signedTx(t, k, 2)
 	cases := map[string][]byte{
-		"boş dosya":         nil,
-		"JSON değil":        []byte("kayıt"),
-		"ikinci nesne":      append(bytes.Clone(data), "{}"...),
-		"çok büyük":         append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxPendingBytes)...),
-		"bilinmeyen alan":   edit(t, data, set("note", "x")),
-		"başka biçim":       edit(t, data, set("format", "qbtc-wallet")),
-		"başka sürüm":       edit(t, data, set("version", 2)),
+		"boş dosya":          nil,
+		"JSON değil":         []byte("kayıt"),
+		"ikinci nesne":       append(bytes.Clone(data), "{}"...),
+		"çok büyük":          append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxPendingBytes)...),
+		"bilinmeyen alan":    edit(t, data, set("note", "x")),
+		"başka biçim":        edit(t, data, set("format", "qbtc-wallet")),
+		"başka sürüm":        edit(t, data, set("version", 3)),
+		"eski sürüm, kimlik": edit(t, data, set("version", 1)),
+		"eski sürüm": edit(t, data, func(m map[string]any) {
+			set("version", 1)(m)
+			inTx("sender", "QBTC"+strings.Repeat("0", 40))(m)
+		}),
 		"başka ağ":          edit(t, data, set("network", "testnet")),
 		"bozuk zaman":       edit(t, data, set("created", "dün")),
 		"başka kimlik":      edit(t, data, set("txid", second.ID())),
 		"değişmiş tutar":    edit(t, data, inTx("amount", 1)),
 		"değişmiş ücret":    edit(t, data, inTx("fee", 0)),
-		"değişmiş alıcı":    edit(t, data, inTx("receiver", other.Address())),
+		"değişmiş alıcı":    edit(t, data, inTx("receiver", other.AccountID())),
 		"değişmiş nonce":    edit(t, data, inTx("nonce", 2)),
 		"değişmiş süre":     edit(t, data, inTx("expiry_height", 501)),
-		"değişmiş gönderen": edit(t, data, inTx("sender", other.Address())),
-		"bozuk imza":        edit(t, data, inTx("signature", base64.StdEncoding.EncodeToString(flipped))),
-		"imzasız":           edit(t, data, inTx("signature", "")),
-		"coinbase":          edit(t, data, inTx("is_coinbase", true)),
+		"değişmiş gönderen": edit(t, data, inTx("sender", other.AccountID())),
+		// Kayıttaki işlem zincirdeki biçimindedir: gönderen ve alıcı hesap kimliğidir, adres metni
+		// (aynı hesabınki bile) geçmez.
+		"alıcı adres metni":    edit(t, data, inTx("receiver", AddressText("regtest", tx.Receiver))),
+		"gönderen adres metni": edit(t, data, inTx("sender", string(k.Address()))),
+		"bozuk imza":           edit(t, data, inTx("signature", base64.StdEncoding.EncodeToString(flipped))),
+		"imzasız":              edit(t, data, inTx("signature", "")),
+		"coinbase":             edit(t, data, inTx("is_coinbase", true)),
 	}
 	for name, bad := range cases {
 		if err := load(bad, h, p); !errors.Is(err, ErrBadPending) {
@@ -155,6 +165,20 @@ func TestLoadPendingRejects(t *testing.T) {
 	if _, err := LoadPending(dir, h, p); !errors.Is(err, ErrBadPending) {
 		t.Errorf("dizin: %v", err)
 	}
+	// Adres biçimi değişmeden önce yazılmış kayıt (sürüm 1): hata dosyanın yolunu ve elle
+	// silinebileceğini söyler; okuyan onu silmez (load bunu her kayıtta denetler).
+	if err := load(cases["eski sürüm"], h, p); err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), "elle silinebilir") {
+		t.Errorf("eski sürümün kaydı: %v", err)
+	}
+	// Göndereni hesap kimliği olan sürüm 1 kaydı da okunmaz, ama işlemi bu zincirde geçerli
+	// olabilir: silinebileceği söylenmez.
+	// Göndereni ikisi de olmayan (bozulmuş) kayıtta da söylenmez.
+	broken := edit(t, data, func(m map[string]any) { set("version", 1)(m); inTx("sender", "bozuk")(m) })
+	for name, content := range map[string][]byte{"hesap kimlikli": cases["eski sürüm, kimlik"], "göndereni bozuk": broken} {
+		if err := load(content, h, p); !errors.Is(err, ErrBadPending) || strings.Contains(err.Error(), "silinebilir") {
+			t.Errorf("%s sürüm 1 kaydı: %v", name, err)
+		}
+	}
 
 	// Kayıt başka cüzdanın ya da başka ağın başlığıyla okunmaz.
 	for name, tc := range map[string]struct {
@@ -162,7 +186,7 @@ func TestLoadPendingRejects(t *testing.T) {
 		p *core.Params
 	}{
 		"başka cüzdan":       {testHeader(other), p},
-		"başka ağın cüzdanı": {Header{Network: "testnet", Address: k.Address()}, core.TestnetParams},
+		"başka ağın cüzdanı": {headerOn(t, "testnet", k), core.TestnetParams},
 		"başka parametre":    {h, core.TestnetParams},
 		"parametresiz":       {h, nil},
 	} {
@@ -175,7 +199,7 @@ func TestLoadPendingRejects(t *testing.T) {
 	// imzalandığında okunur.
 	record := func(k *Key, p *core.Params) []byte {
 		t.Helper()
-		foreign := core.Transaction{Receiver: other.Address(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 500, Nonce: 1}
+		foreign := core.Transaction{Receiver: other.AccountID(), Amount: 1, Fee: core.MempoolMinFee, ExpiryHeight: 500, Nonce: 1}
 		if err := k.SignTx(&foreign, p); err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +214,7 @@ func TestLoadPendingRejects(t *testing.T) {
 		t.Fatalf("elle kurulan kayıt: %v", err)
 	}
 	tk := testKey(t, "testnet")
-	if err := load(record(tk, core.TestnetParams), Header{Network: "regtest", Address: tk.Address()}, p); !errors.Is(err, ErrBadPending) {
+	if err := load(record(tk, core.TestnetParams), headerOn(t, "regtest", tk), p); !errors.Is(err, ErrBadPending) {
 		t.Errorf("başka ağ için imzalanmış işlem: %v", err)
 	}
 }

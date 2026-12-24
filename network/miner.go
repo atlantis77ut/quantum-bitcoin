@@ -46,7 +46,7 @@ type Miner struct {
 
 // NewMiner ödülleri address'e giden bir madenci kurar.
 func NewMiner(ps *P2PServer, address string) (*Miner, error) {
-	if !crypto.IsValidAddress(address) {
+	if !crypto.IsValidAccountID(address) {
 		return nil, core.ErrBadReceiver
 	}
 	return &Miner{ps: ps, address: address, log: slog.Default().With("component", "miner"),
