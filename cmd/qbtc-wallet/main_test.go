@@ -656,7 +656,7 @@ func TestSendRejects(t *testing.T) {
 	via(down.URL).want(t, exitError, "düğüme ulaşılamadı")
 	via("http://dugum.example:9001").want(t, exitError, "şifresiz (http) bağlantı yalnızca bu bilgisayardaki düğüme açılır")
 	via("ftp://127.0.0.1:9001").want(t, exitError, "düğüm adresi geçersiz")
-	via(n.url() + "/api").want(t, exitError, "düğüm adresi geçersiz")
+	via(n.url()+"/api").want(t, exitError, "düğüm adresi geçersiz")
 	// Araya giren bir sunucunun yanıtı düğümün yanıtı sayılmaz.
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "<html>giriş yapın</html>", http.StatusOK)
