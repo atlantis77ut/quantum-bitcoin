@@ -80,7 +80,7 @@ func TestKeyFromMaster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Address() != b.Address() || !crypto.IsValidAddress(a.Address()) {
+	if a.Address() != b.Address() || !crypto.IsValidAccountID(a.Address()) {
 		t.Fatalf("aynı ana sır iki adres verdi: %s, %s", a.Address(), b.Address())
 	}
 	// Ağ adı türetmeye girer: aynı ana sır başka ağda başka adrestir.

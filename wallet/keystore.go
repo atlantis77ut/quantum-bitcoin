@@ -197,7 +197,7 @@ func parseFile(data []byte) (*keyFile, error) {
 	if err := CheckNetwork(f.Network); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadFile, err)
 	}
-	if !crypto.IsValidAddress(f.Address) {
+	if !crypto.IsValidAccountID(f.Address) {
 		return nil, fmt.Errorf("%w: adres alanı geçerli bir adres değil", ErrBadFile)
 	}
 	if err := f.KDFParams.validate(); err != nil {

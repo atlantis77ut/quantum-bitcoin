@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 	"math"
+
+	"quantum-bitcoin/crypto"
 )
 
 // Bakiye ayrıntısı (salt okunur, uzlaşma kuralı değil): onaylı bakiyenin yanında olgunlaşmamış
@@ -27,8 +29,12 @@ type BalanceInfo struct {
 	ImmatureCoinbases []ImmatureCoinbase // yükseklik sırasıyla
 }
 
-// Balance address'in onaylı bakiyesini ve olgunlaşmamış coinbase'lerini döndürür.
+// Balance address'in onaylı bakiyesini ve olgunlaşmamış coinbase'lerini döndürür. address hesap
+// kimliğidir; başka bir dizge ErrBadAccountID ile reddedilir (Blockchain.GetBalance).
 func (bc *Blockchain) Balance(address string) (BalanceInfo, error) {
+	if !crypto.IsValidAccountID(address) {
+		return BalanceInfo{}, ErrBadAccountID
+	}
 	bc.mu.RLock()
 	defer bc.mu.RUnlock()
 	return bc.balanceLocked(address)
@@ -78,8 +84,12 @@ type PoolBalance struct {
 	Spendable int64
 }
 
-// Balance address'in bakiye ayrıntısını havuzdaki bekleyen tutarlarla döndürür.
+// Balance address'in bakiye ayrıntısını havuzdaki bekleyen tutarlarla döndürür. address hesap
+// kimliğidir (Blockchain.GetBalance).
 func (m *Mempool) Balance(address string) (PoolBalance, error) {
+	if !crypto.IsValidAccountID(address) {
+		return PoolBalance{}, ErrBadAccountID
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	bc := m.bc

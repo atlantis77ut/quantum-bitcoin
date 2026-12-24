@@ -136,7 +136,7 @@ func newMinerChain(t *testing.T) *core.Blockchain {
 }
 
 // minerAddress kazım ödülünün biçimce geçerli adresidir.
-var minerAddress = crypto.AddressFromPublicKey([]byte("gpu kazıcı sınaması"))
+var minerAddress = crypto.AccountIDFromPublicKey([]byte("gpu kazıcı sınaması"))
 
 // meetsBits isabetin bloğun bits alanındaki hedefi karşıladığını söyler.
 func meetsBits(t *testing.T, hit [32]byte, bits uint32) bool {

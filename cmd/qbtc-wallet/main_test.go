@@ -351,7 +351,7 @@ func TestNewWallet(t *testing.T) {
 	// address parola istemez; standart çıktıya yalnızca adresi yazar (betikler için).
 	addr := cli(t, "", "address", "-wallet", path).want(t, exitOK, "regtest ağı")
 	address := strings.TrimSpace(addr.out)
-	if addr.out != address+"\n" || !crypto.IsValidAddress(address) || !strings.Contains(r.out, "Adres: "+address+"\n") {
+	if addr.out != address+"\n" || !crypto.IsValidAccountID(address) || !strings.Contains(r.out, "Adres: "+address+"\n") {
 		t.Fatalf("address çıktısı %q, new çıktısı:\n%s", addr.out, r.out)
 	}
 	// address -verify adresi parolayla açılan ana sırdan türetir ve yedek kodunu göstermez.

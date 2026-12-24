@@ -1,7 +1,6 @@
 package crypto
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -13,8 +12,8 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 	if len(kp.PublicKey) != PublicKeySize || len(kp.SecretKey) != SecretKeySize {
 		t.Fatalf("anahtar boyutları beklenmedik: pk=%d sk=%d", len(kp.PublicKey), len(kp.SecretKey))
 	}
-	if kp.AccountID != AddressFromPublicKey(kp.PublicKey) || !IsValidAddress(kp.AccountID) {
-		t.Fatalf("adres hatalı: %s", kp.AccountID)
+	if kp.AccountID != AccountIDFromPublicKey(kp.PublicKey) || !IsValidAccountID(kp.AccountID) {
+		t.Fatalf("hesap kimliği hatalı: %s", kp.AccountID)
 	}
 
 	msg := []byte("transfer 10 QBTC")
@@ -63,23 +62,6 @@ func TestVerifyMalformedInputsDoNotPanic(t *testing.T) {
 				t.Fatal("bozuk girdi doğrulandı")
 			}
 		})
-	}
-}
-
-func TestIsValidAddress(t *testing.T) {
-	good := "QBTC" + strings.Repeat("a", 40)
-	for addr, want := range map[string]bool{
-		good:                             true,
-		"QBTC" + strings.Repeat("A", 40): false, // büyük harf kanonik değil
-		"QBTC" + strings.Repeat("a", 39): false,
-		"QBTC" + strings.Repeat("g", 40): false,
-		"XBTC" + strings.Repeat("a", 40): false,
-		"QBTC_SATOSHI_QUANTUM":           false,
-		"":                               false,
-	} {
-		if got := IsValidAddress(addr); got != want {
-			t.Errorf("IsValidAddress(%q) = %v, beklenen %v", addr, got, want)
-		}
 	}
 }
 

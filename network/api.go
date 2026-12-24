@@ -185,7 +185,7 @@ func (api *APIServer) Shutdown(ctx context.Context) error {
 
 func (api *APIServer) handleGetBalance(w http.ResponseWriter, r *http.Request) {
 	address := r.URL.Query().Get("address")
-	if !crypto.IsValidAddress(address) {
+	if !crypto.IsValidAccountID(address) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz veya eksik address parametresi"})
 		return
 	}
@@ -537,7 +537,7 @@ type addrTxJSON struct {
 func (api *APIServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	address := q.Get("address")
-	if !crypto.IsValidAddress(address) {
+	if !crypto.IsValidAccountID(address) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz veya eksik address parametresi"})
 		return
 	}
@@ -753,7 +753,7 @@ func (api *APIServer) handleTxPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	address := r.URL.Query().Get("address")
-	if !crypto.IsValidAddress(address) {
+	if !crypto.IsValidAccountID(address) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz veya eksik address parametresi"})
 		return
 	}

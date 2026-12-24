@@ -12,20 +12,20 @@ import (
 // Hafif istemci yolu bağımsız vektörleri (txid_test.go) dışa açık fonksiyonlarla üretir.
 func TestTxBodyVectors(t *testing.T) {
 	tx := Transaction{
-		Sender: "QBTC" + hexRepeat("11", 20), Receiver: "QBTC" + hexRepeat("22", 20),
+		Sender: "01" + hexRepeat("11", 32), Receiver: "01" + hexRepeat("22", 32),
 		Amount: 100_000_000, Fee: 1000, ExpiryHeight: 500, Nonce: 7,
 		PublicKey: bytes.Repeat([]byte{1}, 1952), Signature: bytes.Repeat([]byte{2}, 3309),
 	}
 	bh := sha256.Sum256(tx.BodyBytes())
 	wh := tx.WitnessHash()
-	if got := hex.EncodeToString(bh[:]); got != "25baefa080bc98071d6c2c37ab8ea6f262109b933b65cd53d055728335e9b1b4" {
+	if got := hex.EncodeToString(bh[:]); got != "3daf7f9ba17afdc8d284b52d6d54cebef572ba41b8f8c1e9c2820c21b4aca553" {
 		t.Fatalf("gövde özeti %s", got)
 	}
 	if got := hex.EncodeToString(wh[:]); got != "32622eed00a269bafcaba302f679c97f8b1c25629b834218eca8f28a2114374a" {
 		t.Fatalf("tanık özeti %s", got)
 	}
 	id := TxIDFromParts(tx.BodyBytes(), wh)
-	if got := hex.EncodeToString(id[:]); got != "576c82e0f458fa7d01b77961a42c11d0c327d4ceb1ca75d32b01e84c2d3ee4b0" {
+	if got := hex.EncodeToString(id[:]); got != "e76739edfbd2770e9314027046e7b788299d2b69e152ea5e24255673bc0cf434" {
 		t.Fatalf("kimlik %s", got)
 	}
 }
@@ -39,7 +39,7 @@ func TestDecodeTxBodyRoundTrip(t *testing.T) {
 	for i := range commit {
 		commit[i] = byte(i)
 	}
-	cb := Transaction{Sender: CoinbaseSender, Receiver: "QBTC" + hexRepeat("33", 20), Amount: 500_000_000,
+	cb := Transaction{Sender: CoinbaseSender, Receiver: "01" + hexRepeat("33", 32), Amount: 500_000_000,
 		Nonce: 12, IsCoinbase: true, Commitment: commit}
 	g, err := NewGenesisBlock(RegtestParams)
 	if err != nil {

@@ -277,12 +277,13 @@ func TestSchemaVersion(t *testing.T) {
 		t.Fatalf("şemasız dizin açıldı: %v", err)
 	}
 
-	// Şema iş ispatı Autolykos v2'ye geçerken arttı (docs/MAINNET-ONCESI.md madde 7, A2b): SHA256d ile
-	// kazılmış zincirin dizini (şema 13) açılmaz. Sürüm burada elle yazılıdır.
-	if v := schemaVersion; v != "14" {
-		t.Fatalf("şema sürümü %q, beklenen 14", v)
+	// Şema iş ispatı Autolykos v2'ye geçerken (docs/MAINNET-ONCESI.md madde 7, A2b: şema 13 açılmaz)
+	// ve hesap kimliği eski adresin yerini alırken (madde 8: defter anahtarları ve işlem gövdeleri
+	// değişti, şema 14 açılmaz) arttı. Sürüm burada elle yazılıdır.
+	if v := schemaVersion; v != "15" {
+		t.Fatalf("şema sürümü %q, beklenen 15", v)
 	}
-	for _, old := range []string{"1", "13"} {
+	for _, old := range []string{"1", "13", "14"} {
 		dir2 := t.TempDir()
 		bc2, err := NewBlockchain(dir2, testParams)
 		if err != nil {

@@ -2,7 +2,6 @@ package core
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
@@ -270,19 +269,23 @@ var (
 	// TestnetParams: herkese açık test ağı (hedef eski zorluk 4'e eşdeğer). Taban başlangıçtan
 	// 2^8 kat kolaydır: kırpma ve başlangıcın altına kolaylaşma yolu testnette sınanır.
 	//
-	// Genesis nonce'ları (testnet ve regtest) PoW geçişinde Autolykos v2 isabetine göre yeniden
-	// kazıldı (bağımsız betikle; 0'dan başlayan ilk geçerli nonce). GenesisHash blok kimliğidir
-	// (SHA256d) ve artık hedefi karşılaması gerekmez; hedefi karşılayan isabettir (vektördeki pow_hit).
-	// Hedefler (Bits, PowLimitBits) SHA256d döneminden bilerek aynen korundu: testnet başlangıç hedefi
-	// yaklaşık 2^16 isabettir.
+	// Genesis nonce'ları (testnet ve regtest) bağımsız betikle kazılır (0'dan başlayan ilk geçerli
+	// nonce; iş ispatı Autolykos v2 isabetidir). GenesisHash blok kimliğidir (SHA256d) ve hedefi
+	// karşılaması gerekmez; hedefi karşılayan isabettir (vektördeki pow_hit). Hedefler (Bits,
+	// PowLimitBits) SHA256d döneminden bilerek aynen korundu: testnet başlangıç hedefi yaklaşık 2^16
+	// isabettir.
+	//
+	// İki genesis de adres biçimi değişikliğinde (2026-12-24) yeniden kazıldı: genesis coinbase'inin
+	// alıcısı bir hesap kimliğidir ve kimliğin biçimi değişti (GenesisReceiver). Testnet o sırada
+	// sıfırlandı ve yeni bir damga ile mesaj aldı; regtest'in damgası ve mesajı aynı kaldı.
 	TestnetParams = withEmission(&Params{
 		Name:             "testnet",
 		Bits:             0x1f00ffff,
 		PowLimitBits:     0x2000ffff,
-		GenesisTimestamp: 1794096000, // 2026-11-08T00:00:00Z
-		GenesisMessage:   "Q-BTC testnet genesis 2026-11-08",
-		GenesisNonce:     31135,
-		GenesisHash:      "115ee75cfd0e4ab13498244a5d9f6a2ee9fd972706cf04b6a7f0254c272d07e2",
+		GenesisTimestamp: 1798070400, // 2026-12-24T00:00:00Z
+		GenesisMessage:   "Q-BTC testnet genesis 2026-12-24",
+		GenesisNonce:     26666,
+		GenesisHash:      "2ad551d94f71e350dd577e639f7a5d66a3698b6393166228564d6aa09f004996",
 		TargetSpacing:    60,
 	})
 
@@ -296,10 +299,10 @@ var (
 		Name:             "regtest",
 		Bits:             0x200fffff,
 		PowLimitBits:     0x200fffff,
-		GenesisTimestamp: 1794096000,
+		GenesisTimestamp: 1794096000, // 2026-11-08T00:00:00Z
 		GenesisMessage:   "Q-BTC regtest genesis",
-		GenesisNonce:     8,
-		GenesisHash:      "1d1ac86e67c7bce3d53e9b83eb2bb8a9eda21a8e46874712034e604a4ac4c2a5",
+		GenesisNonce:     25,
+		GenesisHash:      "6e39d104ec1abc4880af2570b710e2c6e076a7dd20f42fc1c3686bf5224362bc",
 		TargetSpacing:    60,
 	}))
 )
@@ -332,9 +335,9 @@ func (p *Params) SigDomain() (string, error) {
 	return sigTag + "|" + p.Name + "|" + p.GenesisHash, nil
 }
 
-// GenesisReceiver genesis coinbase'inin alıcısıdır: mesajın özetinden türetilmiş, biçimce
-// geçerli bir adres. Genesis tutarı sıfır olduğundan bu adresin harcanabilirliği önemsizdir.
+// GenesisReceiver genesis coinbase'inin alıcısıdır: mesajın özetinden kurulmuş, biçimce geçerli
+// bir hesap kimliği (tür baytı ‖ SHA-256(mesaj)). Bir açık anahtardan türetilmediği için onu
+// harcayacak anahtar bilinmez; genesis tutarı da sıfırdır.
 func (p *Params) GenesisReceiver() string {
-	h := sha256.Sum256([]byte(p.GenesisMessage))
-	return crypto.AddressPrefix + hex.EncodeToString(h[:20])
+	return crypto.AccountIDFromDigest(sha256.Sum256([]byte(p.GenesisMessage)))
 }

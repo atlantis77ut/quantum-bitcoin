@@ -88,7 +88,7 @@ func KeyFromMaster(network string, master []byte) (*Key, error) {
 		return nil, fmt.Errorf("açık anahtar %d bayt, beklenen %d", len(pub), crypto.PublicKeySize)
 	}
 	k := &Key{network: network, master: append([]byte(nil), master...), priv: priv, pub: pub}
-	k.address = crypto.AddressFromPublicKey(pub)
+	k.address = crypto.AccountIDFromPublicKey(pub)
 	return k, nil
 }
 

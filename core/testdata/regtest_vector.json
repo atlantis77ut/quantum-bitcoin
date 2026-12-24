@@ -4,13 +4,13 @@
   "message": "Q-BTC regtest genesis",
   "bits": "200fffff",
   "pow_limit_bits": "200fffff",
-  "nonce": 8,
-  "receiver": "QBTC4e6964f9e432957c47b419629131c28aea8f3e6e",
-  "coinbase_txid": "63a8d5fbe5f111b7aca94c3cac5210d99d4765b98924229404a3f9a57ddb554b",
-  "merkle_root": "82ab1a2dd38881206fbdbf76cc3c03a76694e3994d6a4c2241d3d3068f4d5d72",
-  "hash": "1d1ac86e67c7bce3d53e9b83eb2bb8a9eda21a8e46874712034e604a4ac4c2a5",
-  "pow_hit": "088d1106969c03e0e875ca91b3f64cfd65cdea9f2861e3609bfebb87cdb08d17",
-  "sig_domain": "QBTC-SIG-v5|regtest|1d1ac86e67c7bce3d53e9b83eb2bb8a9eda21a8e46874712034e604a4ac4c2a5",
-  "kat_txid": "f9ac5dab63d144232a87371c58c0795d67bfd7ba5ec573c2dcb0c708bb07765f",
-  "kat_signing_hash": "c9b25fd62f2c7fe79c4b8005d708b208f6cb3c22e7512b1a4140eef1ce6e1e37"
+  "nonce": 25,
+  "receiver": "014e6964f9e432957c47b419629131c28aea8f3e6ecccbed9892f3b981f5e41074",
+  "coinbase_txid": "3506b150698e094a0731bd2d971afba20931211c2342eef89fc11dfe8a567dcf",
+  "merkle_root": "3061a335b80b0e6fc1c7153021f2d8aca2b6becf4f0a549933e83d412449e965",
+  "hash": "6e39d104ec1abc4880af2570b710e2c6e076a7dd20f42fc1c3686bf5224362bc",
+  "pow_hit": "09294dfacf6de7f5f906f1b439f40eb254c058d5c161faf62c355281752ab60a",
+  "sig_domain": "QBTC-SIG-v5|regtest|6e39d104ec1abc4880af2570b710e2c6e076a7dd20f42fc1c3686bf5224362bc",
+  "kat_txid": "c10b9ede6b18a8a8e83a805877dc944398859f9624e1b8482f2af3707d0a397d",
+  "kat_signing_hash": "250d5c50772ca6a058c3ff40af65a2f5425e36a9e1625f500b6f65dd66a69741"
 }

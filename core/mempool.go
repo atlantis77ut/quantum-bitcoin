@@ -154,8 +154,12 @@ type TxPolicy struct {
 	MaxExpiryHeight     int64 // uç + MaxTxLifetime
 }
 
-// Policy address için işlem politikasını ve sıradaki nonce'u döndürür.
+// Policy address için işlem politikasını ve sıradaki nonce'u döndürür. address hesap kimliğidir;
+// başka bir dizge ErrBadAccountID ile reddedilir (hiç işlem görmemiş hesap gibi nonce 1 dönmez).
 func (m *Mempool) Policy(address string) (TxPolicy, error) {
+	if !crypto.IsValidAccountID(address) {
+		return TxPolicy{}, ErrBadAccountID
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	bc := m.bc

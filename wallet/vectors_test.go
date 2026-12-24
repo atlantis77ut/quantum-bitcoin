@@ -9,18 +9,21 @@ import (
 	"os"
 	"testing"
 
+	"quantum-bitcoin/address"
 	"quantum-bitcoin/crypto"
 )
 
 // vector testdata/vectors.json'daki bir satırdır. Dosyayı scripts/cuzdan_vektor.py üretir ve
-// denetler: tohum ve yedek kodu Python'ın standart kitaplığıyla, açık anahtar ve adres OpenSSL ile
-// hesaplanmıştır; buradaki hiçbir değer bu paketin kodundan çıkmamıştır.
+// denetler: tohum ve yedek kodu Python'ın standart kitaplığıyla, açık anahtar OpenSSL ile, hesap
+// kimliği ve adres bağımsız adres betiğiyle (scripts/adres_vektor.py) hesaplanmıştır; buradaki
+// hiçbir değer bu paketin kodundan çıkmamıştır.
 type vector struct {
 	Network      string `json:"network"`
 	Index        uint32 `json:"index"`
 	Master       string `json:"master"`
 	Seed         string `json:"seed"`
 	PublicKeySum string `json:"public_key_sha256"`
+	AccountID    string `json:"account_id"`
 	Address      string `json:"address"`
 	RecoveryCode string `json:"recovery_code"`
 }
@@ -32,9 +35,12 @@ func loadVectors(t *testing.T) []vector {
 		t.Fatal(err)
 	}
 	var doc struct {
+		Comment string   `json:"comment"`
 		Vectors []vector `json:"vectors"`
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields() // dosyaya eklenen ve burada okunmayan alan sınanmadan kalmasın
+	if err := dec.Decode(&doc); err != nil {
 		t.Fatal(err)
 	}
 	if len(doc.Vectors) < 8 {
@@ -43,9 +49,9 @@ func loadVectors(t *testing.T) []vector {
 	return doc.Vectors
 }
 
-// Türetme formülü (ana sır → tohum → anahtar → adres) ve yedek kodu bağımsız vektörlere eşit
-// olmalı: aynı yedek kodu bu sürümde de sonraki sürümlerde de aynı adresi verir. Vektörlerin
-// değişmesi, kâğıttaki kodların başka bir cüzdanı geri getirmesi demektir.
+// Türetme formülü (ana sır → tohum → anahtar → hesap kimliği → adres) ve yedek kodu bağımsız
+// vektörlere eşit olmalı: aynı yedek kodu bu sürümde de sonraki sürümlerde de aynı hesabı ve aynı
+// adresi verir. Vektörlerin değişmesi, kâğıttaki kodların başka bir cüzdanı geri getirmesi demektir.
 func TestDerivationVectors(t *testing.T) {
 	networks := map[string]bool{}
 	indexed := false
@@ -66,8 +72,15 @@ func TestDerivationVectors(t *testing.T) {
 		if sum := sha256.Sum256(pub); hex.EncodeToString(sum[:]) != v.PublicKeySum {
 			t.Errorf("vektör %d: açık anahtar özeti %x, beklenen %s", i, sum, v.PublicKeySum)
 		}
-		if addr := crypto.AddressFromPublicKey(pub); addr != v.Address {
-			t.Errorf("vektör %d: adres %s, beklenen %s", i, addr, v.Address)
+		id := crypto.AccountIDFromPublicKey(pub)
+		if id != v.AccountID {
+			t.Errorf("vektör %d: hesap kimliği %s, beklenen %s", i, id, v.AccountID)
+		}
+		if addr, err := address.Encode(v.Network, id); err != nil || string(addr) != v.Address {
+			t.Errorf("vektör %d: adres %s (%v), beklenen %s", i, addr, err, v.Address)
+		}
+		if back, err := address.Decode(v.Network, v.Address); err != nil || back != v.AccountID {
+			t.Errorf("vektör %d: adres %s kimliğe çözülmedi: %q, %v", i, v.Address, back, err)
 		}
 		if code := EncodeRecovery(v.Network, master); code != v.RecoveryCode {
 			t.Errorf("vektör %d: yedek kodu %q, beklenen %q", i, code, v.RecoveryCode)
@@ -86,8 +99,8 @@ func TestDerivationVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("vektör %d: %v", i, err)
 		}
-		if k.Address() != v.Address || k.Network() != v.Network || k.RecoveryCode() != v.RecoveryCode {
-			t.Errorf("vektör %d: cüzdan %s %s, beklenen %s %s", i, k.Network(), k.Address(), v.Network, v.Address)
+		if k.Address() != v.AccountID || k.Network() != v.Network || k.RecoveryCode() != v.RecoveryCode {
+			t.Errorf("vektör %d: cüzdan %s %s, beklenen %s %s", i, k.Network(), k.Address(), v.Network, v.AccountID)
 		}
 	}
 	if !networks["testnet"] || !networks["regtest"] || !indexed {

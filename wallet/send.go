@@ -92,7 +92,7 @@ func Prepare(c *Client, h Header, p *core.Params, req SendRequest, now time.Time
 	if p == nil || p.Name != h.Network {
 		return nil, ErrNetworkMismatch
 	}
-	if !crypto.IsValidAddress(req.Receiver) {
+	if !crypto.IsValidAccountID(req.Receiver) {
 		return nil, fmt.Errorf("%w: alıcı adresi geçerli değil", ErrBadRequest)
 	}
 	if req.Receiver == h.Address {

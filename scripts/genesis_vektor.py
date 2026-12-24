@@ -78,7 +78,9 @@ pv = load_pow()
 # Go testinde tutmaz; bu betik de birlikte güncellenmelidir.
 TXID_TAG = b"QBTC-TXID-v3"
 SIG_TAG = "QBTC-SIG-v5"
-ADDRESS_PREFIX = "QBTC"
+# Hesap kimliği (crypto/account.go, scripts/adres_vektor.py): tür baytı (01) ve 32 baytlık özet, 66
+# küçük harf hex karakter. Zincire bu dizge yazılır; adres metni (Bech32m) zincire girmez.
+ACCOUNT_TYPE = "01"
 COINBASE_SENDER = "SYSTEM_REWARD"
 COMMITMENT_SIZE = 32
 BLOCK_VERSION = 1
@@ -104,8 +106,8 @@ MAX_GENESIS_LAG = 3600
 
 # Bilinen-yanıt işlemi (core/params_test.go katTx): imzası geçerli olmak zorunda değildir, yalnızca
 # kodlamayı sabitler. kat_txid ağdan bağımsızdır; kat_signing_hash ağın imza alanına bağlıdır.
-KAT_SENDER = ADDRESS_PREFIX + "1" * 40
-KAT_RECEIVER = ADDRESS_PREFIX + "2" * 40
+KAT_SENDER = ACCOUNT_TYPE + "11" * 32
+KAT_RECEIVER = ACCOUNT_TYPE + "22" * 32
 KAT_AMOUNT, KAT_FEE, KAT_EXPIRY_HEIGHT, KAT_NONCE = 123456789, 1000, 500000, 7
 KAT_PUBLIC_KEY = bytes(range(32))
 KAT_SIGNATURE = b"\xab" * 16
@@ -207,7 +209,9 @@ def tx_id(body, public_key, signature):
 def genesis(message, timestamp, bits, nonce):
     """Genesis bloğunun alıcısını, coinbase kimliğini, Merkle kökünü ve 96 baytlık başlığını hesaplar.
     Blok kimliği ve isabet bu başlıktan üretilir (build_vector)."""
-    receiver = ADDRESS_PREFIX + sha256(message.encode("ascii"))[:20].hex()
+    # Alıcı mesajın özetinden kurulmuş bir hesap kimliğidir: tür baytı ‖ SHA256(mesaj). Bir açık
+    # anahtardan türetilmediği için harcayacak anahtarı bilinmez; tutarı da sıfırdır.
+    receiver = ACCOUNT_TYPE + sha256(message.encode("ascii")).hex()
     # Premine yok: tek işlem sıfır tutarlı coinbase'dir; nonce'u yükseklik (0), taahhüt yuvası
     # 32 sıfır bayt, açık anahtarı ve imzası boştur.
     body = tx_body(COINBASE_SENDER, receiver, 0, 0, 0, 0, True, bytes(COMMITMENT_SIZE))
