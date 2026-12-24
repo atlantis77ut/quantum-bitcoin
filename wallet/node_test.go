@@ -2,6 +2,7 @@ package wallet
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -35,9 +36,14 @@ func newTestNode(t *testing.T) *testNode {
 // sunucunun kendi istek sınırlayıcısı vardır; sınamalar düğümün istek sınırına takılmaz.
 func (n *testNode) client() *Client {
 	n.t.Helper()
+	return serve(n.t, n.handler())
+}
+
+// handler düğümün API'sini yeni bir sunucu nesnesiyle (kendi istek sınırlayıcısıyla) döndürür.
+func (n *testNode) handler() http.Handler {
 	api := network.NewAPIServer(":0", n.bc)
 	api.Mempool = n.mp
-	return serve(n.t, api.Handler())
+	return api.Handler()
 }
 
 // mine havuzdaki işlemleri alarak count blok kazar; ödüller miner hesabına gider. Düğümün içi
@@ -142,10 +148,52 @@ type stubNode struct {
 	submitID  string             // doluysa POST /tx bu kimliği döndürür
 	submitted []core.Transaction // gönderilen işlemler, zincirdeki biçimiyle (hesap kimlikleri)
 	views     []apitx.Tx         // aynı işlemler, cüzdanın gönderdiği biçimiyle (adres metni)
+
+	// Uzlaştırma sınamaları için: adres geçmişi ve zincirdeki işlemlerin kendisi.
+	txs       map[string]core.Transaction // /transaction'ın gösterdiği işlemler: kimlik → işlem
+	history   []HistoryEntry              // /history'nin kayıtları, yeniden eskiye
+	pageSize  int                         // /history sayfa boyu; 0 ise düğümün en büyük sayfası
+	stuck     bool                        // /history imleci dikkate almaz: her istekte en yeni sayfayı verir
+	tipHashes []string                    // doluysa /history istekleri sırayla bu uç özetlerini bildirir (sonuncusu yinelenir)
+	pages     int                         // yanıtlanan /history isteği sayısı
+	txReads   int                         // yanıtlanan /transaction isteği sayısı
+	onRequest func(s *stubNode, path string)
 }
 
 func newStubNode() *stubNode {
-	return &stubNode{nonce: 1, minFee: core.MempoolMinFee, minExpiry: core.MempoolExpiryMargin, spendable: 10 * core.Coin, mined: map[string]int64{}}
+	return &stubNode{nonce: 1, minFee: core.MempoolMinFee, minExpiry: core.MempoolExpiryMargin, spendable: 10 * core.Coin,
+		mined: map[string]int64{}, txs: map[string]core.Transaction{}}
+}
+
+// stubBlockHash sahte düğümün height yüksekliğindeki bloğunun özetidir.
+func stubBlockHash(height int64) string {
+	return fmt.Sprintf("%064x", height+1)
+}
+
+// addOut işlemi sahte düğümün zincirine, height yüksekliğindeki bloğa koyar: /transaction onu
+// gösterir, adres geçmişinde hesabın en yeni giden işlemi olur ve sıradaki nonce bir artar. set
+// içinden çağrılır; işlemler nonce sırasıyla ve azalmayan yükseklikle eklenir.
+func (s *stubNode) addOut(tx core.Transaction, height int64) {
+	index := 1
+	if len(s.history) > 0 && s.history[0].Height == height {
+		index = s.history[0].Index + 1
+	}
+	s.mined[tx.ID()], s.txs[tx.ID()] = height, tx
+	s.history = append([]HistoryEntry{{TxID: tx.ID(), BlockHash: stubBlockHash(height), Height: height, Index: index, Direction: "out"}}, s.history...)
+	s.nonce++
+	s.tip = max(s.tip, height)
+}
+
+// addIn adres geçmişine, height yüksekliğindeki bloğa gelen bir ödeme koyar (giden işlem değildir;
+// nonce'u değiştirmez).
+func (s *stubNode) addIn(height int64) {
+	index := 1
+	if len(s.history) > 0 && s.history[0].Height == height {
+		index = s.history[0].Index + 1
+	}
+	id := fmt.Sprintf("%064x", len(s.history)+1<<32)
+	s.history = append([]HistoryEntry{{TxID: id, BlockHash: stubBlockHash(height), Height: height, Index: index, Direction: "in"}}, s.history...)
+	s.tip = max(s.tip, height)
 }
 
 // set durumu sınamadan değiştirir.
@@ -174,7 +222,37 @@ func (s *stubNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.address != "" {
 		address = s.address
 	}
+	if s.onRequest != nil {
+		s.onRequest(s, r.URL.Path)
+	}
 	switch r.URL.Path {
+	case "/history":
+		entries, start := s.history, 0
+		if before := r.URL.Query().Get("before"); before != "" && !s.stuck {
+			height, pos, err := core.ParseAddrCursor(before)
+			if err != nil {
+				reply(http.StatusBadRequest, map[string]string{"error": "geçersiz imleç"})
+				return
+			}
+			for start < len(entries) && (entries[start].Height > height || (entries[start].Height == height && entries[start].Index >= pos)) {
+				start++
+			}
+		}
+		size := s.pageSize
+		if size == 0 {
+			size = core.AddrHistoryMaxLimit
+		}
+		end := min(start+size, len(entries))
+		tipHash := stubBlockHash(s.tip)
+		if len(s.tipHashes) > 0 {
+			tipHash = s.tipHashes[min(s.pages, len(s.tipHashes)-1)]
+		}
+		s.pages++
+		body := map[string]any{"address": address, "tip_height": s.tip, "tip_hash": tipHash, "transactions": entries[start:end]}
+		if end < len(entries) {
+			body["next"] = core.FormatAddrCursor(entries[end-1].Height, entries[end-1].Index)
+		}
+		reply(http.StatusOK, body)
 	case "/headers":
 		reply(http.StatusOK, map[string]any{"headers": []map[string]any{{"index": 0, "hash": core.RegtestParams.GenesisHash}}})
 	case "/txpolicy":
@@ -188,13 +266,23 @@ func (s *stubNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(http.StatusOK, body)
 	case "/transaction":
+		s.txReads++
 		id := r.URL.Query().Get("id")
 		height, ok := s.mined[id]
 		switch {
 		case s.txStatus != 0:
 			http.Error(w, "<html>ara sunucu</html>", s.txStatus)
 		case ok:
-			reply(http.StatusOK, map[string]any{"txid": id, "height": height, "confirmations": s.tip - height + 1})
+			body := map[string]any{"txid": id, "block_hash": stubBlockHash(height), "height": height, "confirmations": s.tip - height + 1}
+			if tx, ok := s.txs[id]; ok {
+				view, err := apitx.FromCore(core.RegtestParams.Name, &tx)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				body["transaction"] = view
+			}
+			reply(http.StatusOK, body)
 		default:
 			reply(http.StatusNotFound, map[string]string{"error": "işlem ana zincirde değil"})
 		}

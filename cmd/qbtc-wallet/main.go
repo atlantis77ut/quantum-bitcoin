@@ -31,9 +31,10 @@ const (
 	exitError     = 1 // send: bu çağrıda hiçbir işlem gönderilmedi
 	exitUsage     = 2
 	exitOpen      = 3 // send: yeni işlem imzalanmadı (önceki işlemin kaydı duruyor ya da havuzda kaydı olmayan bir işlem var); pending: işlem açık
-	exitConfirmed = 4 // pending: işlem onaylanmış (ödeme yapıldı); -close verildiyse kaydı da kapatıldı
+	exitConfirmed = 4 // pending: işlem onaylanmış (ödeme yapıldı); -close verildiyse kaydı da kapatıldı. send -id: bu kimlikle ödeme zaten yapılmış, yeni işlem imzalanmadı
 	exitExpired   = 5 // pending: işlemin süresi dolmuş (ödeme yapılmadı); -close verildiyse kaydı da kapatıldı
 	exitUnsure    = 6 // send: işlem imzalandı ve kaydedildi ama düğüm kabul etmedi ya da yanıtı alınamadı
+	exitConflict  = 7 // send: istek cüzdanın geçmişiyle çelişiyor (onaysız yinelenen ödeme, başka ödemede kullanılmış kimlik); hiçbir şey imzalanmadı ve aynı komutu yinelemek sonucu değiştirmez
 )
 
 const (
@@ -43,6 +44,8 @@ const (
 	maxPasswordFile = 4 << 10
 	// codeAttempts yeni cüzdanda yedek kodunu yeniden yazma denemesi sayısıdır.
 	codeAttempts = 3
+	// lockWait cüzdan dosyasının kilidi başka bir komuttayken en çok beklenen süredir.
+	lockWait = 20 * time.Second
 )
 
 // errUsage seçenekler çözülemediğinde döner; iletiyi flag paketi yazmıştır.
@@ -57,9 +60,10 @@ Komutlar:
   restore  cüzdanı yedek kodundan geri getirir
   backup   yedek kodunu yeniden gösterir; -verify ile kâğıttaki kodu denetler
   address  cüzdanın adresini yazar; -verify ile parolayla doğrular
-  info     bakiyeyi ve açık işlemi gösterir
-  send     ödeme gönderir
-  pending  son işlemin sonucunu gösterir (açıksa aynı işlemi yeniden gönderir); -close ile sonuçlanan işlemin kaydını kapatır
+  info     bakiyeyi, açık işlemi ve cüzdanın sayacını gösterir
+  send     ödeme gönderir; -id ile isteğe kimlik verilir (aynı kimlikle ikinci bir ödeme imzalanmaz)
+  pending  son işlemin sonucunu gösterir (açıksa aynı işlemi yeniden gönderir); -close sonuçlanan işlemin kaydını kapatır,
+           -id bir isteğin sonucunu sorar, -reconcile cüzdanın geçmişini düğümün zinciriyle uzlaştırır
 
 Seçenekler için: qbtc-wallet <komut> -h
 Ayrıntı ve uyarılar: docs/CUZDAN.md
@@ -68,13 +72,12 @@ Ayrıntı ve uyarılar: docs/CUZDAN.md
 // nonceMovedHelp wallet.ErrNonceMoved hatasının ardından yazılır: o kayıt kendiliğinden kapanmaz.
 const nonceMovedHelp = `Cüzdan bu işlem için "ödeme yapıldı" da "yapılmadı" da diyemiyor; kayıt durdukça yeni işlem imzalamaz.
   1. İşlem onaylanmış, düğümün işlem sorgusu yanlış yanıt veriyor olabilir: komutu başka bir düğümle (-node) yeniden verin.
-  2. Aynı nonce'la başka bir işlem gönderilmiş olabilir: cüzdanın başka bir kopyası göndermiştir ya da bu işlem eski bir
-     nonce'la imzalanmıştır (zincirin gerisinde kalmış bir düğümle ya da onay sorusunda bekletilen bir send ile). O zaman
-     her düğüm aynı yanıtı verir ve bu işlem hiçbir zaman onaylanmaz. Öteki işlem henüz düğümün havuzunda bekliyor olabilir
-     (info çıktısında "Havuzda bekleyen: giden" sıfırdan büyükse): kaydı silmeden önce o işlemin sonuçlanmasını bekleyin.
-     Sonra alıcının bakiyesine bakıp ödemenin yapılıp yapılmadığını kendiniz doğrulayın ve yukarıda yolu yazan
-     kayıt dosyasını elle silin.
-Ayrıntı: docs/CUZDAN.md, bekleyen işlem kaydı.
+  2. Aynı nonce'la başka bir işlem onaylanmış olabilir (cüzdanın başka bir kopyası göndermiştir). O zaman her düğüm aynı
+     yanıtı verir ve bu işlem hiçbir zaman onaylanmaz. Nonce'u harcayan işlemi görmek ve kaydı kapatmak için:
+       qbtc-wallet pending -reconcile -wallet <cüzdan dosyası>
+     Uzlaştırma o işlemi düğümden okur, imzasını doğrular, size gösterir ve onayınızla kaydı "çakıştı" sonucuyla kapatır.
+     Kayıt dosyasını elle silmeyin: cüzdan o ödemeyi unutur.
+Ayrıntı: docs/CUZDAN.md, uzlaştırma.
 `
 
 // badPendingHelp wallet.ErrBadPending hatasının ardından yazılır: okunamayan kaydı hiçbir komut silmez.
@@ -86,6 +89,26 @@ ikinci bir ödemeye yol açabilir.
 Ayrıntı: docs/CUZDAN.md, bekleyen işlem kaydı.
 `
 
+// badHistoryHelp wallet.ErrBadHistory hatasının ardından yazılır: okunamayan geçmişi hiçbir komut silmez.
+const badHistoryHelp = `Cüzdan geçmiş dosyasını okuyamadığı sürece hangi ödemeleri yaptığını bilemez: yeni işlem imzalamaz, kayıt kapatmaz ve dosyayı
+kendiliğinden silmez. Geçmiş, cüzdan dosyasının yanındaki <cüzdan dosyası>.history.json dosyasıdır.
+Dosya başka bir cüzdana ya da sıfırlanmış bir test ağının eski zincirine aitse başka bir ada taşıyın (silmeyin). Geçmişi olmayan
+cüzdan, bu adresten zincire girmiş ödemeleri yeniden öğrenene kadar imzalamaz:
+  qbtc-wallet pending -reconcile -wallet <cüzdan dosyası>
+Uzlaştırma zincirdeki ödemeleri geri getirir; istek kimlikleri (-id) ve sonuçsuz kalmış denemeler geri gelmez. Taşıdığınız
+dosyadaki bir isteği yinelemeden önce sonucunu kendiniz denetleyin.
+Ayrıntı: docs/CUZDAN.md, geçmiş dosyası.
+`
+
+// reconcileHelp cüzdanın geçmişi düğümün zinciriyle uyuşmadığında yazılır (wallet.ErrUnreconciled,
+// wallet.ErrRequestUnsure, sayaç farkı): fark kendiliğinden kapatılmaz.
+const reconcileHelp = `Cüzdanın geçmişi düğümün zinciriyle uyuşmuyor; cüzdan bu farkı kendiliğinden kapatmaz ve o zamana kadar imzalamaz.
+Farkı görmek ve onayınızla geçmişe yazmak için:
+  qbtc-wallet pending -reconcile -wallet <cüzdan dosyası>          (bir istek kimliği için: -reconcile -id <kimlik>)
+Düğüm zincirin gerisindeyse uzlaştırma bunu söyler ve hiçbir şeyi değiştirmez: düğümün yakalamasını bekleyin ya da başka bir düğüm kullanın (-node).
+Ayrıntı: docs/CUZDAN.md, uzlaştırma.
+`
+
 type app struct {
 	in  *bufio.Reader
 	out io.Writer
@@ -93,6 +116,8 @@ type app struct {
 	tty int // standart girdi bir terminalse dosya tanıtıcısı, değilse -1
 	now func() time.Time
 	kdf wallet.KDFParams
+	// lockWait cüzdan dosyasının kilidi için en çok bekleme süresidir (wallet.Lock).
+	lockWait time.Duration
 }
 
 // tracked yazarken alınan ilk hatayı saklar: pending, sonucunu yazamadığı işlemin kaydını
@@ -133,7 +158,7 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	a := &app{in: bufio.NewReader(stdin), out: &tracked{w: stdout}, err: stderr, tty: -1, now: time.Now, kdf: wallet.DefaultKDF()}
+	a := &app{in: bufio.NewReader(stdin), out: &tracked{w: stdout}, err: stderr, tty: -1, now: time.Now, kdf: wallet.DefaultKDF(), lockWait: lockWait}
 	if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		a.tty = int(f.Fd())
 	}
@@ -183,15 +208,25 @@ func (a *app) run(args []string) int {
 	case errors.Is(err, flag.ErrHelp):
 		return exitOK
 	case err != nil && !errors.Is(err, errUsage):
-		fmt.Fprintln(a.err, "hata:", printable(err.Error()))
-		switch {
-		case errors.Is(err, wallet.ErrNonceMoved):
-			fmt.Fprint(a.err, nonceMovedHelp)
-		case errors.Is(err, wallet.ErrBadPending):
-			fmt.Fprint(a.err, badPendingHelp)
-		}
+		a.report(err)
 	}
 	return code
+}
+
+// report hatayı ve, türüne göre, yapılacak şeyi standart hataya yazar.
+func (a *app) report(err error) {
+	fmt.Fprintln(a.err, "hata:", printable(err.Error()))
+	switch {
+	case errors.Is(err, wallet.ErrNonceMoved):
+		fmt.Fprint(a.err, nonceMovedHelp)
+	case errors.Is(err, wallet.ErrBadPending):
+		fmt.Fprint(a.err, badPendingHelp)
+	case errors.Is(err, wallet.ErrBadHistory):
+		fmt.Fprint(a.err, badHistoryHelp)
+	case errors.Is(err, wallet.ErrUnreconciled), errors.Is(err, wallet.ErrRequestUnsure), errors.Is(err, wallet.ErrNonceMismatch),
+		errors.Is(err, wallet.ErrHistoryStale):
+		fmt.Fprint(a.err, reconcileHelp)
+	}
 }
 
 // printable metinden terminali etkileyebilecek karakterleri (denetim ve biçim karakterleri) atar.
@@ -223,6 +258,17 @@ func parse(fs *flag.FlagSet, args []string) error {
 		return fmt.Errorf("beklenmeyen argüman: %q", fs.Arg(0))
 	}
 	return nil
+}
+
+// given seçeneğin komut satırında verildiğini söyler (değeri boş olsa da).
+func given(fs *flag.FlagSet, name string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
 }
 
 type nodeFlags struct {
@@ -364,9 +410,30 @@ func (a *app) readCode() string {
 
 // confirm evet yanıtı bekler.
 func (a *app) confirm(prompt string) bool {
+	return a.confirmWord(prompt, "evet")
+}
+
+// confirmWord verilen sözcüğün yazılmasını bekler.
+func (a *app) confirmWord(prompt, word string) bool {
 	fmt.Fprint(a.err, prompt)
 	line, _ := a.in.ReadString('\n')
-	return strings.ToLower(strings.TrimSpace(line)) == "evet"
+	return strings.ToLower(strings.TrimSpace(line)) == word
+}
+
+// lock cüzdan dosyasının kilidini alır (wallet.Lock): bekleyen işlem kaydını ve geçmişi okuyup
+// değiştiren komutlar kilidi tutarken çalışır. Kullanıcıdan yanıt beklenirken kilit tutulmaz.
+func (a *app) lock(path string) (*wallet.FileLock, error) {
+	return wallet.Lock(path, a.lockWait)
+}
+
+// leftovers yeni cüzdan dosyasının yolunda önceki bir cüzdandan kalmış kayıt dosyası varsa uyarır.
+func (a *app) leftovers(path string) {
+	for _, f := range []string{wallet.PendingPath(path), wallet.HistoryPath(path)} {
+		if _, err := os.Lstat(f); err == nil {
+			fmt.Fprintf(a.err, "uyarı: %s zaten var: bu yolda daha önce duran bir cüzdandan kalmış. Bu cüzdana aitse kullanılır; "+
+				"başka bir cüzdana aitse send ve pending hata verir, o zaman dosyayı başka bir ada taşıyın.\n", printable(f))
+		}
+	}
 }
 
 // printCode yedek kodunu uyarısıyla birlikte yazar.
@@ -446,6 +513,7 @@ func (a *app) cmdNew(args []string) (int, error) {
 		fmt.Fprintln(a.out, "Yedek kodu doğru yazıldı.")
 	}
 	fmt.Fprintf(a.out, "Cüzdan hazır: %s\nAğ: %s\nAdres: %s\n", *path, k.Network(), k.Address())
+	a.leftovers(*path)
 	return exitOK, nil
 }
 
@@ -504,7 +572,10 @@ func (a *app) cmdRestore(args []string) (int, error) {
 	}
 	fmt.Fprintf(a.out, "Cüzdan geri getirildi: %s\n"+
 		"Not: bu cüzdanın başka bir dosyasından gönderilip sonucu belli olmayan bir işlem varsa kaydı o dosyanın yanında kalır, bu dosyaya gelmez.\n"+
-		"Yanıtını göremediğiniz bir ödemeyi bu dosyadan yeniden göndermeden önce info ile bakiyeyi denetleyin.\n", *path)
+		"Yanıtını göremediğiniz bir ödemeyi bu dosyadan yeniden göndermeden önce info ile bakiyeyi denetleyin.\n"+
+		"Ödeme geçmişi de o dosyanın yanında kalır. Bu adresten daha önce ödeme yapıldıysa send, zincirdeki ödemeler bu dosyanın geçmişine\n"+
+		"aktarılana kadar imzalamaz: qbtc-wallet pending -reconcile -wallet %s\n", *path, *path)
+	a.leftovers(*path)
 	return exitOK, nil
 }
 
@@ -618,15 +689,29 @@ func (a *app) cmdInfo(args []string) (int, error) {
 	fmt.Fprintf(a.out, "Havuzda bekleyen: giden %s KUANT, gelen %s KUANT\nHarcanabilir: %s KUANT\n",
 		core.FormatAmount(bal.PendingOutgoing), core.FormatAmount(bal.PendingIncoming), core.FormatAmount(*bal.Spendable))
 	fmt.Fprintln(a.out, "Bu değerler düğümün bildirdiğidir; cüzdan bunları kendisi doğrulamaz.")
-	rep, err := wallet.ResolvePending(c, wallet.PendingPath(*path), h, p, false)
+	// info yalnızca okur: kilit almaz, kayıt açmaz ve işlem yeniden göndermez.
+	hist, err := wallet.LoadHistory(wallet.HistoryPath(*path), h, p)
 	if err != nil {
 		return exitError, err
 	}
+	rep, err := wallet.ResolvePending(c, wallet.PendingPath(*path), hist, h, p, false)
+	if err != nil {
+		return exitError, err
+	}
+	a.printCounter(hist, p)
 	if rep == nil {
 		if err := wallet.PoolBusy(bal); err != nil {
 			fmt.Fprintf(a.out, "Açık işlem: %v.\n", err)
-		} else {
-			fmt.Fprintln(a.out, "Açık işlem yok.")
+			return exitOK, nil
+		}
+		fmt.Fprintln(a.out, "Açık işlem yok.")
+		pol, err := c.Policy(h.Address)
+		if err != nil {
+			return exitError, err
+		}
+		a.nonceNote(hist, pol.NextNonce, *path)
+		if err := a.staleNote(c, hist, pol.NextNonce, *path); err != nil {
+			return exitError, err
 		}
 		return exitOK, nil
 	}
@@ -641,12 +726,115 @@ func (a *app) cmdInfo(args []string) (int, error) {
 
 // settledCode sonuçlanan işlemin sonucunu çıkış koduna çevirir: betikler "ödeme yapıldı" ile
 // "ödeme yapılmadı"yı çıkış kodundan ayırır. Kayıt durdukça sonuç yeniden sorulabilir; kapandıktan
-// sonra sorulamaz.
+// sonra sonuç geçmişte durur ve istek kimliği verilmiş ödemeler için pending -id ile sorulur.
 func settledCode(s wallet.PendingState) int {
 	if s == wallet.PendingConfirmed {
 		return exitConfirmed
 	}
 	return exitExpired
+}
+
+// outcomeText geçmişteki bir kaydın sonucunu yazar.
+func outcomeText(r *wallet.Record) string {
+	switch r.Outcome {
+	case wallet.OutcomeConfirmed:
+		return fmt.Sprintf("ONAYLANDI (%d yüksekliğindeki blokta)", r.Height)
+	case wallet.OutcomeExpired:
+		return "SÜRESİ DOLDU (ödeme yapılmadı)"
+	case wallet.OutcomeConflicted:
+		return fmt.Sprintf("ÇAKIŞTI (ödeme bu işlemle yapılmadı; nonce'unu %s işlemi harcadı)", r.ConflictWith)
+	}
+	return printable(r.Outcome)
+}
+
+// recordLine geçmişteki bir kaydı tek satırda yazar.
+func recordLine(r *wallet.Record, p *core.Params) string {
+	id := ""
+	if r.RequestID != "" {
+		id = ", istek kimliği " + r.RequestID
+	}
+	return fmt.Sprintf("%s (nonce %d, alıcı %s, tutar %s KUANT%s): %s", r.TxID, r.Nonce, wallet.AddressText(p.Name, r.Receiver),
+		core.FormatAmount(r.Amount), id, outcomeText(r))
+}
+
+// printCounter cüzdanın sayacını ve kapattığı son kaydı yazar.
+func (a *app) printCounter(hist *wallet.History, p *core.Params) {
+	fmt.Fprintf(a.out, "Cüzdanın sayacı: sıradaki nonce %d (geçmişte %d kayıt).\n", hist.NextNonce(), hist.Len())
+	if last := hist.Last(); last != nil {
+		fmt.Fprintf(a.out, "Son kapatılan işlem: %s\n", recordLine(&last.Record, p))
+	}
+}
+
+// nonceNote cüzdanın sayacı düğümün bildirdiği sıradaki nonce'u (node) tutmuyorsa bunu ve yapılacak
+// şeyi yazar. Havuzda bu adresten işlem beklemezken çağrılır.
+func (a *app) nonceNote(hist *wallet.History, node uint64, path string) {
+	switch cnt := hist.NextNonce(); {
+	case node > cnt:
+		fmt.Fprintf(a.out, "DİKKAT: düğümün bildirdiği sıradaki nonce %d, cüzdanın sayacı %d. Bu adresten, bu cüzdan dosyasının bilmediği %d işlem "+
+			"onaylanmış (cüzdanın başka bir kopyası ödeme yapmış ya da bu dosyanın geçmişi yok). send bu durumda imzalamaz.\n"+
+			"Farkı görmek ve onayınızla geçmişe yazmak için: qbtc-wallet pending -reconcile -wallet %s\n", node, cnt, node-cnt, path)
+	case node < cnt:
+		fmt.Fprintf(a.out, "DİKKAT: düğümün bildirdiği sıradaki nonce %d, cüzdanın sayacı %d. Düğüm zincirin gerisinde olabilir ya da cüzdanın "+
+			"onaylandığını bildiği işlemler zincirden düşmüştür. send bu durumda imzalamaz.\n"+
+			"Ayrıntı için: qbtc-wallet pending -reconcile -wallet %s\n", node, cnt, path)
+	}
+}
+
+// staleNote sayaç düğümün sıradaki nonce'unu (node) tuttuğu hâlde sayacın altındaki kesinleşmemiş
+// bir kaydın düğümün zincirinde olmadığını (wallet.CheckRecent) ve yapılacak şeyi yazar. Havuzda bu
+// adresten işlem beklemezken çağrılır.
+func (a *app) staleNote(c *wallet.Client, hist *wallet.History, node uint64, path string) error {
+	if node != hist.NextNonce() {
+		return nil
+	}
+	err := wallet.CheckRecent(c, hist)
+	if !errors.Is(err, wallet.ErrHistoryStale) {
+		return err
+	}
+	fmt.Fprintf(a.out, "DİKKAT: %s. send bu durumda imzalamaz.\n"+
+		"Farkı görmek ve onayınızla geçmişe yazmak için: qbtc-wallet pending -reconcile -wallet %s\n", printable(err.Error()), path)
+	return nil
+}
+
+// printResubmissions düğümün zincirinde görünmediği için yeniden gönderilen önceki işlemleri yazar.
+func (a *app) printResubmissions(rs []wallet.Resubmission) {
+	for _, r := range rs {
+		if r.Err == nil {
+			fmt.Fprintf(a.out, "Düğümün zincirinde görünmeyen önceki işlem (nonce %d, %s) yeniden gönderildi ve havuza alındı.\n", r.Nonce, r.TxID)
+			continue
+		}
+		fmt.Fprintf(a.out, "Düğümün zincirinde görünmeyen önceki işlem (nonce %d, %s) yeniden gönderildi; yanıt: %s\n", r.Nonce, r.TxID,
+			printable(r.Err.Error()))
+	}
+}
+
+// openRecord cüzdanın bekleyen işlem kaydını düğüme sorar (açık işlemi yeniden gönderir). Kayıt
+// yoksa kapatılmış kayıtları düğümün söylediğiyle karşılaştırır (wallet.WatchLast): çelişen varsa
+// kayıt o işlemle yeniden açılır ve açılan kayıt çözülür. Kayıt yoksa ve açılmadıysa nil döner.
+func (a *app) openRecord(c *wallet.Client, hist *wallet.History, pendingPath string, h wallet.Header, p *core.Params) (*wallet.PendingReport, error) {
+	rep, err := wallet.ResolvePending(c, pendingPath, hist, h, p, true)
+	if err != nil || rep != nil {
+		return rep, err
+	}
+	reopened, err := wallet.WatchLast(c, hist, pendingPath, h, p)
+	if err != nil || reopened == nil {
+		return nil, err
+	}
+	// Açıldığı, kayıt çözülmeden önce söylenir: çözüm hata verirse de (ör. nonce'u harcanmış kayıt)
+	// kullanıcı kaydın neden yerinde olduğunu bilir.
+	which := "Kapatılmış son işlemin"
+	if last := hist.Last(); last == nil || last.Record.TxID != reopened.Record.TxID {
+		which = "Kapatılmış bir işlemin (son kapatılandan önceki)"
+	}
+	if reopened.Record.Outcome == wallet.OutcomeConfirmed {
+		fmt.Fprintf(a.out, "%s kaydı yeniden açıldı: geçmişte onaylandı yazıyor, düğüm ise işlemi zincirinde göstermiyor "+
+			"(zincirin son blokları değişmiş olabilir; işlem havuza dönmüş olabilir).\n", which)
+	} else {
+		fmt.Fprintf(a.out, "%s kaydı yeniden açıldı: geçmişte ödeme yapılmadı yazıyor, düğüm ise işlemi zincirinde gösteriyor "+
+			"(işlem sonradan onaylanmış).\n", which)
+	}
+	fmt.Fprintf(a.out, "İşlem yeniden sonuçlanıp kaydı kapatılana kadar cüzdan yeni işlem imzalamaz (%s).\n", printable(pendingPath))
+	return wallet.ResolvePending(c, pendingPath, hist, h, p, true)
 }
 
 // roughly blok sayısını ağın hedef blok süresiyle yaklaşık süreye çevirir.
@@ -664,6 +852,9 @@ func (a *app) printPending(r *wallet.PendingReport, p *core.Params) {
 	fmt.Fprintf(a.out, "Cüzdanın son işlemi: %s\n  Alıcı: %s\n  Tutar: %s KUANT, ücret: %s KUANT, nonce: %d\n  İmzalandı: %s, son geçerli yükseklik: %d\n",
 		r.Pending.TxID, wallet.AddressText(p.Name, tx.Receiver), core.FormatAmount(tx.Amount), core.FormatAmount(tx.Fee), tx.Nonce,
 		r.Pending.Created.UTC().Format("2006-01-02 15:04 MST"), tx.ExpiryHeight)
+	if r.Pending.RequestID != "" {
+		fmt.Fprintf(a.out, "  İstek kimliği: %s\n", r.Pending.RequestID)
+	}
 	switch r.State {
 	case wallet.PendingConfirmed:
 		fmt.Fprintf(a.out, "Durum: ONAYLANDI. %d yüksekliğindeki blokta, %d onay (düğümün ucu %d).\n", r.Height, r.Confirmations, r.TipHeight)
@@ -680,6 +871,7 @@ func (a *app) printPending(r *wallet.PendingReport, p *core.Params) {
 		}
 		fmt.Fprintf(a.out, "Durum: AÇIK. Henüz onaylanmadı (düğümün ucu %d). Onaylanmazsa %d blok sonra (%s) süresi dolmuş sayılır.\n",
 			r.TipHeight, left, roughly(left, p))
+		a.printResubmissions(r.Earlier)
 		var ne *wallet.NodeError
 		switch {
 		case !r.Resubmitted:
@@ -696,13 +888,23 @@ func (a *app) printPending(r *wallet.PendingReport, p *core.Params) {
 func (a *app) cmdPending(args []string) (int, error) {
 	fs := a.flags("pending")
 	path := fs.String("wallet", "", "cüzdan dosyası")
-	closeRecord := fs.Bool("close", false, "sonuçlanan (onaylanmış ya da süresi dolmuş) işlemin kaydını kapat")
+	closeRecord := fs.Bool("close", false, "sonuçlanan (onaylanmış ya da süresi dolmuş) işlemin kaydını kapat ve sonucunu geçmişe yaz")
+	id := fs.String("id", "", "yalnızca bu istek kimliğiyle (send -id) gönderilen ödemenin sonucunu sor")
+	reconcile := fs.Bool("reconcile", false, "cüzdanın geçmişini düğümün zinciriyle karşılaştır, farkı göster ve onayla geçmişe yaz")
 	nf := addNodeFlags(fs)
 	if err := parse(fs, args); err != nil {
 		return exitUsage, err
 	}
 	if *path == "" {
 		return exitUsage, errors.New("-wallet gerekli")
+	}
+	if given(fs, "id") {
+		if err := wallet.CheckRequestID(*id); err != nil {
+			return exitUsage, err
+		}
+	}
+	if *reconcile && *closeRecord {
+		return exitUsage, errors.New("-reconcile ile -close birlikte kullanılmaz")
 	}
 	h, err := a.header(*path)
 	if err != nil {
@@ -712,12 +914,29 @@ func (a *app) cmdPending(args []string) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
-	pendingPath := wallet.PendingPath(*path)
-	rep, err := wallet.ResolvePending(c, pendingPath, h, p, true)
+	lock, err := a.lock(*path)
 	if err != nil {
 		return exitError, err
 	}
+	defer lock.Unlock()
+	pendingPath := wallet.PendingPath(*path)
+	hist, err := wallet.LoadHistory(wallet.HistoryPath(*path), h, p)
+	if err != nil {
+		return exitError, err
+	}
+	if *reconcile {
+		return a.reconcile(c, hist, lock, *path, h, p, *id)
+	}
+	rep, err := a.openRecord(c, hist, pendingPath, h, p)
+	if err != nil {
+		return exitError, err
+	}
+	if *id != "" && (rep == nil || rep.Pending.RequestID != *id) {
+		// Kayıt yok ya da başka bir isteğin: bu komut yalnızca sorulan kimliği yanıtlar, o kaydı kapatmaz.
+		return a.requestResult(c, hist, h, p, *id, *path, rep)
+	}
 	if rep == nil {
+		a.printCounter(hist, p)
 		bal, err := c.Balance(h.Address)
 		if err != nil {
 			return exitError, err
@@ -727,6 +946,14 @@ func (a *app) cmdPending(args []string) (int, error) {
 			return exitOpen, nil
 		}
 		fmt.Fprintln(a.out, "Açık işlem yok.")
+		pol, err := c.Policy(h.Address)
+		if err != nil {
+			return exitError, err
+		}
+		a.nonceNote(hist, pol.NextNonce, *path)
+		if err := a.staleNote(c, hist, pol.NextNonce, *path); err != nil {
+			return exitError, err
+		}
 		return exitOK, nil
 	}
 	a.printPending(rep, p)
@@ -737,27 +964,276 @@ func (a *app) cmdPending(args []string) (int, error) {
 		}
 		return exitOpen, nil
 	}
-	// Kayıt yalnızca açıkça istenince kapatılır: kapandıktan sonra cüzdan bu işlemi hatırlamaz ve
-	// sonucu görmeyen kullanıcı aynı ödemeyi yeniden gönderebilir. Gözetimsiz çalışan bir pending
-	// (zamanlanmış görev) böylece kimsenin görmediği bir sonucu silemez; kayıt durdukça sonuç
-	// yeniden sorulabilir.
+	// Kayıt yalnızca açıkça istenince kapatılır: kapanınca cüzdan yeniden imzalayabilir ve sonucu
+	// görmeyen kullanıcı aynı ödemeyi yeniden isteyebilir. Gözetimsiz çalışan bir pending (zamanlanmış
+	// görev) böylece kimsenin görmediği bir sonucun kilidini kaldıramaz; kayıt durdukça sonuç yeniden
+	// sorulabilir. Kapatılan kaydın sonucu geçmişte durur.
+	//
+	// İstek kimliğiyle sorulduğunda "ödenmedi" (5) yalnızca bu işlemin değil isteğin sonucudur: aynı
+	// kimlikle yeni bir deneme imzalanabilecekse söylenir (requestResult). Kayıt, işlemin süresi dolduğu
+	// için yine kapatılır; komut isteğin sonucuyla biter.
+	code, verdict := settledCode(rep.State), error(nil)
+	if *id != "" && rep.State == wallet.PendingExpired {
+		code, verdict = a.requestResult(c, hist, h, p, *id, *path, rep)
+	}
+	// Kayıt yalnızca açıkça istenince kapatılır (yukarıdaki gerekçe).
 	if !*closeRecord {
 		fmt.Fprintf(a.out, "Kayıt duruyor: sonuç yeniden sorulabilir, cüzdan ise yeni işlem imzalamaz.\n"+
 			"Sonucu gördükten sonra kaydı kapatmak için: qbtc-wallet pending -close -wallet %s\n", *path)
-		return settledCode(rep.State), nil
+		return code, verdict
 	}
+	// Kesinleşme sınırı kapatmadan önce düğümden gözlenir ve sonuçla aynı yazımda geçmişe işlenir:
+	// kayıt kapandıktan sonra düğüme soru sorulmaz.
+	settled := wallet.Observe(c, hist)
 	// Sonucun tamamı kapatmadan önce yazılır ve yerine ulaştığı denetlenir; kapattıktan sonra
-	// standart çıktıya bir şey yazılmaz: okuyucusu kapanmış bir boruya yazan süreç, kaydı sildiği
-	// halde çıkış kodunu veremeden sonlandırılırdı. Bu yüzden ileti "kapatıldı" demez: kapatma
-	// başarısız olursa komut hata verir ve kayıt durur.
-	fmt.Fprintln(a.out, "Kayıt kapatılıyor; bu komut hata vermeden biterse cüzdan yeni işlem imzalayabilir.")
+	// standart çıktıya ve standart hataya bir şey yazılmaz: okuyucusu kapanmış bir boruya yazan süreç,
+	// kaydı sildiği halde çıkış kodunu veremeden sonlandırılırdı. Bu yüzden ileti "kapatıldı" demez:
+	// kapatma başarısız olursa komut hata verir ve kayıt durur.
+	if verdict != nil {
+		// Hata isteğin sonucudur; kayıt, işlemin kendi sonucu belli olduğu için yine kapatılır ve komut o
+		// hatayla biter. Kapatmanın kendisi başarısız olursa ayrıca "kayıt kapatılmadı" yazılır.
+		a.report(verdict)
+		fmt.Fprintln(a.out, "Kayıt kapatılıyor (işlemin süresi doldu; bildirilen hata isteğin sonucuyla ilgili). Ardından \"kayıt kapatılmadı\" "+
+			"hatası yazılmazsa sonuç geçmişe yazılmıştır.")
+	} else {
+		fmt.Fprintln(a.out, "Kayıt kapatılıyor; bu komut hata vermeden biterse sonuç geçmişe yazılmıştır ve cüzdan yeni işlem imzalayabilir.")
+	}
 	if err := a.outErr(); err != nil {
 		return exitError, fmt.Errorf("sonuç yazılamadı, kayıt kapatılmadı: %w", err)
 	}
-	if err := wallet.ClosePending(pendingPath, h, p, rep); err != nil {
+	if err := wallet.ClosePending(pendingPath, hist, h, p, rep, settled, a.now()); err != nil {
+		return exitError, fmt.Errorf("kayıt kapatılmadı: %w", err)
+	}
+	return code, nil
+}
+
+// requestResult bir istek kimliğinin sonucunu yazar (pending -id): ödendiyse exitConfirmed, bütün
+// denemeleri sonuçsuz kaldıysa exitExpired, bu kimlikle hiç işlem yoksa exitOK.
+//
+// open cüzdanın duran kaydıdır (yoksa nil): ya başka bir isteğin kaydı (bu komut onu kapatmaz) ya da
+// bu kimliğin, süresi dolmuş işleminin kaydı (çağıran kapatır; işlem kimliğin sonuçsuz kalan son
+// denemesi sayılır).
+//
+// "Ödenmedi" (exitExpired) betiğe "aynı kimlikle yeniden gönder" demektir; bu yüzden yalnızca
+// cüzdanın durumu yeni bir denemeye engel değilse söylenir: cüzdanda başka bir işlemin kaydı
+// durmuyor, aynı alıcıya aynı tutarda kimliksiz bir ödeme yok (bu ödeme kimlik verilmeden ya da
+// cüzdanın başka bir kopyasından yapılmış olabilir), geçmiş düğümün zincirini açıklıyor
+// (wallet.InStep) ve geçmişte yeni denemeye yer var. Değilse komut nedenini söyleyip hatayla biter:
+// betik "ödenmedi" diye kaydetmez, insan bakar. İsteğin kendi denetimleri (bakiye, ücret, süre)
+// burada yapılmaz: send yapar. Kimliğin duran kaydı için verilen "ödenmedi", o kayıt kapatıldıktan
+// sonrası içindir (kayıt durdukça send imzalamaz).
+func (a *app) requestResult(c *wallet.Client, hist *wallet.History, h wallet.Header, p *core.Params, id, path string, open *wallet.PendingReport) (int, error) {
+	own := open != nil && open.Pending.RequestID == id
+	if open != nil && !own {
+		fmt.Fprintf(a.out, "Cüzdanın kapatılmamış kaydı başka bir işleme ait (%s): bu komut yalnızca sorulan kimliği yanıtlar, o kaydı kapatmaz.\n",
+			open.Pending.TxID)
+	}
+	rr, err := wallet.ResolveRequest(c, hist, id)
+	if err != nil {
 		return exitError, err
 	}
-	return settledCode(rep.State), nil
+	switch rr.State {
+	case wallet.RequestNone:
+		if own {
+			break
+		}
+		fmt.Fprintf(a.out, "İstek kimliği %s: bu cüzdan dosyası bu kimlikle işlem imzalamadı (açık ya da kapatılmış kayıt yok).\n", id)
+		return exitOK, nil
+	case wallet.RequestPaid:
+		fmt.Fprintf(a.out, "İstek kimliği %s: ÖDENDİ. İşlem %s, %d yüksekliğindeki blokta, %d onay.\n  Alıcı: %s\n  Tutar: %s KUANT\n", id, rr.Paid.TxID,
+			rr.Height, rr.Confirmations, wallet.AddressText(p.Name, rr.Paid.Receiver), core.FormatAmount(rr.Paid.Amount))
+		if rr.Paid.Outcome != wallet.OutcomeConfirmed {
+			fmt.Fprintf(a.out, "Not: geçmişte bu işlem için ödeme yapılmadı yazıyor (işlem sonradan onaylanmış). Geçmişi düzeltmek için: "+
+				"qbtc-wallet pending -reconcile -wallet %s\n", path)
+		}
+		return exitConfirmed, nil
+	case wallet.RequestPaidElsewhere:
+		return exitError, fmt.Errorf("istek kimliği %s ile imzalanan işlem onaylanmadı, ama nonce'unu aynı alıcıya aynı tutarı ödeyen başka bir işlem "+
+			"(%s) harcadı. Bu ödeme büyük olasılıkla o işlemle yapıldı (kimlik verilmeden ya da cüzdanın başka bir kopyasından); cüzdan bu istek için "+
+			"\"yapıldı\" da \"yapılmadı\" da diyemiyor. Alıcıyla doğrulayın", id, rr.Paid.TxID)
+	}
+	// Kimliğin bütün denemeleri sonuçsuz. Yeni deneme şimdi imzalanabilir mi?
+	attempts, receiver, amount := len(rr.Attempts), "", int64(0)
+	if own {
+		attempts, receiver, amount = attempts+1, open.Pending.Tx.Receiver, open.Pending.Tx.Amount
+	} else {
+		receiver, amount = rr.Attempts[attempts-1].Receiver, rr.Attempts[attempts-1].Amount
+	}
+	const unsure = "istek kimliği %s ile imzalanan %d deneme sonuçsuz kaldı, ama cüzdan bu istek için \"ödenmedi\" diyemiyor: "
+	if open != nil && !own {
+		return exitError, fmt.Errorf(unsure+"cüzdanda başka bir işlemin (%s) kaydı duruyor ve o kapatılmadan yeni deneme imzalanmaz. "+
+			"O kayıt kapatıldıktan sonra yeniden sorun", id, attempts, open.Pending.TxID)
+	}
+	dup, err := wallet.FindDuplicate(c, hist, receiver, amount)
+	if err != nil {
+		return exitError, err
+	}
+	if dup != nil && (dup.Record.RequestID == id || needsRepeat(dup, id, false)) {
+		return exitError, fmt.Errorf(unsure+"aynı alıcıya aynı tutarda bir ödeme yapılmış görünüyor (%s). İstenen ödeme o işlemle yapılmış "+
+			"olabilir (kimlik verilmeden ya da cüzdanın başka bir kopyasından). Alıcıyla doğrulayın", id, attempts, recordLine(&dup.Record, p))
+	}
+	if err := wallet.InStep(c, hist, h.Address); errors.Is(err, wallet.ErrPoolBusy) {
+		fmt.Fprintf(a.out, "İstek kimliği %s: denemeleri sonuçsuz kaldı, ama düğümün havuzunda bu adresten bir işlem bekliyor.\nAçık işlem: %v.\n", id, err)
+		return exitOpen, nil
+	} else if err != nil {
+		return exitError, fmt.Errorf(unsure+"%w", id, attempts, err)
+	}
+	// Geçmişte yeni denemeye yer olmalı (send dolu geçmişle imzalamaz); kimliğin duran kaydı
+	// kapatılırken bir kayıt daha yazılır.
+	closing := 0
+	if own {
+		closing = 1
+	}
+	if err := hist.CheckRoom(closing); err != nil {
+		return exitError, fmt.Errorf(unsure+"%w", id, attempts, err)
+	}
+	if own {
+		fmt.Fprintf(a.out, "İstek kimliği %s: ÖDENMEDİ. %d deneme sonuçsuz kaldı; sonuncusu yukarıdaki işlem.\n", id, attempts)
+		return exitExpired, nil
+	}
+	last := rr.Attempts[attempts-1]
+	fmt.Fprintf(a.out, "İstek kimliği %s: ÖDENMEDİ. %d deneme sonuçsuz kaldı; sonuncusu:\n  %s\n", id, attempts, recordLine(&last, p))
+	return exitExpired, nil
+}
+
+// needsRepeat aynı alıcıya aynı tutarda daha önce yapılmış ödemenin (dup), id istek kimliğiyle
+// (boş olabilir) istenen ödemenin yinelenmesi sayılıp sayılmadığını söyler. İstek kimliği taşıyan
+// iki ödeme ayrı ödemelerdir; ikisinden biri kimliksizse aynı ödeme olabilirler. elsewhere: kimliğin
+// kendi denemesinin nonce'unu aynı ödeme harcamış (araya kimlikli başka bir ödeme girmiş olsa da
+// yineleme sayılır).
+func needsRepeat(dup *wallet.Duplicate, id string, elsewhere bool) bool {
+	return dup != nil && (id == "" || dup.Record.RequestID == "" || elsewhere)
+}
+
+// reconcile pending -reconcile komutunu yürütür: cüzdanın geçmişi ile düğümün zinciri arasındaki
+// farkı okur, gösterir ve kullanıcı onaylarsa geçmişe yazar. Onayı sormadan önce kilidi bırakır;
+// yazmadan önce kilidi yeniden alır ve kayıtların bu arada değişmediğini denetler. Cüzdan düğümle
+// aynı yerdeyse (ya da uzlaştırmadan sonra oraya geldiyse) exitOK, değilse exitError döner.
+func (a *app) reconcile(c *wallet.Client, hist *wallet.History, lock *wallet.FileLock, path string, h wallet.Header, p *core.Params, id string) (int, error) {
+	pendingPath := wallet.PendingPath(path)
+	fmt.Fprintln(a.err, "Bu adresin zincirdeki işlemleri düğümden okunuyor (çok işlem varsa uzun sürebilir)...")
+	plan, err := wallet.Reconcile(c, hist, pendingPath, h, p, id, a.now())
+	if err != nil {
+		return exitError, err
+	}
+	// Onaylanacak plan, onay sorusunun yazıldığı yere yazılır (send'in özeti gibi): standart çıktısı
+	// bir dosyaya yönlendirilmiş komutta kullanıcı neyi onayladığını görmeden "evet" yazmasın.
+	list := a.out
+	if !plan.Empty() {
+		list = a.err
+	}
+	printPlan(list, plan, p)
+	if plan.Empty() {
+		// Onay gerektiren bir şey yok. Düğümden gözlenen kesinleşme sınırı sorulmadan yazılır: yalnızca
+		// hangi kayıtların artık yeniden sorulmayacağını söyler.
+		if plan.Settled != hist.Settled() {
+			if err := wallet.ApplyReconcile(hist, pendingPath, h, p, plan, a.now()); err != nil {
+				return exitError, fmt.Errorf("kesinleşme sınırı geçmişe yazılamadı: %w", err)
+			}
+		}
+		if plan.Agrees() {
+			fmt.Fprintln(a.out, "Cüzdanın geçmişi düğümün zinciriyle uyumlu; değiştirilecek bir şey yok.")
+			return exitOK, nil
+		}
+		return exitError, disagreement(plan)
+	}
+	snapshot := hist.Snapshot()
+	lock.Unlock()
+	if !a.confirm("Bu değişiklikleri cüzdanın geçmişine yazmak için evet yazın: ") {
+		fmt.Fprintln(a.out, "Vazgeçildi; hiçbir şey değişmedi.")
+		return exitError, nil
+	}
+	again, err := a.lock(path)
+	if err != nil {
+		return exitError, fmt.Errorf("hiçbir şey yazılmadı: %w", err)
+	}
+	defer again.Unlock()
+	cur, err := wallet.LoadHistory(wallet.HistoryPath(path), h, p)
+	if err != nil {
+		return exitError, err
+	}
+	pend, err := wallet.LoadPending(pendingPath, h, p)
+	if err != nil {
+		return exitError, err
+	}
+	open := ""
+	if pend != nil {
+		open = pend.TxID
+	}
+	if !bytes.Equal(cur.Snapshot(), snapshot) || open != plan.PendingTxID() {
+		return exitError, errors.New("cüzdanın kayıtları onay beklenirken değişti (başka bir qbtc-wallet komutu çalışmış); hiçbir şey yazılmadı, komutu yeniden verin")
+	}
+	if err := wallet.ApplyReconcile(cur, pendingPath, h, p, plan, a.now()); err != nil {
+		return exitError, fmt.Errorf("uzlaştırma tamamlanmadı, komutu yeniden verin: %w", err)
+	}
+	fmt.Fprintf(a.out, "Geçmiş güncellendi. Cüzdanın sayacı: sıradaki nonce %d.\n", cur.NextNonce())
+	if !plan.Agrees() {
+		return exitError, disagreement(plan)
+	}
+	return exitOK, nil
+}
+
+// disagreement uzlaştırmadan sonra cüzdanın düğümle neden hâlâ aynı yerde olmadığını söyler.
+func disagreement(plan *wallet.ReconcilePlan) error {
+	switch {
+	case plan.Remaining > 0 && plan.Stopped != nil:
+		return fmt.Errorf("düğümden okunamayan %d işlem daha var (%v); komutu yeniden verin", plan.Remaining, plan.Stopped)
+	case plan.Remaining > 0:
+		return fmt.Errorf("düğümden okunmayan %d işlem daha var (bir çalıştırmada sınırlı sayıda işlem okunur); komutu yeniden verin", plan.Remaining)
+	case len(plan.Behind) > 0:
+		return fmt.Errorf("düğümün zincirinin sonundan ötede, hâlâ zincire girebilecek %d kayıt var: düğüm zincirin gerisinde olabilir. Sayaç geri "+
+			"alınmadı ve cüzdan imzalamaz. Düğümün zinciri yakalamasını bekleyin, başka bir düğüm kullanın (-node) ya da o işlemlerin süresi "+
+			"dolduktan sonra yeniden deneyin", len(plan.Behind))
+	case plan.Gap:
+		return errors.New("düğüm cüzdanın sayacının gerisinde, ama geçmiş aradaki nonce'ların hepsini açıklamıyor (geçmiş dosyası elle " +
+			"değiştirilmiş olabilir); sayaç geri alınmadı ve cüzdan imzalamaz (docs/CUZDAN.md, geçmiş dosyası)")
+	}
+	return fmt.Errorf("cüzdanın sayacı (%d) düğümün bildirdiği sıradaki nonce'u (%d) tutmuyor", plan.NewCounter, plan.NodeNonce)
+}
+
+// printPlan uzlaştırma planını out'a yazar: kullanıcı neyi onayladığını satır satır görür.
+func printPlan(out io.Writer, plan *wallet.ReconcilePlan, p *core.Params) {
+	fmt.Fprintf(out, "Uzlaştırma: düğümün ucu %d, düğümün bildirdiği sıradaki nonce %d, cüzdanın sayacı %d.\n", plan.TipHeight, plan.NodeNonce, plan.Counter)
+	if len(plan.Imports) > 0 {
+		fmt.Fprintf(out, "Geçmişe aktarılacak işlemler: %d. Bu adresten zincire girmiş, bu cüzdan dosyasının bilmediği işlemler; "+
+			"imzaları doğrulandı (cüzdanın anahtarıyla imzalanmışlar), zincirde oldukları düğümün sözüdür.\n", len(plan.Imports))
+		for i := range plan.Imports {
+			r := &plan.Imports[i]
+			fmt.Fprintf(out, "  nonce %d: %s\n    alıcı %s, tutar %s KUANT, ücret %s KUANT, %d yüksekliğindeki blokta\n", r.Nonce, r.TxID,
+				wallet.AddressText(p.Name, r.Receiver), core.FormatAmount(r.Amount), core.FormatAmount(r.Fee), r.Height)
+		}
+	}
+	if len(plan.Changes) > 0 {
+		fmt.Fprintf(out, "Sonucu değişecek kayıtlar: %d.\n", len(plan.Changes))
+		for i := range plan.Changes {
+			ch := &plan.Changes[i]
+			fmt.Fprintf(out, "  %s\n    yeni sonuç: %s\n", recordLine(&ch.Old, p), outcomeText(&ch.New))
+		}
+	}
+	if plan.Close != nil {
+		tx := &plan.Close.Tx
+		fmt.Fprintf(out, "Kapatılacak açık kayıt: %s (nonce %d, alıcı %s, tutar %s KUANT).\n  Sonuç: ÇAKIŞTI. Bu işlem onaylanmadı ve artık "+
+			"onaylanamaz; nonce'unu %s işlemi harcadı.\n", plan.Close.TxID, tx.Nonce, wallet.AddressText(p.Name, tx.Receiver),
+			core.FormatAmount(tx.Amount), plan.CloseWith)
+	}
+	if len(plan.Waiting) > 0 {
+		fmt.Fprintf(out, "Bekletilen kayıtlar: %d. Geçmişte onaylandı yazıyor, zincirde yerlerinde başka bir işlem var; süreleri dolmadığı için "+
+			"zincire dönebilirler. Değiştirilmediler: süreleri dolunca uzlaştırmayı yeniden çalıştırın.\n", len(plan.Waiting))
+		for i := range plan.Waiting {
+			w := &plan.Waiting[i]
+			fmt.Fprintf(out, "  %s\n    zincirde yerinde: %s; %d yüksekliğine kadar geçerli\n", recordLine(&w.Record, p), w.By, w.Record.ExpiryHeight)
+		}
+	}
+	if len(plan.Behind) > 0 {
+		fmt.Fprintf(out, "Düğümün zincirinin sonundan ötede duran, hâlâ zincire girebilecek kayıtlar: %d. Değiştirilmediler.\n", len(plan.Behind))
+		for i := range plan.Behind {
+			r := &plan.Behind[i]
+			fmt.Fprintf(out, "  %s\n    %d yüksekliğine kadar geçerli\n", recordLine(r, p), r.ExpiryHeight)
+		}
+	}
+	if plan.NewCounter != plan.Counter {
+		fmt.Fprintf(out, "Cüzdanın sayacı: %d yerine %d olacak.\n", plan.Counter, plan.NewCounter)
+	}
 }
 
 func (a *app) cmdSend(args []string) (int, error) {
@@ -770,13 +1246,25 @@ func (a *app) cmdSend(args []string) (int, error) {
 	feeText := fs.String("fee", "", "işlem ücreti, KUANT (verilmezse en az ücret)")
 	lifetime := fs.Int64("lifetime", 0, "işlemin geçerli kalacağı blok sayısı (verilmezse ağın varsayılanı, yaklaşık 1 gün)")
 	yes := fs.Bool("yes", false, "özeti sormadan onayla (betikler için)")
+	id := fs.String("id", "", "isteğin kimliği (betikler için): aynı kimlikle ikinci bir ödeme imzalanmaz, ödenmişse komut 4 ile biter")
+	repeatOf := fs.String("repeat-of", "", "aynı alıcıya aynı tutarda daha önce yapılmış ödemeyi bilerek yinele: o ödemenin işlem kimliği")
 	if err := parse(fs, args); err != nil {
 		return exitUsage, err
 	}
 	if *path == "" || *to == "" || *amountText == "" {
 		return exitUsage, errors.New("-wallet, -to ve -amount gerekli")
 	}
-	req := wallet.SendRequest{Fee: wallet.FeeAuto, Lifetime: *lifetime}
+	// Boş verilen -id ya da -repeat-of (betikte boş kalmış bir değişken) "verilmedi" sayılmaz: kimliksiz
+	// imzalanan ödeme istek kimliğinin korumasını sessizce yitirirdi.
+	if given(fs, "id") {
+		if err := wallet.CheckRequestID(*id); err != nil {
+			return exitUsage, err
+		}
+	}
+	if given(fs, "repeat-of") && !core.IsHashHex(*repeatOf) {
+		return exitUsage, errors.New("-repeat-of bir işlem kimliği olmalı (64 küçük harf hex)")
+	}
+	req := wallet.SendRequest{Fee: wallet.FeeAuto, Lifetime: *lifetime, ID: *id}
 	var err error
 	if req.Amount, err = core.ParseAmount(*amountText); err != nil {
 		return exitUsage, err
@@ -810,16 +1298,44 @@ func (a *app) cmdSend(args []string) (int, error) {
 		return exitError, err
 	}
 	pendingPath := wallet.PendingPath(*path)
+	// Kayıtlar kilit altında okunur. Kilit özet gösterilince bırakılır (kullanıcının yanıtı beklenirken
+	// tutulmaz) ve imzadan önce yeniden alınır; kayıtlar arada değiştiyse hiçbir şey imzalanmaz.
+	lock, err := a.lock(*path)
+	if err != nil {
+		return exitError, err
+	}
+	defer lock.Unlock()
+	hist, err := wallet.LoadHistory(wallet.HistoryPath(*path), h, p)
+	if err != nil {
+		return exitError, err
+	}
+	// İstek kimliği: aynı kimlik aynı ödemedir. Kimlik başka bir alıcı ya da tutarla kullanıldıysa
+	// istek reddedilir (7): kimliği taşıyan işlem kapatılmış da olsa, cüzdanın duran kaydındaki işlem
+	// de olsa (aşağıda). Kayıt dururken de 3 değil 7 döner: 3'ü "kayıt bu isteğin" diye okuyan betik
+	// başka tutardaki ödemeyi kendi isteğinin ödemesi sayardı.
+	const reused = "Yeni işlem imzalanmadı: istek kimliği %s daha önce başka bir ödeme için kullanıldı%s\n" +
+		"Aynı kimlik aynı ödeme demektir; başka bir ödeme için başka bir kimlik verin.\n"
+	if *id != "" {
+		if r := hist.RequestMismatch(*id, req.Receiver, req.Amount); r != nil {
+			fmt.Fprintf(a.out, reused, *id, ":\n  "+recordLine(r, p))
+			return exitConflict, nil
+		}
+	}
 	// Önce önceki işlemin kaydı: kayıt durdukça (işlem açık da olsa, sonucu belli olmuş da olsa) bu
 	// komut yeni işlem imzalamaz ve kaydı kapatmaz; kaydı yalnızca pending -close kapatır. Böylece
 	// sonucunu göremediği gönderimi yineleyen kullanıcı, komutu kaç kez verirse versin ikinci bir
-	// ödeme değil, öncekinin durumunu görür.
-	rep, err := wallet.ResolvePending(c, pendingPath, h, p, true)
+	// ödeme değil, öncekinin durumunu görür. Kayıt yoksa kapatılmış son kayıt düğüme yeniden sorulur
+	// ve çelişiyorsa yeniden açılır (openRecord).
+	rep, err := a.openRecord(c, hist, pendingPath, h, p)
 	if err != nil {
 		return exitError, err
 	}
 	if rep != nil {
 		a.printPending(rep, p)
+		if tx := &rep.Pending.Tx; *id != "" && rep.Pending.RequestID == *id && (tx.Receiver != req.Receiver || tx.Amount != req.Amount) {
+			fmt.Fprintf(a.out, reused, *id, " (cüzdanın yukarıdaki, kaydı kapatılmamış işlemi).")
+			return exitConflict, nil
+		}
 		switch rep.State {
 		case wallet.PendingOpen:
 			fmt.Fprintln(a.out, "Yeni işlem imzalanmadı: önceki işlemin sonucu belli olmadan ikinci bir ödeme imzalanmaz.")
@@ -836,16 +1352,104 @@ func (a *app) cmdSend(args []string) (int, error) {
 			fmt.Fprintln(a.out, "DİKKAT: kayıttaki işlem bu komutla istenenle aynı alıcıya ve aynı tutarda: istediğiniz ödeme büyük olasılıkla bu işlemin kendisidir. "+
 				"Kayıt kapatıldıktan sonra aynı komutu yinelemek ikinci bir ödeme olur.")
 		}
+		if *id != "" && rep.Pending.RequestID == *id {
+			fmt.Fprintf(a.out, "Kayıttaki işlem bu istek kimliğiyle (%s) imzalandı.\n", *id)
+		}
 		return exitOpen, nil
 	}
 
-	q, err := wallet.Prepare(c, h, p, req, a.now())
-	if errors.Is(err, wallet.ErrPoolBusy) {
-		fmt.Fprintf(a.out, "Yeni işlem imzalanmadı: %v.\n", err)
-		return exitOpen, nil
+	// Kimliğin kapatılmış denemeleri: biri zincirdeyse ödeme yapılmıştır ve yeni işlem imzalanmaz.
+	// elsewhere: kimliğin bir denemesinin nonce'unu aynı alıcıya aynı tutarı ödeyen başka bir işlem
+	// harcamış; yeni deneme ancak açık istekle imzalanır (aşağıda, yinelenen ödeme).
+	elsewhere := false
+	if *id != "" {
+		rr, err := wallet.ResolveRequest(c, hist, *id)
+		if err != nil {
+			return exitError, err
+		}
+		switch rr.State {
+		case wallet.RequestPaid:
+			fmt.Fprintf(a.out, "Yeni işlem imzalanmadı: istek kimliği %s ile ödeme zaten yapıldı. İşlem %s, %d yüksekliğindeki blokta, %d onay.\n", *id,
+				rr.Paid.TxID, rr.Height, rr.Confirmations)
+			if rr.Paid.Outcome != wallet.OutcomeConfirmed {
+				fmt.Fprintf(a.out, "Not: geçmişte bu işlem için ödeme yapılmadı yazıyor (işlem sonradan onaylanmış). Geçmişi düzeltmek için: "+
+					"qbtc-wallet pending -reconcile -wallet %s\n", *path)
+			}
+			return exitConfirmed, nil
+		case wallet.RequestPaidElsewhere:
+			elsewhere = true
+			fmt.Fprintf(a.out, "DİKKAT: istek kimliği %s ile imzalanan işlem onaylanmadı, ama nonce'unu aynı alıcıya aynı tutarı ödeyen başka bir işlem "+
+				"(%s) harcadı: bu ödeme büyük olasılıkla o işlemle yapıldı (kimlik verilmeden ya da cüzdanın başka bir kopyasından).\n", *id, rr.Paid.TxID)
+		case wallet.RequestUnpaid:
+			fmt.Fprintf(a.out, "İstek kimliği %s: önceki %d deneme sonuçsuz kaldı (ödeme yapılmadı); yeni deneme hazırlanıyor.\n", *id, len(rr.Attempts))
+		}
 	}
+
+	// Yinelenen ödeme: aynı alıcıya aynı tutarda bir ödeme daha önce yapıldıysa aynısı ancak açık
+	// onayla imzalanır: etkileşimli kullanımda "yinele" yazılarak, betikte (-yes) yinelenen ödemenin
+	// kimliği -repeat-of ile verilerek. İstek kimliği taşıyan iki ödeme ayrı ödemelerdir; kimliksiz
+	// (ör. cüzdanın başka bir kopyasının yaptığı, uzlaştırmayla öğrenilen) bir ödeme ise kimlikli
+	// isteğin kendisi olabilir. Kimliğin kendi denemesinin nonce'unu aynı ödeme harcadıysa (elsewhere)
+	// araya kimlikli başka bir ödeme girmiş olsa da sorulur.
+	dup, err := wallet.FindDuplicate(c, hist, req.Receiver, req.Amount)
 	if err != nil {
 		return exitError, err
+	}
+	if dup != nil && *id != "" && dup.Record.RequestID == *id {
+		// Kimliğin zincirdeki denemesini yukarıdaki sorgu (ResolveRequest) bulur; buraya ancak düğümün
+		// zinciri iki sorgu arasında değiştiyse gelinir. Aynı kimlikle ikinci bir işlem imzalanmaz.
+		return exitError, fmt.Errorf("istek kimliği %s ile gönderilen %s işleminin durumu bu sırada değişti (düğümün zinciri ilerledi); "+
+			"hiçbir şey imzalanmadı, komutu yeniden verin", *id, dup.Record.TxID)
+	}
+	if elsewhere && dup == nil {
+		// Olmaması gerekir: nonce'u harcayan işlem geçmişte bu alıcıya bu tutarda, "onaylandı" yazar.
+		return exitError, errors.New("isteğin nonce'unu harcayan ödeme geçmişte bulunamadı; hiçbir şey imzalanmadı")
+	}
+	needRepeat := needsRepeat(dup, *id, elsewhere)
+	switch {
+	case *repeatOf != "" && dup == nil:
+		fmt.Fprintf(a.out, "Yeni işlem imzalanmadı: -repeat-of ile verilen işlem (%s) yinelenemez; cüzdanın geçmişinde bu alıcıya bu tutarda "+
+			"yapılmış bir ödeme yok.\n", *repeatOf)
+		return exitConflict, nil
+	case *repeatOf != "" && dup.Record.TxID != *repeatOf:
+		fmt.Fprintf(a.out, "Yeni işlem imzalanmadı: -repeat-of ile verilen işlem (%s), bu alıcıya bu tutarda yapılmış son ödeme değil. Son ödeme:\n  %s\n",
+			*repeatOf, recordLine(&dup.Record, p))
+		return exitConflict, nil
+	case needRepeat && *repeatOf == "" && *yes:
+		printDuplicate(a.out, dup, p)
+		fmt.Fprintf(a.out, "Yeni işlem imzalanmadı. Aynı ödemeyi bilerek yinelemek için komuta şunu ekleyin: -repeat-of %s\n", dup.Record.TxID)
+		return exitConflict, nil
+	}
+	askRepeat := needRepeat && *repeatOf == ""
+
+	if err := hist.CheckRoom(0); err != nil {
+		return exitError, err
+	}
+	if n := hist.Len(); n >= wallet.HistoryWarn {
+		fmt.Fprintf(a.err, "uyarı: geçmiş dosyasında %d kayıt var, sınır %d. Sınıra varınca send yeni işlem imzalamaz (docs/CUZDAN.md, geçmiş dosyası).\n",
+			n, wallet.HistoryLimit)
+	}
+	// Cüzdan kendi sayacıyla imzalar; düğümün bildirdiği sıradaki nonce onu tutmuyorsa imzalamaz.
+	nonce, err := hist.SigningNonce()
+	if err != nil {
+		return exitError, err
+	}
+	q, err := wallet.Prepare(c, h, p, req, nonce, a.now())
+	switch {
+	case errors.Is(err, wallet.ErrPoolBusy):
+		fmt.Fprintf(a.out, "Yeni işlem imzalanmadı: %v.\n", err)
+		return exitOpen, nil
+	case errors.Is(err, wallet.ErrNonceMismatch):
+		return exitError, fmt.Errorf("hiçbir şey imzalanmadı: %w", err)
+	case err != nil:
+		return exitError, err
+	}
+	// Nonce sayısı tutuyor; içerik de tutmalı: sayacın altındaki kesinleşmemiş kayıtlar düğümün
+	// zincirinde olmalıdır. Sığ bir reorg birinin yerine cüzdanın başka bir kopyasının ödemesini
+	// koyduysa yukarıdaki yineleme denetimi o ödemeyi görmemiştir. İmzadan hemen önce yeniden sorulur
+	// (wallet.Send); burada sorulması, özet ve parola istenmeden önce söylemek içindir.
+	if err := wallet.CheckRecent(c, hist); err != nil {
+		return exitError, fmt.Errorf("hiçbir şey imzalanmadı: %w", err)
 	}
 	if err := checkReceiver(h.Network, &q.Tx, receiver); err != nil {
 		return exitError, err
@@ -857,9 +1461,27 @@ func (a *app) cmdSend(args []string) (int, error) {
 		summary = a.err
 	}
 	printQuote(summary, h, q, p)
-	if !*yes && !a.confirm("Göndermek için evet yazın: ") {
-		fmt.Fprintln(a.out, "Vazgeçildi; hiçbir şey imzalanmadı.")
-		return exitError, nil
+	// İki ayrı istek kimliği iki ayrı ödemedir ve sorulmadan imzalanır. Aynı alıcıya aynı tutar yakın
+	// zamanda ödendiyse yine de söylenir: yanlışlıkla yeni kimlik verilmiş bir yineleme olabilir.
+	if dup != nil && !needRepeat && *repeatOf == "" && paidRecently(dup, q.TipHeight, p) {
+		fmt.Fprintf(summary, "Not: bu alıcıya bu tutarda bir ödeme yakın zamanda başka bir istek kimliğiyle yapıldı:\n  %s\n"+
+			"İstek kimlikleri farklı olduğu için bu istek ayrı bir ödeme sayılır.\n", recordLine(&dup.Record, p))
+	}
+	snapshot := hist.Snapshot()
+	lock.Unlock()
+	switch {
+	case *yes:
+	case askRepeat:
+		printDuplicate(a.err, dup, p)
+		if !a.confirmWord("Bu komut İKİNCİ bir ödeme gönderir. Bilerek yinelemek için yinele yazın: ", "yinele") {
+			fmt.Fprintln(a.out, "Vazgeçildi; hiçbir şey imzalanmadı.")
+			return exitError, nil
+		}
+	default:
+		if !a.confirm("Göndermek için evet yazın: ") {
+			fmt.Fprintln(a.out, "Vazgeçildi; hiçbir şey imzalanmadı.")
+			return exitError, nil
+		}
 	}
 	k, err := a.open(*path, *passFile)
 	if err != nil {
@@ -869,7 +1491,21 @@ func (a *app) cmdSend(args []string) (int, error) {
 	if k.Address() != h.Address || k.Network() != h.Network {
 		return exitError, errors.New("cüzdan dosyası işlem hazırlanırken değişti; hiçbir şey imzalanmadı")
 	}
-	res, err := wallet.Send(c, k, p, q, pendingPath, a.now())
+	// İmza: kilit yeniden alınır ve kayıtların özet hazırlanırken okunduğu gibi durduğu denetlenir.
+	// Arada başka bir komut işlem imzaladıysa ya da kayıt kapattıysa özet bayattır.
+	signing, err := a.lock(*path)
+	if err != nil {
+		return exitError, fmt.Errorf("hiçbir şey imzalanmadı: %w", err)
+	}
+	defer signing.Unlock()
+	if err := unchanged(*path, h, p, snapshot); err != nil {
+		return exitError, err
+	}
+	res, err := wallet.Send(c, k, p, q, hist, pendingPath, a.now())
+	if errors.Is(err, wallet.ErrPoolBusy) {
+		fmt.Fprintf(a.out, "Yeni işlem imzalanmadı: %v.\n", err)
+		return exitOpen, nil
+	}
 	if err != nil {
 		return exitError, fmt.Errorf("hiçbir şey gönderilmedi: %w", err)
 	}
@@ -883,6 +1519,44 @@ func (a *app) cmdSend(args []string) (int, error) {
 	}
 	fmt.Fprintf(a.out, "Düğüm işlemi havuza aldı; henüz onaylanmadı.\nSonucu görmek için: qbtc-wallet pending -wallet %s (sonuçlanan işlemin kaydını -close kapatır)\n", *path)
 	return exitOK, nil
+}
+
+// unchanged onay beklenirken cüzdanın kayıtlarının değişmediğini denetler: bekleyen işlem kaydı yok
+// ve geçmiş dosyası, özet hazırlanırken okunan içeriği (snapshot) taşıyor.
+func unchanged(path string, h wallet.Header, p *core.Params, snapshot []byte) error {
+	pend, err := wallet.LoadPending(wallet.PendingPath(path), h, p)
+	if err != nil {
+		return err
+	}
+	hist, err := wallet.LoadHistory(wallet.HistoryPath(path), h, p)
+	if err != nil {
+		return err
+	}
+	if pend != nil || !bytes.Equal(hist.Snapshot(), snapshot) {
+		return errors.New("cüzdanın kayıtları özet gösterildikten sonra değişti (başka bir qbtc-wallet komutu çalışmış); hiçbir şey imzalanmadı, komutu yeniden verin")
+	}
+	return nil
+}
+
+// printDuplicate aynı alıcıya aynı tutarda daha önce yapılmış ödemeyi yazar.
+func printDuplicate(w io.Writer, d *wallet.Duplicate, p *core.Params) {
+	fmt.Fprintf(w, "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı:\n  %s\n", recordLine(&d.Record, p))
+	switch {
+	case d.Late:
+		fmt.Fprintf(w, "  Geçmişte bu işlem için ödeme yapılmadı yazıyor, ama düğüm onu %d yüksekliğindeki blokta gösteriyor: işlem sonradan onaylanmış.\n", d.Height)
+	case d.Record.Source == wallet.SourceImport:
+		fmt.Fprintln(w, "  Bu ödemeyi bu cüzdan dosyası imzalamadı (uzlaştırmayla öğrenildi): cüzdanın başka bir kopyası yapmış olabilir.")
+	}
+}
+
+// paidRecently aynı alıcıya aynı tutardaki önceki ödemenin (d) bloğunun, düğümün ucundan (tip) bir
+// günlük bloktan (ağın varsayılan işlem süresi) az geride olduğunu söyler.
+func paidRecently(d *wallet.Duplicate, tip int64, p *core.Params) bool {
+	height := d.Record.Height
+	if d.Late {
+		height = d.Height
+	}
+	return tip-height < p.DefaultTxLifetime()
 }
 
 // checkReceiver imzalanacak işlemin alıcısının, kullanıcının verdiği adresin gösterdiği hesap
@@ -906,6 +1580,9 @@ func printQuote(w io.Writer, h wallet.Header, q *wallet.Quote, p *core.Params) {
 	fmt.Fprintf(w, "  Tutar:    %s KUANT\n  Ücret:    %s KUANT\n  Toplam:   %s KUANT (gönderimden sonra harcanabilir: %s KUANT)\n",
 		core.FormatAmount(tx.Amount), core.FormatAmount(tx.Fee), core.FormatAmount(tx.Amount+tx.Fee), core.FormatAmount(q.Remaining))
 	fmt.Fprintf(w, "  Nonce %d; %d yüksekliğine kadar geçerli (düğümün ucu %d)\n", tx.Nonce, tx.ExpiryHeight, q.TipHeight)
+	if q.RequestID != "" {
+		fmt.Fprintf(w, "  İstek kimliği: %s\n", q.RequestID)
+	}
 	fmt.Fprintf(w, "İşlem onaylanmazsa cüzdan %s boyunca yeni işlem imzalamaz (-lifetime ile kısaltılır, en az %d blok).\n",
 		roughly(tx.ExpiryHeight+wallet.ExpiryDepth+1-q.TipHeight, p), wallet.MinTxLifetime())
 	if wallet.UnusualFee(tx.Fee) {

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -151,10 +152,11 @@ func TestClientRateLimit(t *testing.T) {
 
 func TestClientResponses(t *testing.T) {
 	const id = "00000000000000000000000000000000000000000000000000000000000000aa"
+	const block = "00000000000000000000000000000000000000000000000000000000000000bb"
 	var elsewhere atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		elsewhere.Add(1)
-		io.WriteString(w, `{"txid":"`+id+`","height":7,"confirmations":2}`)
+		io.WriteString(w, `{"txid":"`+id+`","block_hash":"`+block+`","height":7,"confirmations":2}`)
 	}))
 	defer other.Close()
 
@@ -168,8 +170,8 @@ func TestClientResponses(t *testing.T) {
 	}
 
 	// Bulunan işlem.
-	status(http.StatusOK, `{"txid":"`+id+`","height":7,"confirmations":2}`)
-	if st, err := c.TxStatus(id); err != nil || st != (TxStatus{Found: true, Height: 7, Confirmations: 2}) {
+	status(http.StatusOK, `{"txid":"`+id+`","block_hash":"`+block+`","height":7,"confirmations":2}`)
+	if st, err := c.TxStatus(id); err != nil || st != (TxStatus{Found: true, BlockHash: block, Height: 7, Confirmations: 2}) {
 		t.Fatalf("bulunan işlem: %+v, %v", st, err)
 	}
 	// Yalnızca düğümün kendi 404 yanıtı "ana zincirde değil" demektir.
@@ -187,9 +189,11 @@ func TestClientResponses(t *testing.T) {
 		"iç hata":                   {http.StatusInternalServerError, `{"error":"iç hata"}`},
 		"meşgul":                    {http.StatusServiceUnavailable, `{"error":"düğüm meşgul"}`},
 		"JSON değil":                {http.StatusOK, "tamam"},
-		"başka işlem":               {http.StatusOK, `{"txid":"bb","height":7,"confirmations":2}`},
-		"yüksekliksiz":              {http.StatusOK, `{"txid":"` + id + `","height":0,"confirmations":2}`},
-		"onaysız":                   {http.StatusOK, `{"txid":"` + id + `","height":7,"confirmations":0}`},
+		"başka işlem":               {http.StatusOK, `{"txid":"bb","block_hash":"` + block + `","height":7,"confirmations":2}`},
+		"yüksekliksiz":              {http.StatusOK, `{"txid":"` + id + `","block_hash":"` + block + `","height":0,"confirmations":2}`},
+		"onaysız":                   {http.StatusOK, `{"txid":"` + id + `","block_hash":"` + block + `","height":7,"confirmations":0}`},
+		"blok özeti yok":            {http.StatusOK, `{"txid":"` + id + `","height":7,"confirmations":2}`},
+		"blok özeti bozuk":          {http.StatusOK, `{"txid":"` + id + `","block_hash":"BB","height":7,"confirmations":2}`},
 	} {
 		status(r.code, r.body)
 		if st, err := c.TxStatus(id); err == nil || st.Found {
@@ -292,7 +296,7 @@ func TestClientNode(t *testing.T) {
 	}
 
 	n.mine(1, other.AccountID())
-	if st, err := c.TxStatus(tx.ID()); err != nil || st != (TxStatus{Found: true, Height: tip + 1, Confirmations: 1}) {
+	if st, err := c.TxStatus(tx.ID()); err != nil || st != (TxStatus{Found: true, BlockHash: n.bc.TipHash(), Height: tip + 1, Confirmations: 1}) {
 		t.Fatalf("kazılan işlem: %+v, %v", st, err)
 	}
 	n.mine(2, other.AccountID())
@@ -301,6 +305,40 @@ func TestClientNode(t *testing.T) {
 	}
 	if n.balance(other.AccountID()) < tx.Amount {
 		t.Fatalf("alıcının bakiyesi %d", n.balance(other.AccountID()))
+	}
+
+	// Zincirdeki işlemin kendisi: düğümün gönderdiği işlem sorulan kimliği taşır ve imzası doğrulanır.
+	ct, err := c.Transaction(p, tx.ID())
+	if err != nil || ct == nil || ct.Height != tip+1 || ct.Confirmations != 3 || !core.IsHashHex(ct.BlockHash) || !reflect.DeepEqual(ct.Tx, tx) {
+		t.Fatalf("zincirdeki işlem: %+v, %v", ct, err)
+	}
+	if ct, err := c.Transaction(p, strings.Repeat("0", 64)); ct != nil || err != nil {
+		t.Fatalf("zincirde olmayan işlem: %v, %v", ct != nil, err)
+	}
+	// Adres geçmişi: gönderenin tek giden işlemi ve ondan önceki kazım ödülü; alıcıda aynı işlem gelen.
+	pg, err := c.History(k.Address(), "")
+	if err != nil || pg.Next != "" || pg.TipHeight != tip+3 || pg.TipHash != n.bc.TipHash() || len(pg.Txs) != 2 {
+		t.Fatalf("gönderenin geçmişi: %+v, %v", pg, err)
+	}
+	if e := pg.Txs[0]; e.TxID != tx.ID() || e.Direction != "out" || e.Coinbase || e.Height != tip+1 || e.BlockHash != ct.BlockHash {
+		t.Fatalf("giden işlem kaydı %+v", e)
+	}
+	if e := pg.Txs[1]; e.Direction != "in" || !e.Coinbase || e.Height != 1 {
+		t.Fatalf("kazım ödülü kaydı %+v", e)
+	}
+	// Alıcı öteki hesaptır ve blokları da o kazdı: geçmişi sayfalara bölünür, imleç sonraki sayfayı verir.
+	first, err := c.History(other.Address(), "")
+	if err != nil || len(first.Txs) == 0 {
+		t.Fatalf("alıcının geçmişi: %v", err)
+	}
+	seen := 0
+	for _, e := range first.Txs {
+		if e.TxID == tx.ID() && e.Direction == "in" && !e.Coinbase {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("alıcının geçmişinde ödeme %d kez", seen)
 	}
 
 	// İşlem kabulü kapalı düğüm (havuzsuz): politika 503, bakiye yanıtında spendable yok.
