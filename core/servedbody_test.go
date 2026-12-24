@@ -11,12 +11,12 @@ import (
 // blokları sunulur.
 func TestBlockByHashVerified(t *testing.T) {
 	bc := newTestChain(t)
-	mine(t, bc, 3, newKey(t).Address)
+	mine(t, bc, 3, newKey(t).AccountID)
 	genesis, err := bc.BlockByHash(bc.main[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	alt := blockOn(t, bc, genesis, newKey(t).Address) // yan dal (daha az iş)
+	alt := blockOn(t, bc, genesis, newKey(t).AccountID) // yan dal (daha az iş)
 	mustAccept(t, bc, alt)
 	if bc.TipHash() == alt.Hash {
 		t.Fatal("yan dal blok uç oldu")

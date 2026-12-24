@@ -12,9 +12,9 @@ func TestDeepReorgAlarmPersists(t *testing.T) {
 	bc := openTestChain(t, dir)
 	depth := int(testParams.ReorgAlarmDepth) + 1
 	g := genesisOf(t, bc)
-	main := extend(t, bc, g, depth, newKey(t).Address)
+	main := extend(t, bc, g, depth, newKey(t).AccountID)
 	mustAccept(t, bc, main...)
-	side := extend(t, bc, g, depth+1, newKey(t).Address)
+	side := extend(t, bc, g, depth+1, newKey(t).AccountID)
 	mustAccept(t, bc, side...)
 	if !bc.DeepReorgAlarm() {
 		t.Fatal("derin reorg alarm vermedi")
@@ -61,11 +61,11 @@ func TestDeepReorgAlarmCounts(t *testing.T) {
 	bc := newTestChain(t)
 	depth := int(testParams.ReorgAlarmDepth) + 1
 	g := genesisOf(t, bc)
-	a := extend(t, bc, g, depth, newKey(t).Address)
+	a := extend(t, bc, g, depth, newKey(t).AccountID)
 	mustAccept(t, bc, a...)
-	b := extend(t, bc, g, depth+1, newKey(t).Address)
+	b := extend(t, bc, g, depth+1, newKey(t).AccountID)
 	mustAccept(t, bc, b...)
-	c := extend(t, bc, g, depth+2, newKey(t).Address)
+	c := extend(t, bc, g, depth+2, newKey(t).AccountID)
 	mustAccept(t, bc, c...)
 	if bc.deepReorg == nil || bc.deepReorg.Count != 2 || bc.deepReorg.Depth != int64(depth+1) ||
 		bc.deepReorg.NewTip != c[depth+1].Hash {

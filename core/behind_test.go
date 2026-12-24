@@ -12,9 +12,9 @@ import (
 func corruptSide(t *testing.T, bc *Blockchain, n int) (side []*Block, m1 *Block, saved []byte) {
 	t.Helper()
 	g := genesisOf(t, bc)
-	m1 = blockOn(t, bc, g, newKey(t).Address)
+	m1 = blockOn(t, bc, g, newKey(t).AccountID)
 	mustAccept(t, bc, m1)
-	side = extend(t, bc, g, n, newKey(t).Address)
+	side = extend(t, bc, g, n, newKey(t).AccountID)
 	mustAccept(t, bc, side[0]) // eşit iş: yan blok
 	saved = rewriteBody(t, bc, side[0].Hash, func(b *Block) { b.Transactions[0].Amount++ })
 	return side, m1, saved
@@ -36,7 +36,7 @@ func acceptStuck(t *testing.T, bc *Blockchain, blocks ...*Block) {
 // uç kesin olarak ağır olunca silinir.
 func TestBehindRecordAndMiningPause(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	side, m1, _ := corruptSide(t, bc, 4)
 	if bc.BehindBlocks() != 0 || bc.MiningPaused() || bc.behind != "" {
 		t.Fatal("geçiş denenmeden düğüm geride sayıldı")
@@ -128,7 +128,7 @@ func TestBehindClearedByRepair(t *testing.T) {
 	if tipHash(t, bc) != side[2].Hash || bc.behind != "" || bc.BehindBlocks() != 0 || bc.MiningPaused() {
 		t.Fatalf("hedefe geçilince kayıt silinmedi: kayıt %s, açık %d", bc.behind, bc.BehindBlocks())
 	}
-	if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+	if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 		t.Fatalf("duraklama bittikten sonra kazım: %v", err)
 	}
 }
@@ -140,10 +140,10 @@ func TestBehindCauses(t *testing.T) {
 	t.Run("indeks tutmazlığı", func(t *testing.T) {
 		bc := newTestChain(t)
 		g := genesisOf(t, bc)
-		m1 := blockOn(t, bc, g, newKey(t).Address)
+		m1 := blockOn(t, bc, g, newKey(t).AccountID)
 		mustAccept(t, bc, m1)
-		s1 := blockOn(t, bc, g, newKey(t).Address)
-		s2 := blockOn(t, bc, s1, newKey(t).Address)
+		s1 := blockOn(t, bc, g, newKey(t).AccountID)
+		s2 := blockOn(t, bc, s1, newKey(t).AccountID)
 		bc.mu.Lock()
 		storeOnly(t, bc, s1)
 		storeOnly(t, bc, s2)
@@ -169,10 +169,10 @@ func TestBehindCauses(t *testing.T) {
 	t.Run("saat geri gitti", func(t *testing.T) {
 		bc := newTestChain(t)
 		g := genesisOf(t, bc)
-		m1 := blockOn(t, bc, g, newKey(t).Address)
+		m1 := blockOn(t, bc, g, newKey(t).AccountID)
 		mustAccept(t, bc, m1)
-		s1 := blockOn(t, bc, g, newKey(t).Address)
-		s2 := blockOn(t, bc, s1, newKey(t).Address)
+		s1 := blockOn(t, bc, g, newKey(t).AccountID)
+		s2 := blockOn(t, bc, s1, newKey(t).AccountID)
 		bc.mu.Lock()
 		storeOnly(t, bc, s1)
 		storeOnly(t, bc, s2)
@@ -199,11 +199,11 @@ func TestBehindCauses(t *testing.T) {
 	t.Run("kalıcı kural ihlali", func(t *testing.T) {
 		bc := newTestChain(t)
 		g := genesisOf(t, bc)
-		mustAccept(t, bc, blockOn(t, bc, g, newKey(t).Address))
+		mustAccept(t, bc, blockOn(t, bc, g, newKey(t).AccountID))
 		// Bakiyesi olmayan hesabın harcaması: durum kontrolünde kalıcı olarak düşer.
-		s1 := blockOn(t, bc, g, newKey(t).Address, signedTx(t, newKey(t), newKey(t).Address, Coin, 1))
+		s1 := blockOn(t, bc, g, newKey(t).AccountID, signedTx(t, newKey(t), newKey(t).AccountID, Coin, 1))
 		mustAccept(t, bc, s1) // eşit iş: yan blok, durum kontrolü geçişte
-		s2 := blockOn(t, bc, s1, newKey(t).Address)
+		s2 := blockOn(t, bc, s1, newKey(t).AccountID)
 		if err := bc.AcceptBlock(s2); !errors.Is(err, ErrInsufficientBal) {
 			t.Fatalf("hata %v, beklenen yetersiz bakiye", err)
 		}
@@ -217,11 +217,11 @@ func TestBehindCauses(t *testing.T) {
 func TestBehindClearedWhenTargetInvalid(t *testing.T) {
 	bc := newTestChain(t)
 	g := genesisOf(t, bc)
-	main := extend(t, bc, g, 2, newKey(t).Address)
+	main := extend(t, bc, g, 2, newKey(t).AccountID)
 	mustAccept(t, bc, main...)
-	s1 := blockOn(t, bc, g, newKey(t).Address)
-	s2 := blockOn(t, bc, s1, newKey(t).Address, signedTx(t, newKey(t), newKey(t).Address, Coin, 1)) // bakiyesiz harcama
-	s3 := blockOn(t, bc, s2, newKey(t).Address)
+	s1 := blockOn(t, bc, g, newKey(t).AccountID)
+	s2 := blockOn(t, bc, s1, newKey(t).AccountID, signedTx(t, newKey(t), newKey(t).AccountID, Coin, 1)) // bakiyesiz harcama
+	s3 := blockOn(t, bc, s2, newKey(t).AccountID)
 	mustAccept(t, bc, s1, s2) // uçtan ağır değil: yan bloklar
 	saved := rewriteBody(t, bc, s1.Hash, func(b *Block) { b.Transactions[0].Amount++ })
 	acceptStuck(t, bc, s3)
@@ -273,7 +273,7 @@ func TestBehindRederivedOnReopen(t *testing.T) {
 // altında bir şey değiştirmez.
 func TestMineWhileBehind(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	side, m1, _ := corruptSide(t, bc, 3)
 	acceptStuck(t, bc, side[1:]...)
 	if !bc.MiningPaused() || bc.MiningPauseOverridden() {

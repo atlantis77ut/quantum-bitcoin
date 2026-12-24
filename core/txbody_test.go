@@ -34,7 +34,7 @@ func TestTxBodyVectors(t *testing.T) {
 // coinbase ve regtest genesis coinbase'i.
 func TestDecodeTxBodyRoundTrip(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
-	signed := signedTx(t, alice, bob.Address, Coin, 1)
+	signed := signedTx(t, alice, bob.AccountID, Coin, 1)
 	commit := make([]byte, CoinbaseCommitmentSize)
 	for i := range commit {
 		commit[i] = byte(i)
@@ -68,7 +68,7 @@ func TestDecodeTxBodyRoundTrip(t *testing.T) {
 // Kanonik olmayan ya da kesik gövdeler reddedilir.
 func TestDecodeTxBodyRejects(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
 	good := tx.BodyBytes()
 	field := func(b []byte) []byte {
 		var l [4]byte

@@ -78,7 +78,7 @@ func TestMineBackendUsed(t *testing.T) {
 	bc := newTestChain(t)
 	fb := &fakeBackend{scan: cpuScan(bc.params)}
 	bc.SetMineBackend(fb)
-	b, err := bc.AddBlock(nil, newKey(t).Address)
+	b, err := bc.AddBlock(nil, newKey(t).AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestMineBackendBadNonceFallsBack(t *testing.T) {
 			return n, found, err
 		}}
 		bc.SetMineBackend(fb)
-		b, err := bc.AddBlock(nil, newKey(t).Address)
+		b, err := bc.AddBlock(nil, newKey(t).AccountID)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -131,10 +131,10 @@ func TestMineBackendErrorFallsBack(t *testing.T) {
 		return 0, false, errors.New("sürücü hatası")
 	}}
 	bc.SetMineBackend(fb)
-	if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+	if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+	if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 		t.Fatal(err)
 	}
 	if fb.calls != 1 || bc.MineBackendActive() {
@@ -153,7 +153,7 @@ func TestMineBackendErrorAfterStopIsNotFailure(t *testing.T) {
 		return 0, false, errors.New("GPU kazıcısı kapatıldı")
 	}}
 	bc.SetMineBackend(fb)
-	tmpl, err := bc.NewTemplate(nil, newKey(t).Address)
+	tmpl, err := bc.NewTemplate(nil, newKey(t).AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestMineBackendErrorAfterStopIsNotFailure(t *testing.T) {
 func TestMineBackendStopAndStale(t *testing.T) {
 	bc := newTestChain(t)
 	bc.SetMineBackend(&fakeBackend{scan: cpuScan(bc.params)})
-	tmpl, err := bc.NewTemplate(nil, newKey(t).Address)
+	tmpl, err := bc.NewTemplate(nil, newKey(t).AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestMineBackendStopAndStale(t *testing.T) {
 	if _, err := bc.Mine(tmpl, stop); !errors.Is(err, ErrMiningStopped) {
 		t.Fatalf("durdurma: %v", err)
 	}
-	if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+	if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bc.Mine(tmpl, nil); !errors.Is(err, ErrStaleTemplate) {

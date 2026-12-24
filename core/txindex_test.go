@@ -28,8 +28,8 @@ func TestTxIndexConnectAndReopen(t *testing.T) {
 	bc := openTestChain(t, dir)
 	alice, bob := newKey(t), newKey(t)
 	pre := prefix(t, bc, alice)
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
-	blk := blockOn(t, bc, pre[len(pre)-1], newKey(t).Address, tx)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
+	blk := blockOn(t, bc, pre[len(pre)-1], newKey(t).AccountID, tx)
 	mustAccept(t, bc, blk)
 
 	if b, pos, conf := mustTx(t, bc, tx.ID()); b.Hash != blk.Hash || pos != 1 || conf != 1 {
@@ -42,7 +42,7 @@ func TestTxIndexConnectAndReopen(t *testing.T) {
 	if b, pos, _ := mustTx(t, bc, g.Transactions[0].ID()); b.Index != 0 || pos != 0 {
 		t.Fatalf("genesis coinbase: yükseklik %d sıra %d", b.Index, pos)
 	}
-	mustAccept(t, bc, extend(t, bc, blk, 2, newKey(t).Address)...)
+	mustAccept(t, bc, extend(t, bc, blk, 2, newKey(t).AccountID)...)
 	if _, _, conf := mustTx(t, bc, tx.ID()); conf != 3 {
 		t.Fatalf("onay %d, beklenen 3", conf)
 	}
@@ -54,7 +54,7 @@ func TestTxIndexConnectAndReopen(t *testing.T) {
 	if b, pos, conf := mustTx(t, re, tx.ID()); b.Hash != blk.Hash || pos != 1 || conf != 3 {
 		t.Fatalf("yeniden açılış: blok %s sıra %d onay %d", b.Hash, pos, conf)
 	}
-	unmined := signedTx(t, alice, bob.Address, Coin, 2)
+	unmined := signedTx(t, alice, bob.AccountID, Coin, 2)
 	missingTx(t, re, unmined.ID())
 	if _, _, _, err := re.TxByID("lh"); !errors.Is(err, ErrUnknownTx) {
 		t.Fatalf("geçersiz kimlik: %v", err)
@@ -71,9 +71,9 @@ func TestTxIndexReorg(t *testing.T) {
 	pre := prefix(t, bc, alice)
 	parent := pre[len(pre)-1]
 	// Ücretli işlem: onu taşıyan bloğun coinbase'i aynı yükseklikteki boş bloğunkinden farklıdır.
-	tx := signedTxFee(t, alice, bob.Address, Coin, MempoolMinFee, 1)
+	tx := signedTxFee(t, alice, bob.AccountID, Coin, MempoolMinFee, 1)
 
-	a1 := blockOn(t, bc, parent, miner.Address, tx)
+	a1 := blockOn(t, bc, parent, miner.AccountID, tx)
 	mustAccept(t, bc, a1)
 	if b, _, _ := mustTx(t, bc, tx.ID()); b.Hash != a1.Hash {
 		t.Fatal("işlem a1'de değil")
@@ -81,7 +81,7 @@ func TestTxIndexReorg(t *testing.T) {
 
 	// B dalı: aynı madenci, aynı yükseklik, işlemsiz → coinbase kimliği a1'inkinden farklı
 	// (a1'in coinbase'i işlem ücretini de taşır); işlem yalnızca eski dalda kalır.
-	side := extend(t, bc, parent, 2, miner.Address)
+	side := extend(t, bc, parent, 2, miner.AccountID)
 	mustAccept(t, bc, side...)
 	if tipHash(t, bc) != side[1].Hash {
 		t.Fatal("B dalı benimsenmedi")
@@ -92,9 +92,9 @@ func TestTxIndexReorg(t *testing.T) {
 	assertSameState(t, bc, replay(t, bc, with(pre, side...)...))
 
 	// C dalı: işlem yeniden kazılır; C'nin ilk bloğu B'nin ilk bloğuyla aynı coinbase'i taşır.
-	c1 := blockOn(t, bc, parent, miner.Address)
-	c2 := blockOn(t, bc, c1, miner.Address, tx)
-	c3 := blockOn(t, bc, c2, miner.Address)
+	c1 := blockOn(t, bc, parent, miner.AccountID)
+	c2 := blockOn(t, bc, c1, miner.AccountID, tx)
+	c3 := blockOn(t, bc, c2, miner.AccountID)
 	if c1.Transactions[0].ID() != side[0].Transactions[0].ID() {
 		t.Fatal("test kurgusu: c1 ve b1 coinbase'leri aynı olmalı")
 	}
@@ -118,13 +118,13 @@ func TestTxIndexFailedAndPrefixSwitch(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob, dave := newKey(t), newKey(t), newKey(t)
 	g := genesisOf(t, bc)
-	a1 := blockOn(t, bc, g, alice.Address)
+	a1 := blockOn(t, bc, g, alice.AccountID)
 	mustAccept(t, bc, a1)
 
-	b1 := blockOn(t, bc, g, dave.Address)
-	b2 := blockOn(t, bc, b1, dave.Address)
-	bad := signedTx(t, alice, bob.Address, Coin, 1) // B dalında alice'in bakiyesi yok
-	b3 := blockOn(t, bc, b2, dave.Address, bad)
+	b1 := blockOn(t, bc, g, dave.AccountID)
+	b2 := blockOn(t, bc, b1, dave.AccountID)
+	bad := signedTx(t, alice, bob.AccountID, Coin, 1) // B dalında alice'in bakiyesi yok
+	b3 := blockOn(t, bc, b2, dave.AccountID, bad)
 	bc.mu.Lock()
 	for _, b := range []*Block{b1, b2, b3} {
 		storeOnly(t, bc, b)
@@ -142,7 +142,7 @@ func TestTxIndexFailedAndPrefixSwitch(t *testing.T) {
 
 	// Uçtan az iş taşıyan geçersiz dal: geçiş yok, indeks aynı kalır.
 	before := chainDump(t, bc)
-	c1 := blockOn(t, bc, g, dave.Address, signedTx(t, bob, alice.Address, Coin, 1)) // bob'un parası yok
+	c1 := blockOn(t, bc, g, dave.AccountID, signedTx(t, bob, alice.AccountID, Coin, 1)) // bob'un parası yok
 	bc.mu.Lock()
 	storeOnly(t, bc, c1)
 	err = bc.activateLocked(bc.index[c1.Hash])
@@ -165,7 +165,7 @@ func TestTxIndexFailedAndPrefixSwitch(t *testing.T) {
 // olarak raporlanır, "bulunamadı" diye gizlenmez.
 func TestTxIndexCorruptEntries(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	b1, err := bc.AddBlock(nil, miner)
 	if err != nil {
 		t.Fatal(err)

@@ -26,7 +26,7 @@ func TestChainAcrossPowEpochs(t *testing.T) {
 	if e < 2 || e > 16 {
 		t.Fatalf("dönem %d blok; test iki sınırı kısa bir zincirle geçecek biçimde yazıldı", e)
 	}
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	last := 2*e + 1
 	for h := int64(1); h <= last; h++ {
 		b, err := src.AddBlock(nil, miner)

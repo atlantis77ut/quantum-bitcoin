@@ -50,7 +50,7 @@ func TestBlockTxIDsCache(t *testing.T) {
 	fund(t, bc, alice, 1)
 	m := NewMempool(bc)
 	for nonce := uint64(1); nonce <= 3; nonce++ {
-		mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, nonce))
+		mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, nonce))
 	}
 	blk := mineFromPool(t, bc, m)
 	if len(blk.Transactions) != 4 {

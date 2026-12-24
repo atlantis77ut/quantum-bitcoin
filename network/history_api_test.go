@@ -60,7 +60,7 @@ func TestHistoryEndpoint(t *testing.T) {
 		return rec.Code, got
 	}
 
-	code, got := get("/history?address=" + from.Address + "&limit=1")
+	code, got := get("/history?address=" + from.AccountID + "&limit=1")
 	if code != http.StatusOK || len(got.Transactions) != 1 || got.TipHash != blk.Hash || got.TipHeight != blk.Index {
 		t.Fatalf("ilk sayfa = %d %+v", code, got)
 	}
@@ -70,14 +70,14 @@ func TestHistoryEndpoint(t *testing.T) {
 		got.Next != core.FormatAddrCursor(blk.Index, 1) {
 		t.Fatalf("giden kayıt %+v, next %q", out, got.Next)
 	}
-	code, got = get("/history?address=" + from.Address + "&limit=1&before=" + got.Next)
+	code, got = get("/history?address=" + from.AccountID + "&limit=1&before=" + got.Next)
 	if code != http.StatusOK || len(got.Transactions) != 1 || got.Next != "" ||
 		!got.Transactions[0].Coinbase || got.Transactions[0].Height != 1 || got.Transactions[0].Direction != "in" {
 		t.Fatalf("ikinci sayfa = %d %+v", code, got)
 	}
 	code, got = get("/history?address=" + tx.Receiver)
 	if code != http.StatusOK || len(got.Transactions) != 1 || got.Transactions[0].Direction != "in" ||
-		got.Transactions[0].Fee != 0 || got.Transactions[0].Counterparty != from.Address {
+		got.Transactions[0].Fee != 0 || got.Transactions[0].Counterparty != from.AccountID {
 		t.Fatalf("alıcı = %d %+v", code, got)
 	}
 
@@ -87,17 +87,17 @@ func TestHistoryEndpoint(t *testing.T) {
 	}{
 		{"/history", http.StatusBadRequest},
 		{"/history?address=lh", http.StatusBadRequest},
-		{"/history?address=" + from.Address + "&limit=0", http.StatusBadRequest},
-		{"/history?address=" + from.Address + "&limit=201", http.StatusBadRequest},
-		{"/history?address=" + from.Address + "&before=x", http.StatusBadRequest},
-		{"/history?address=" + from.Address + "&before=5", http.StatusBadRequest},
+		{"/history?address=" + from.AccountID + "&limit=0", http.StatusBadRequest},
+		{"/history?address=" + from.AccountID + "&limit=201", http.StatusBadRequest},
+		{"/history?address=" + from.AccountID + "&before=x", http.StatusBadRequest},
+		{"/history?address=" + from.AccountID + "&before=5", http.StatusBadRequest},
 	} {
 		if code, _ := get(c.url); code != c.code {
 			t.Errorf("%s = %d, beklenen %d", c.url, code, c.code)
 		}
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/history?address="+from.Address, nil))
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/history?address="+from.AccountID, nil))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST = %d", rec.Code)
 	}

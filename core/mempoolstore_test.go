@@ -72,9 +72,9 @@ func fundedPool(t *testing.T, bc *Blockchain) (*Mempool, *crypto.KeyPair, []Tran
 	fund(t, bc, bob, 1)
 	var txs []Transaction
 	for n := uint64(1); n <= 3; n++ {
-		txs = append(txs, mpTx(t, bc, alice, carol.Address, Coin, MempoolMinFee+int64(n), n))
+		txs = append(txs, mpTx(t, bc, alice, carol.AccountID, Coin, MempoolMinFee+int64(n), n))
 	}
-	txs = append(txs, mpTx(t, bc, bob, carol.Address, Coin, 5*MempoolMinFee, 1))
+	txs = append(txs, mpTx(t, bc, bob, carol.AccountID, Coin, 5*MempoolMinFee, 1))
 	for _, tx := range txs {
 		mustAdd(t, m, tx)
 	}
@@ -131,7 +131,7 @@ func TestMempoolLoadSkipsConfirmed(t *testing.T) {
 	if _, err := m.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bc.AddBlock([]Transaction{txs[0]}, newKey(t).Address); err != nil {
+	if _, err := bc.AddBlock([]Transaction{txs[0]}, newKey(t).AccountID); err != nil {
 		t.Fatal(err)
 	}
 	_, m2 := reopen(t, bc, dir, 1_900_100_000)
@@ -150,13 +150,13 @@ func TestMempoolLoadKeepsInsideMargin(t *testing.T) {
 	alice := newKey(t)
 	fund(t, bc, alice, 1)
 	tip := tipBlock(t, bc).Index
-	tx := mpTxExp(t, alice, newKey(t).Address, Coin, MempoolMinFee, 1, tip+MempoolExpiryMargin)
+	tx := mpTxExp(t, alice, newKey(t).AccountID, Coin, MempoolMinFee, 1, tip+MempoolExpiryMargin)
 	mustAdd(t, m, tx)
 	if _, err := m.Save(); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ { // marjın içine düşer, süresi dolmaz
-		if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+		if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -208,7 +208,7 @@ func TestMempoolSaveConcurrentWithAdd(t *testing.T) {
 	fund(t, bc, alice, 1)
 	txs := make([]Transaction, 10)
 	for i := range txs {
-		txs[i] = mpTx(t, bc, alice, newKey(t).Address, Coin/100, MempoolMinFee, uint64(i+1))
+		txs[i] = mpTx(t, bc, alice, newKey(t).AccountID, Coin/100, MempoolMinFee, uint64(i+1))
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)

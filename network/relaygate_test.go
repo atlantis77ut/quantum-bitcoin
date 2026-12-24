@@ -95,7 +95,7 @@ func TestRelayGateFlush(t *testing.T) {
 	bc := newChain(t)
 	alice := fundKey(t, bc)
 	ps := NewP2PServer("127.0.0.1:0", bc)
-	p, err := ps.Mempool.Policy(alice.Address)
+	p, err := ps.Mempool.Policy(alice.AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}

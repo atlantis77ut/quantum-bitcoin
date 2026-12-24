@@ -69,7 +69,7 @@ func TestBlockEndpoint(t *testing.T) {
 			t.Fatalf("işlem %d: sıra %d, kimlik %s", i, tx.Index, tx.TxID)
 		}
 	}
-	if !p.Transactions[0].IsCoinbase || p.Transactions[1].Sender != from.Address {
+	if !p.Transactions[0].IsCoinbase || p.Transactions[1].Sender != from.AccountID {
 		t.Fatalf("işlem sırası beklenmiyor: %+v", p.Transactions[0].Transaction)
 	}
 

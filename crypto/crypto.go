@@ -43,7 +43,7 @@ var (
 type KeyPair struct {
 	PublicKey []byte
 	SecretKey []byte
-	Address   string
+	AccountID string
 }
 
 // AddressFromPublicKey açık anahtardan adres türetir: "QBTC" + hex(SHA-256(pk)[:20]).
@@ -82,7 +82,7 @@ func GenerateQuantumKeys() (*KeyPair, error) {
 	return &KeyPair{
 		PublicKey: append([]byte(nil), pubKey...),
 		SecretKey: append([]byte(nil), secret...),
-		Address:   AddressFromPublicKey(pubKey),
+		AccountID: AddressFromPublicKey(pubKey),
 	}, nil
 }
 

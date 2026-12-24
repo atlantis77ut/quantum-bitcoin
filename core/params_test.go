@@ -188,7 +188,7 @@ func TestTransactionKAT(t *testing.T) {
 // İmza ağa ve genesis'e bağlıdır: başka ağın veya eski alan etiketlerinin imzası geçersizdir.
 func TestSignatureBoundToNetwork(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
-	tx := Transaction{Receiver: bob.Address, Amount: Coin, Fee: 7, ExpiryHeight: testExpiry, Nonce: 1}
+	tx := Transaction{Receiver: bob.AccountID, Amount: Coin, Fee: 7, ExpiryHeight: testExpiry, Nonce: 1}
 	if err := tx.Sign(alice, TestnetParams); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestNetworkWithoutGenesisRefused(t *testing.T) {
 		if _, err := NewGenesisBlock(p); !errors.Is(err, ErrNoGenesis) {
 			t.Fatalf("NewGenesisBlock: %v", err)
 		}
-		tx := Transaction{Receiver: bob.Address, Amount: Coin, ExpiryHeight: testExpiry, Nonce: 1}
+		tx := Transaction{Receiver: bob.AccountID, Amount: Coin, ExpiryHeight: testExpiry, Nonce: 1}
 		if err := tx.Sign(alice, p); !errors.Is(err, ErrNoGenesis) {
 			t.Fatalf("Sign: %v", err)
 		}

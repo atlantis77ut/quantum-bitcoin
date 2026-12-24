@@ -18,7 +18,7 @@ func futureBlock(t *testing.T, bc *Blockchain, ahead int64, txs ...Transaction) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := append([]Transaction{coinbaseWithFees(newKey(t).Address, txs...)}, txs...)
+	all := append([]Transaction{coinbaseWithFees(newKey(t).AccountID, txs...)}, txs...)
 	b := &Block{Index: prev.Index + 1, Timestamp: bc.now() + ahead, Transactions: all, PrevHash: prev.Hash}
 	mineAt(t, bc, b)
 	return b
@@ -37,7 +37,7 @@ func TestFutureBlockRejectedBeforeSignatures(t *testing.T) {
 	clock := fixedClock(bc, 1_900_000_000)
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
-	bad := signedTx(t, alice, bob.Address, Coin, 1)
+	bad := signedTx(t, alice, bob.AccountID, Coin, 1)
 	bad.Amount++ // imza artık geçersiz
 
 	b := futureBlock(t, bc, MaxFutureDrift+1, bad)

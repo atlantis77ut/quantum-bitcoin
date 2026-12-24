@@ -97,7 +97,7 @@ func TestRetryBehindAutomatic(t *testing.T) {
 	bc := newTestChain(t)
 	side, m1, saved := corruptSide(t, bc, 4)
 	g := genesisOf(t, bc)
-	other := extend(t, bc, g, 2, newKey(t).Address) // ikinci başarısız dal: uçtan ağır, kayıttan hafif
+	other := extend(t, bc, g, 2, newKey(t).AccountID) // ikinci başarısız dal: uçtan ağır, kayıttan hafif
 	mustAccept(t, bc, other[0])
 	rewriteBody(t, bc, other[0].Hash, func(b *Block) { b.Transactions[0].Amount++ })
 	clock := bc.now()

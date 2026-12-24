@@ -52,7 +52,7 @@ func fund(t *testing.T, bc *Blockchain, kp *crypto.KeyPair, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
 		requireFirstEpoch(t, bc)
-		if _, err := bc.AddBlock(nil, kp.Address); err != nil {
+		if _, err := bc.AddBlock(nil, kp.AccountID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -63,7 +63,7 @@ func fund(t *testing.T, bc *Blockchain, kp *crypto.KeyPair, n int) {
 // kadarki bütün coinbase'ler harcanabilir olur.
 func mature(t *testing.T, bc *Blockchain) {
 	t.Helper()
-	burn := newKey(t).Address
+	burn := newKey(t).AccountID
 	for i := int64(0); i < bc.params.CoinbaseMaturity; i++ {
 		requireFirstEpoch(t, bc)
 		if _, err := bc.AddBlock(nil, burn); err != nil {

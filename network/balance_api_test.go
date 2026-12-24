@@ -77,7 +77,7 @@ func TestBalanceEndpointImmatureAndPending(t *testing.T) {
 	if _, err := ps.Mempool.Add(tx); err != nil {
 		t.Fatal(err)
 	}
-	got = getBalance(t, h, from.Address)
+	got = getBalance(t, h, from.AccountID)
 	if got.PendingOutgoing == nil || *got.PendingOutgoing != 7+tx.Fee ||
 		got.Spendable == nil || *got.Spendable != got.Balance-7-tx.Fee || got.Immature != 0 {
 		t.Fatalf("gönderen: %+v", got)

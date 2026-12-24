@@ -16,7 +16,7 @@ var errDiskFull = errors.New("disk dolu (test)")
 func TestStoreWriteFaultIsLocal(t *testing.T) {
 	bc := newTestChain(t)
 	g := genesisOf(t, bc)
-	b := blockOn(t, bc, g, newKey(t).Address)
+	b := blockOn(t, bc, g, newKey(t).AccountID)
 	bc.writeFault = func(string) error { return errDiskFull }
 	err := bc.AcceptBlock(b)
 	bc.writeFault = nil
@@ -40,9 +40,9 @@ func TestStoreWriteFaultIsLocal(t *testing.T) {
 // gelince geçiş yeniden denenir ve kayıt silinir.
 func TestActivateWriteFaultIsLocal(t *testing.T) {
 	bc := newTestChain(t)
-	m1 := blockOn(t, bc, genesisOf(t, bc), newKey(t).Address)
+	m1 := blockOn(t, bc, genesisOf(t, bc), newKey(t).AccountID)
 	mustAccept(t, bc, m1)
-	b := blockOn(t, bc, m1, newKey(t).Address)
+	b := blockOn(t, bc, m1, newKey(t).AccountID)
 	bc.writeFault = func(op string) error {
 		if op == opChainUpdate {
 			return errDiskFull
@@ -163,7 +163,7 @@ func TestDBEmptyScanError(t *testing.T) {
 // yolunda da eksik veri hatasıdır.
 func TestOtherReadErrorsAreLocal(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	b1, err := bc.AddBlock(nil, miner)
 	if err != nil {
 		t.Fatal(err)

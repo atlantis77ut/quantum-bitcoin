@@ -84,8 +84,8 @@ func indexLen(bc *Blockchain) int {
 func forked(t *testing.T, n, m int) (dst, src *Blockchain) {
 	t.Helper()
 	dst, src = newTestChain(t), newTestChain(t)
-	mine(t, dst, n, newKey(t).Address)
-	mine(t, src, m, newKey(t).Address)
+	mine(t, dst, n, newKey(t).AccountID)
+	mine(t, src, m, newKey(t).AccountID)
 	return dst, src
 }
 
@@ -147,7 +147,7 @@ func TestPresyncSpamBounded(t *testing.T) {
 func TestPresyncRejectsSubstitution(t *testing.T) {
 	dst, a := forked(t, 25, 30)
 	b := newTestChain(t)
-	mine(t, b, 30, newKey(t).Address)
+	mine(t, b, 30, newKey(t).AccountID)
 	p := presyncFrom(t, dst, a)
 	if !p.Done() {
 		t.Fatal("ön-senkronizasyon tamamlanmadı")
@@ -168,7 +168,7 @@ func TestPresyncProofRevokedWhenTipAdvances(t *testing.T) {
 	if !p.Done() {
 		t.Fatal("ön-senkronizasyon tamamlanmadı")
 	}
-	mine(t, dst, 2, newKey(t).Address) // uç 27 blok: ön-senkronizasyonun işini (26) geçti
+	mine(t, dst, 2, newKey(t).AccountID) // uç 27 blok: ön-senkronizasyonun işini (26) geçti
 	s := dst.NewProvenSync(p, testWindow)
 	if _, err := s.Add(src.HeadersAfter(dst.Locator(), testBatch)); err != nil {
 		t.Fatal(err)

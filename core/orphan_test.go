@@ -16,7 +16,7 @@ func TestMempoolCheckOrphan(t *testing.T) {
 	tip := tipBlock(t, bc).Index
 	exp := tip + bc.params.DefaultTxLifetime()
 
-	gap := mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 3, exp)
+	gap := mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 3, exp)
 	if _, err := m.Add(gap); !errors.Is(err, ErrNonceGap) {
 		t.Fatalf("Add: %v, beklenen ErrNonceGap", err)
 	}
@@ -32,14 +32,14 @@ func TestMempoolCheckOrphan(t *testing.T) {
 		want error
 	}{
 		{"sahte imza", badSig, ErrBadSignature},
-		{"fonsuz gönderen", mpTxExp(t, carol, bob.Address, Coin, MempoolMinFee, 3, exp), ErrInsufficientBal},
-		{"tutar + ücret taşar", mpTxExp(t, alice, bob.Address, math.MaxInt64, MempoolMinFee, 3, exp), ErrInsufficientBal},
-		{"düşük ücret", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee-1, 3, exp), ErrFeeTooLow},
-		{"gönderen sınırının ötesi", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, MempoolMaxPerSender+1, exp), ErrNonceGap},
-		{"onaylı nonce", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 0, exp), ErrBadNonce},
-		{"sıradaki nonce", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 1, exp), ErrNotOrphan},
-		{"süre K'nin altında", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 3, tip+MempoolExpiryMargin-1), ErrExpiryTooSoon},
-		{"süre ufkun ötesinde", mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 3, tip+bc.params.MaxTxLifetime()+1), ErrExpiryTooFar},
+		{"fonsuz gönderen", mpTxExp(t, carol, bob.AccountID, Coin, MempoolMinFee, 3, exp), ErrInsufficientBal},
+		{"tutar + ücret taşar", mpTxExp(t, alice, bob.AccountID, math.MaxInt64, MempoolMinFee, 3, exp), ErrInsufficientBal},
+		{"düşük ücret", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee-1, 3, exp), ErrFeeTooLow},
+		{"gönderen sınırının ötesi", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, MempoolMaxPerSender+1, exp), ErrNonceGap},
+		{"onaylı nonce", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 0, exp), ErrBadNonce},
+		{"sıradaki nonce", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 1, exp), ErrNotOrphan},
+		{"süre K'nin altında", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 3, tip+MempoolExpiryMargin-1), ErrExpiryTooSoon},
+		{"süre ufkun ötesinde", mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 3, tip+bc.params.MaxTxLifetime()+1), ErrExpiryTooFar},
 	} {
 		if err := m.CheckOrphan(c.tx); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, beklenen %v", c.name, err, c.want)
@@ -48,8 +48,8 @@ func TestMempoolCheckOrphan(t *testing.T) {
 
 	// Öncüller havuza girince işlem artık yetim değildir; sınır havuzdaki zincire göre değil
 	// onaylı nonce'a göredir.
-	mustAdd(t, m, mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 1, exp))
-	mustAdd(t, m, mpTxExp(t, alice, bob.Address, Coin, MempoolMinFee, 2, exp))
+	mustAdd(t, m, mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 1, exp))
+	mustAdd(t, m, mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 2, exp))
 	if err := m.CheckOrphan(gap); !errors.Is(err, ErrNotOrphan) {
 		t.Fatalf("öncüller havuzdayken: %v", err)
 	}

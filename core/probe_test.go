@@ -13,9 +13,9 @@ import (
 func TestProbeAlarmBody(t *testing.T) {
 	bc := newTestChain(t)
 	g := genesisOf(t, bc)
-	m1 := blockOn(t, bc, g, newKey(t).Address)
+	m1 := blockOn(t, bc, g, newKey(t).AccountID)
 	mustAccept(t, bc, m1)
-	side := extend(t, bc, g, 6, newKey(t).Address) // s1-s2 sağlam, s3 bozulacak
+	side := extend(t, bc, g, 6, newKey(t).AccountID) // s1-s2 sağlam, s3 bozulacak
 	bc.mu.Lock()
 	for _, b := range side {
 		storeOnly(t, bc, b) // zincire geçmeden saklanır

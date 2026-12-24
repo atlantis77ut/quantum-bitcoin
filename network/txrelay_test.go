@@ -16,7 +16,7 @@ func fundKey(t *testing.T, bc *core.Blockchain) *crypto.KeyPair {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bc.AddBlock(nil, kp.Address); err != nil {
+	if _, err := bc.AddBlock(nil, kp.AccountID); err != nil {
 		t.Fatal(err)
 	}
 	mineN(t, bc, int(core.RegtestParams.CoinbaseMaturity))
@@ -26,7 +26,7 @@ func fundKey(t *testing.T, bc *core.Blockchain) *crypto.KeyPair {
 // policyTx havuz politikasına uygun, sıradaki nonce'lu imzalı bir işlemdir.
 func policyTx(t *testing.T, m *core.Mempool, from *crypto.KeyPair, amount int64) core.Transaction {
 	t.Helper()
-	p, err := m.Policy(from.Address)
+	p, err := m.Policy(from.AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}

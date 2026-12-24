@@ -87,7 +87,7 @@ func TestMerkleRootProperties(t *testing.T) {
 	alice, bob := newKey(t), newKey(t)
 	txs := make([]Transaction, 5)
 	for i := range txs {
-		txs[i] = signedTx(t, alice, bob.Address, int64(i+1), uint64(i+1))
+		txs[i] = signedTx(t, alice, bob.AccountID, int64(i+1), uint64(i+1))
 	}
 	seen := map[[32]byte]int{}
 	for n := 1; n <= len(txs); n++ {
@@ -127,8 +127,8 @@ func TestEveryFieldIsCommitted(t *testing.T) {
 	base := &Block{Version: BlockVersion, Index: 7, Timestamp: 1000, Bits: 0x1f00ffff, Nonce: 3,
 		PrevHash: strings.Repeat("11", 32),
 		Transactions: []Transaction{
-			{Sender: CoinbaseSender, Receiver: bob.Address, Amount: testReward, Nonce: 7, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)},
-			signedTxFee(t, alice, bob.Address, Coin, 5, 1),
+			{Sender: CoinbaseSender, Receiver: bob.AccountID, Amount: testReward, Nonce: 7, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)},
+			signedTxFee(t, alice, bob.AccountID, Coin, 5, 1),
 		}}
 	base.MerkleRoot = base.ComputeMerkleRoot()
 	h0 := base.CalculateHash()
@@ -152,8 +152,8 @@ func TestEveryFieldIsCommitted(t *testing.T) {
 
 	r0 := base.ComputeMerkleRoot()
 	txMut := map[string]func(tx *Transaction){
-		"Sender":       func(tx *Transaction) { tx.Sender = bob.Address },
-		"Receiver":     func(tx *Transaction) { tx.Receiver = alice.Address },
+		"Sender":       func(tx *Transaction) { tx.Sender = bob.AccountID },
+		"Receiver":     func(tx *Transaction) { tx.Receiver = alice.AccountID },
 		"Amount":       func(tx *Transaction) { tx.Amount++ },
 		"Fee":          func(tx *Transaction) { tx.Fee++ },
 		"ExpiryHeight": func(tx *Transaction) { tx.ExpiryHeight++ },
@@ -230,9 +230,9 @@ func TestBodyErrorIsCached(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
 	tx.Signature = flipFirst(tx.Signature)
-	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx}) // kök bozuk imzayı kapsıyor
+	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx}) // kök bozuk imzayı kapsıyor
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("ilk ret: %v", err)
 	}
@@ -247,9 +247,9 @@ func TestWrongParentRejectedBeforeSignatures(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob := newKey(t), newKey(t)
 	fund(t, bc, alice, 1)
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
 	tx.Signature = flipFirst(tx.Signature)
-	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.Address), tx})
+	b := craftBlock(t, bc, []Transaction{coinbaseTo(bob.AccountID), tx})
 	b.PrevHash = strings.Repeat("ab", 32)
 	mineAt(t, bc, b)
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrBadPrevHash) {

@@ -69,7 +69,7 @@ func syncLimited(t *testing.T, dst, src *Blockchain, batch, limit int) error {
 func TestHeaderSyncCatchesUp(t *testing.T) {
 	a := newTestChain(t)
 	b := peerChain(t, a)
-	mine(t, b, 25, newKey(t).Address)
+	mine(t, b, 25, newKey(t).AccountID)
 	if err := syncFrom(t, a, b, 7); err != nil { // birden çok başlık yanıtı
 		t.Fatal(err)
 	}
@@ -87,8 +87,8 @@ func TestHeaderSyncCatchesUp(t *testing.T) {
 func TestHeaderSyncAdoptsDeepFork(t *testing.T) {
 	a := newTestChain(t)
 	b := peerChain(t, a)
-	mine(t, a, MaxSideForkDepth+2, newKey(t).Address)
-	mine(t, b, MaxSideForkDepth+4, newKey(t).Address)
+	mine(t, a, MaxSideForkDepth+2, newKey(t).AccountID)
+	mine(t, b, MaxSideForkDepth+4, newKey(t).AccountID)
 
 	first, err := b.BlockByHash(b.main[1])
 	if err != nil {
@@ -113,8 +113,8 @@ func TestHeaderSyncAdoptsDeepFork(t *testing.T) {
 func TestHeaderSyncLessWorkIgnored(t *testing.T) {
 	a := newTestChain(t)
 	b := peerChain(t, a)
-	mine(t, a, 6, newKey(t).Address)
-	mine(t, b, 6, newKey(t).Address)
+	mine(t, a, 6, newKey(t).AccountID)
+	mine(t, b, 6, newKey(t).AccountID)
 	s := a.NewHeaderSync()
 	if _, err := s.Add(b.HeadersAfter(a.Locator(), MaxHeadersPerMsg)); err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestHeaderSyncLessWorkIgnored(t *testing.T) {
 func TestHeaderSyncRejects(t *testing.T) {
 	a := newTestChain(t)
 	b := peerChain(t, a)
-	mine(t, b, 5, newKey(t).Address)
+	mine(t, b, 5, newKey(t).AccountID)
 	good := b.HeadersAfter(a.Locator(), MaxHeadersPerMsg)
 
 	mut := func(f func(hs []BlockHeader)) []BlockHeader {
@@ -195,7 +195,7 @@ func TestBlockByHashOnlyIndexedBlocks(t *testing.T) {
 
 func TestLocatorAndConfirmations(t *testing.T) {
 	bc := newTestChain(t)
-	mine(t, bc, 300, newKey(t).Address)
+	mine(t, bc, 300, newKey(t).AccountID)
 	loc := bc.Locator()
 	if len(loc) > MaxLocatorHashes || loc[0] != bc.tip.Hash || loc[len(loc)-1] != bc.main[0] {
 		t.Fatalf("konum belirleyici: %d özet", len(loc))
@@ -209,7 +209,7 @@ func TestLocatorAndConfirmations(t *testing.T) {
 	if n, _ := bc.Confirmations(bc.main[1]); n != 300 {
 		t.Fatalf("ilk blok onayı %d", n)
 	}
-	side := blockOn(t, bc, bc.mustMainBlock(t, 299), newKey(t).Address)
+	side := blockOn(t, bc, bc.mustMainBlock(t, 299), newKey(t).AccountID)
 	mustAccept(t, bc, side)
 	if n, _ := bc.Confirmations(side.Hash); n != 0 {
 		t.Fatalf("yan blok onayı %d", n)
@@ -224,7 +224,7 @@ func TestLocatorAndConfirmations(t *testing.T) {
 func TestHeaderSyncLimitContinuesNextRound(t *testing.T) {
 	a := newTestChain(t)
 	b := peerChain(t, a)
-	mine(t, b, 12, newKey(t).Address)
+	mine(t, b, 12, newKey(t).AccountID)
 	for round := 0; round < 3; round++ {
 		if err := syncLimited(t, a, b, 4, 5); err != nil {
 			t.Fatalf("tur %d: %v", round, err)
@@ -248,7 +248,7 @@ func TestHeaderSyncKnownHeaderMustMatchIndex(t *testing.T) {
 	if _, err := a.NewHeaderSync().Add(loop); !errors.Is(err, ErrBadHeaders) {
 		t.Fatalf("genesis döngüsü: %v", err)
 	}
-	mine(t, a, 3, newKey(t).Address)
+	mine(t, a, 3, newKey(t).AccountID)
 	known := a.HeadersAfter([]string{g}, MaxHeadersPerMsg)
 	known[1].Index = 7 // özet aynı, yükseklik yalan
 	if _, err := a.NewHeaderSync().Add(known); !errors.Is(err, ErrBadHeaders) {

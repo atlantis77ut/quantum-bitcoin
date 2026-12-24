@@ -175,7 +175,7 @@ func TestChainFollowsSchedule(t *testing.T) {
 
 	miner := newKey(t)
 	for h := int64(1); h <= 30; h++ {
-		b, err := bc.AddBlock(nil, miner.Address)
+		b, err := bc.AddBlock(nil, miner.AccountID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -185,18 +185,18 @@ func TestChainFollowsSchedule(t *testing.T) {
 	}
 	// Harcanabilir toplam: olgunlaşmış bloklarınki (son CoinbaseMaturity blok henüz değil).
 	want, _ := SupplyAt(30-p.CoinbaseMaturity, &p)
-	if got := mustBalance(t, bc, miner.Address); got != want {
+	if got := mustBalance(t, bc, miner.AccountID); got != want {
 		t.Fatalf("olgun arz %d, beklenen %d", got, want)
 	}
 
 	// Yükseklik 31 üçüncü dönemde (ödül InitialSubsidy/4): ilk dönem ödülünü isteyen blok.
 	other := newKey(t)
-	greedy := Transaction{Sender: CoinbaseSender, Receiver: other.Address, Amount: p.InitialSubsidy, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)}
+	greedy := Transaction{Sender: CoinbaseSender, Receiver: other.AccountID, Amount: p.InitialSubsidy, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)}
 	b := craftBlock(t, bc, []Transaction{greedy})
 	if err := bc.AcceptBlock(b); !errors.Is(err, ErrBadCoinbase) {
 		t.Fatalf("eski ödül: %v", err)
 	}
-	honest := Transaction{Sender: CoinbaseSender, Receiver: other.Address, Amount: BlockSubsidy(31, &p), IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)}
+	honest := Transaction{Sender: CoinbaseSender, Receiver: other.AccountID, Amount: BlockSubsidy(31, &p), IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize)}
 	if err := bc.AcceptBlock(craftBlock(t, bc, []Transaction{honest})); err != nil {
 		t.Fatalf("doğru ödül reddedildi: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestRejectsNonPositiveHeight(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, idx := range []int64{0, -1, -1 << 40, -1 << 63} {
-		cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).Address, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize), Nonce: uint64(idx)}
+		cb := Transaction{Sender: CoinbaseSender, Receiver: newKey(t).AccountID, IsCoinbase: true, Commitment: make([]byte, CoinbaseCommitmentSize), Nonce: uint64(idx)}
 		b := &Block{Version: BlockVersion, Index: idx, Timestamp: bc.now(), Transactions: []Transaction{cb}, PrevHash: tip.Hash, Bits: bits}
 		b.MerkleRoot = b.ComputeMerkleRoot()
 		// Negatif yüksekliğin tablo tohumu yoktur: kazıcı (MineBlock) böyle bir bloğu kazamaz. Test

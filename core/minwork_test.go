@@ -38,7 +38,7 @@ func chainWithMinWork(t *testing.T, w *big.Int) *Blockchain {
 // zincir, tek tek eşiğin altındaki ilk blokları dahil, uçtan uca benimsenir.
 func TestMinChainWorkGatesSync(t *testing.T) {
 	src := newTestChain(t)
-	mine(t, src, 10, newKey(t).Address)
+	mine(t, src, 10, newKey(t).AccountID)
 
 	high := chainWithMinWork(t, new(big.Int).Add(mainAt(t, src, 10).work, big.NewInt(1)))
 	if !high.BelowMinChainWork() {
@@ -72,7 +72,7 @@ func TestMinChainWorkGatesSync(t *testing.T) {
 // senkronizasyon yoluna bırakılır.
 func TestRelayBelowMinWork(t *testing.T) {
 	src := newTestChain(t)
-	mine(t, src, 3, newKey(t).Address)
+	mine(t, src, 3, newKey(t).AccountID)
 	block := func(h int64) *Block {
 		b, err := src.BlockByHash(mainAt(t, src, h).Hash)
 		if err != nil {

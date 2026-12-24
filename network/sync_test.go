@@ -44,7 +44,7 @@ func mineN(t *testing.T, bc *core.Blockchain, n int) {
 		t.Fatal(err)
 	}
 	for i := 0; i < n; i++ {
-		if _, err := bc.AddBlock(nil, kp.Address); err != nil {
+		if _, err := bc.AddBlock(nil, kp.AccountID); err != nil {
 			t.Fatal(err)
 		}
 	}

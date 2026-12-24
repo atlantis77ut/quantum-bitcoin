@@ -13,8 +13,8 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 	if len(kp.PublicKey) != PublicKeySize || len(kp.SecretKey) != SecretKeySize {
 		t.Fatalf("anahtar boyutları beklenmedik: pk=%d sk=%d", len(kp.PublicKey), len(kp.SecretKey))
 	}
-	if kp.Address != AddressFromPublicKey(kp.PublicKey) || !IsValidAddress(kp.Address) {
-		t.Fatalf("adres hatalı: %s", kp.Address)
+	if kp.AccountID != AddressFromPublicKey(kp.PublicKey) || !IsValidAddress(kp.AccountID) {
+		t.Fatalf("adres hatalı: %s", kp.AccountID)
 	}
 
 	msg := []byte("transfer 10 QBTC")

@@ -11,7 +11,7 @@ import (
 // artmaz); onay sayısı önbellekten değil indeksten gelir.
 func TestBlockCacheServesAPIReads(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	b1, err := bc.AddBlock(nil, miner)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestBlockCacheEviction(t *testing.T) {
 // Anahtarı ile özeti tutmayan kayıt bozuk durum olarak reddedilir ve önbelleğe girmez.
 func TestBlockCacheRejectsMismatchedHash(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	b1, err := bc.AddBlock(nil, miner)
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestLoadedBlockVerified(t *testing.T) {
 	if b, err := bc.Reads(nil).LatestBlock(); err != nil || b.Index != 0 { // yalnız genesis
 		t.Fatalf("genesis okunamadı: %v", err)
 	}
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	var blocks []*Block
 	for range 5 {
 		b, err := bc.AddBlock(nil, miner)
@@ -180,10 +180,10 @@ func TestBlockCacheChargesDecodedSize(t *testing.T) {
 	fund(t, bc, alice, 1)
 	m := NewMempool(bc)
 	for nonce := uint64(1); nonce <= 3; nonce++ {
-		mustAdd(t, m, mpTx(t, bc, alice, bob.Address, Coin, MempoolMinFee, nonce))
+		mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, Coin, MempoolMinFee, nonce))
 	}
 	signed := mineFromPool(t, bc, m)
-	plain, err := bc.AddBlock(nil, newKey(t).Address)
+	plain, err := bc.AddBlock(nil, newKey(t).AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}

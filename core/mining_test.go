@@ -18,7 +18,7 @@ func TestMineDoesNotHoldLock(t *testing.T) {
 		}
 		bc.mu.Unlock()
 	}
-	if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+	if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 		t.Fatal(err)
 	}
 	if calls == 0 {
@@ -33,7 +33,7 @@ func TestMineRefreshesTimestamp(t *testing.T) {
 	clock := fixedClock(bc, 1_900_000_000)
 	bc.mineChunk = 1
 	for attempt := 0; attempt < 50; attempt++ {
-		tmpl, err := bc.NewTemplate(nil, newKey(t).Address)
+		tmpl, err := bc.NewTemplate(nil, newKey(t).AccountID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func TestMineRefreshesTimestamp(t *testing.T) {
 // Kazım sürerken uç değişirse şablon eskir: kazım durur, eskimiş blok teslim edilemez.
 func TestMineStaleTemplate(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	old, err := bc.NewTemplate(nil, miner)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestMineStaleTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bc.AddBlock(nil, newKey(t).Address); err != nil {
+	if _, err := bc.AddBlock(nil, newKey(t).AccountID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bc.Mine(old, nil); !errors.Is(err, ErrStaleTemplate) {
@@ -83,7 +83,7 @@ func TestMineStaleTemplate(t *testing.T) {
 // Durdurma kanalı kapandıysa kazım hemen biter.
 func TestMineStops(t *testing.T) {
 	bc := newTestChain(t)
-	tmpl, err := bc.NewTemplate(nil, newKey(t).Address)
+	tmpl, err := bc.NewTemplate(nil, newKey(t).AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}

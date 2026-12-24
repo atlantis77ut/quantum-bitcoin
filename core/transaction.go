@@ -157,7 +157,7 @@ func (tx *Transaction) Sign(kp *crypto.KeyPair, p *Params) error {
 	if err != nil {
 		return err
 	}
-	tx.Sender = kp.Address
+	tx.Sender = kp.AccountID
 	tx.PublicKey = append([]byte(nil), kp.PublicKey...)
 	sig, err := crypto.Sign(kp.SecretKey, tx.SigningBytes(domain))
 	if err != nil {

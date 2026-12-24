@@ -116,7 +116,7 @@ func TestOldBlockReadsTxEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := bc.AddBlock(nil, kp.Address) // blok kabulü önbelleğe koymaz
+	old, err := bc.AddBlock(nil, kp.AccountID) // blok kabulü önbelleğe koymaz
 	if err != nil {
 		t.Fatal(err)
 	}

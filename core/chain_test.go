@@ -55,8 +55,8 @@ func extend(t *testing.T, bc *Blockchain, parent *Block, n int, miner string) []
 // kazıp kabul eder: kp'nin ödülü harcanabilir olur. Bloklar replay için döndürülür.
 func prefix(t *testing.T, bc *Blockchain, kp *crypto.KeyPair) []*Block {
 	t.Helper()
-	first := blockOn(t, bc, genesisOf(t, bc), kp.Address)
-	blocks := append([]*Block{first}, extend(t, bc, first, int(bc.params.CoinbaseMaturity), newKey(t).Address)...)
+	first := blockOn(t, bc, genesisOf(t, bc), kp.AccountID)
+	blocks := append([]*Block{first}, extend(t, bc, first, int(bc.params.CoinbaseMaturity), newKey(t).AccountID)...)
 	mustAccept(t, bc, blocks...)
 	return blocks
 }
@@ -161,15 +161,15 @@ func TestReorgMatchesReplay(t *testing.T) {
 	alice, bob, carol, dave := newKey(t), newKey(t), newKey(t), newKey(t)
 	pre := prefix(t, bc, alice)
 
-	a1 := blockOn(t, bc, pre[len(pre)-1], alice.Address)
+	a1 := blockOn(t, bc, pre[len(pre)-1], alice.AccountID)
 	mustAccept(t, bc, a1)
-	a2 := blockOn(t, bc, a1, alice.Address, signedTxFee(t, alice, bob.Address, 2*Coin, 1, 1))
-	a3 := blockOn(t, bc, a2, carol.Address)
+	a2 := blockOn(t, bc, a1, alice.AccountID, signedTxFee(t, alice, bob.AccountID, 2*Coin, 1, 1))
+	a3 := blockOn(t, bc, a2, carol.AccountID)
 	mustAccept(t, bc, a2, a3)
 
-	b2 := blockOn(t, bc, a1, dave.Address, signedTx(t, alice, dave.Address, 3*Coin, 1))
-	b3 := blockOn(t, bc, b2, dave.Address)
-	b4 := blockOn(t, bc, b3, dave.Address)
+	b2 := blockOn(t, bc, a1, dave.AccountID, signedTx(t, alice, dave.AccountID, 3*Coin, 1))
+	b3 := blockOn(t, bc, b2, dave.AccountID)
+	b4 := blockOn(t, bc, b3, dave.AccountID)
 	mustAccept(t, bc, b2)
 	if tipHash(t, bc) != a3.Hash {
 		t.Fatal("daha az iş taşıyan yan blok uca geçti")
@@ -186,11 +186,11 @@ func TestReorgMatchesReplay(t *testing.T) {
 	if tipHash(t, bc) != b4.Hash {
 		t.Fatal("daha çok iş taşıyan zincire geçilmedi")
 	}
-	if !absent(t, bc, prefixBalance+bob.Address) || !absent(t, bc, prefixBalance+carol.Address) {
+	if !absent(t, bc, prefixBalance+bob.AccountID) || !absent(t, bc, prefixBalance+carol.AccountID) {
 		t.Fatal("kaybeden dalda görünen adres reorg sonrası durumda kaldı")
 	}
 	// dave'in coinbase'leri henüz olgunlaşmadı; yalnızca aldığı işlem harcanabilir.
-	if n, _ := bc.GetNonce(alice.Address); n != 1 || mustBalance(t, bc, dave.Address) != 3*Coin {
+	if n, _ := bc.GetNonce(alice.AccountID); n != 1 || mustBalance(t, bc, dave.AccountID) != 3*Coin {
 		t.Fatalf("kazanan dal doğru uygulanmadı (nonce %d)", n)
 	}
 	assertSameState(t, bc, replay(t, bc, with(pre, a1, b2, b3, b4)...))
@@ -199,14 +199,14 @@ func TestReorgMatchesReplay(t *testing.T) {
 	}
 
 	// Geri dönüş: A uzar ve yeniden kazanır.
-	a4 := blockOn(t, bc, a3, carol.Address)
-	a5 := blockOn(t, bc, a4, carol.Address)
+	a4 := blockOn(t, bc, a3, carol.AccountID)
+	a5 := blockOn(t, bc, a4, carol.AccountID)
 	mustAccept(t, bc, a4)
 	if tipHash(t, bc) != b4.Hash {
 		t.Fatal("eşit işte uç değişti")
 	}
 	mustAccept(t, bc, a5)
-	if tipHash(t, bc) != a5.Hash || !absent(t, bc, prefixBalance+dave.Address) {
+	if tipHash(t, bc) != a5.Hash || !absent(t, bc, prefixBalance+dave.AccountID) {
 		t.Fatal("A'ya geri dönülmedi ya da B'nin izi kaldı")
 	}
 	want := replay(t, bc, with(pre, a1, a2, a3, a4, a5)...)
@@ -226,11 +226,11 @@ func TestReorgMatchesReplay(t *testing.T) {
 	if len(bc2.index) != nIndex || bc2.index[b4.Hash].Status != statusValid || bc2.isMain(bc2.index[b4.Hash]) {
 		t.Fatal("indeks yeniden açılışta korunmadı")
 	}
-	if e := bc2.index[a1.Hash]; e.CbTo != alice.Address || e.CbValue != BlockSubsidy(a1.Index, bc2.params) {
+	if e := bc2.index[a1.Hash]; e.CbTo != alice.AccountID || e.CbValue != BlockSubsidy(a1.Index, bc2.params) {
 		t.Fatalf("coinbase bilgisi yeniden açılışta korunmadı: %+v", e)
 	}
 	// Yeniden açılan düğüm zinciri uzatmaya devam edebilir.
-	mustAccept(t, bc2, blockOn(t, bc2, a5, carol.Address))
+	mustAccept(t, bc2, blockOn(t, bc2, a5, carol.AccountID))
 }
 
 // Kaybeden daldaki işlem kazanan dala yeniden alınabilir ama iki kez uygulanamaz.
@@ -239,24 +239,24 @@ func TestLosingBranchTxReincludedOnce(t *testing.T) {
 	alice, bob, carol, dave := newKey(t), newKey(t), newKey(t), newKey(t)
 	pre := prefix(t, bc, alice)
 	a1 := pre[len(pre)-1]
-	tx := signedTx(t, alice, bob.Address, Coin, 1)
-	a2 := blockOn(t, bc, a1, carol.Address, tx)
+	tx := signedTx(t, alice, bob.AccountID, Coin, 1)
+	a2 := blockOn(t, bc, a1, carol.AccountID, tx)
 	mustAccept(t, bc, a2)
 
-	b2 := blockOn(t, bc, a1, dave.Address, tx)
-	b3 := blockOn(t, bc, b2, dave.Address)
+	b2 := blockOn(t, bc, a1, dave.AccountID, tx)
+	b3 := blockOn(t, bc, b2, dave.AccountID)
 	mustAccept(t, bc, b2, b3)
 	if tipHash(t, bc) != b3.Hash {
 		t.Fatal("reorg olmadı")
 	}
-	if mustBalance(t, bc, bob.Address) != Coin || mustBalance(t, bc, alice.Address) != testReward-Coin {
+	if mustBalance(t, bc, bob.AccountID) != Coin || mustBalance(t, bc, alice.AccountID) != testReward-Coin {
 		t.Fatal("işlem kazanan dalda bir kez uygulanmadı")
 	}
-	b4 := blockOn(t, bc, b3, dave.Address, tx)
+	b4 := blockOn(t, bc, b3, dave.AccountID, tx)
 	if err := bc.AcceptBlock(b4); !errors.Is(err, ErrBadNonce) {
 		t.Fatalf("aynı işlem ikinci kez: %v, beklenen ErrBadNonce", err)
 	}
-	if tipHash(t, bc) != b3.Hash || mustBalance(t, bc, bob.Address) != Coin {
+	if tipHash(t, bc) != b3.Hash || mustBalance(t, bc, bob.AccountID) != Coin {
 		t.Fatal("tekrarlanan işlem durumu değiştirdi")
 	}
 	assertSameState(t, bc, replay(t, bc, with(pre, b2, b3)...))
@@ -269,15 +269,15 @@ func TestInvalidBlockInBranchKeepsTip(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob, carol, dave := newKey(t), newKey(t), newKey(t), newKey(t)
 	g := genesisOf(t, bc)
-	a1 := blockOn(t, bc, g, alice.Address)
-	a2 := blockOn(t, bc, a1, carol.Address)
+	a1 := blockOn(t, bc, g, alice.AccountID)
+	a2 := blockOn(t, bc, a1, carol.AccountID)
 	mustAccept(t, bc, a1, a2)
 
-	b1 := blockOn(t, bc, g, dave.Address)
-	b2 := blockOn(t, bc, b1, dave.Address)
+	b1 := blockOn(t, bc, g, dave.AccountID)
+	b2 := blockOn(t, bc, b1, dave.AccountID)
 	// B dalında alice'in bakiyesi yok: gövde geçerli, durum geçersiz.
-	b3 := blockOn(t, bc, b2, dave.Address, signedTx(t, alice, bob.Address, Coin, 1))
-	b4 := blockOn(t, bc, b3, dave.Address)
+	b3 := blockOn(t, bc, b2, dave.AccountID, signedTx(t, alice, bob.AccountID, Coin, 1))
+	b4 := blockOn(t, bc, b3, dave.AccountID)
 	mustAccept(t, bc, b1, b2)
 	if err := bc.AcceptBlock(b3); !errors.Is(err, ErrInsufficientBal) {
 		t.Fatalf("geçersiz dal bloğu: %v", err)
@@ -285,7 +285,7 @@ func TestInvalidBlockInBranchKeepsTip(t *testing.T) {
 	if tipHash(t, bc) != a2.Hash || bc.index[b3.Hash].Status != statusInvalid {
 		t.Fatal("geçersiz dal ucu değiştirdi ya da işaretlenmedi")
 	}
-	if bc.isMain(bc.index[b1.Hash]) || mustBalance(t, bc, dave.Address) != 0 {
+	if bc.isMain(bc.index[b1.Hash]) || mustBalance(t, bc, dave.AccountID) != 0 {
 		t.Fatal("başarısız geçişten durum sızdı")
 	}
 
@@ -303,7 +303,7 @@ func TestInvalidBlockInBranchKeepsTip(t *testing.T) {
 		t.Fatal("geçersiz bloğun çocuğu saklandı")
 	}
 
-	b3ok := blockOn(t, bc, b2, dave.Address)
+	b3ok := blockOn(t, bc, b2, dave.AccountID)
 	mustAccept(t, bc, b3ok)
 	if tipHash(t, bc) != b3ok.Hash {
 		t.Fatal("dalın dürüst uzantısı kazanmadı")
@@ -342,12 +342,12 @@ func TestInvalidBlockInBranchPrefixWins(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob, dave := newKey(t), newKey(t), newKey(t)
 	g := genesisOf(t, bc)
-	a1 := blockOn(t, bc, g, alice.Address)
+	a1 := blockOn(t, bc, g, alice.AccountID)
 	mustAccept(t, bc, a1)
 
-	b1 := blockOn(t, bc, g, dave.Address)
-	b2 := blockOn(t, bc, b1, dave.Address)
-	b3 := blockOn(t, bc, b2, dave.Address, signedTx(t, alice, bob.Address, Coin, 1))
+	b1 := blockOn(t, bc, g, dave.AccountID)
+	b2 := blockOn(t, bc, b1, dave.AccountID)
+	b3 := blockOn(t, bc, b2, dave.AccountID, signedTx(t, alice, bob.AccountID, Coin, 1))
 	bc.mu.Lock()
 	for _, b := range []*Block{b1, b2, b3} {
 		storeOnly(t, bc, b)
@@ -373,9 +373,9 @@ func TestRecoverBestOnReopen(t *testing.T) {
 	clock := max(time.Now().Unix()-1000, g.Timestamp)
 	bc.now = func() int64 { clock++; return clock }
 	alice, dave := newKey(t), newKey(t)
-	mustAccept(t, bc, blockOn(t, bc, g, alice.Address))
-	b1 := blockOn(t, bc, g, dave.Address)
-	b2 := blockOn(t, bc, b1, dave.Address)
+	mustAccept(t, bc, blockOn(t, bc, g, alice.AccountID))
+	b1 := blockOn(t, bc, g, dave.AccountID)
+	b2 := blockOn(t, bc, b1, dave.AccountID)
 	bc.mu.Lock()
 	storeOnly(t, bc, b1)
 	storeOnly(t, bc, b2)
@@ -400,8 +400,8 @@ func TestRecoverBestOnReopen(t *testing.T) {
 func TestSideBlocksNotReverified(t *testing.T) {
 	bc := newTestChain(t)
 	g := genesisOf(t, bc)
-	mustAccept(t, bc, blockOn(t, bc, g, newKey(t).Address))
-	side := blockOn(t, bc, g, newKey(t).Address)
+	mustAccept(t, bc, blockOn(t, bc, g, newKey(t).AccountID))
+	side := blockOn(t, bc, g, newKey(t).AccountID)
 	mustAccept(t, bc, side)
 
 	checks := bc.bodyChecks.Load()
@@ -412,10 +412,10 @@ func TestSideBlocksNotReverified(t *testing.T) {
 		t.Fatal("bilinen yan blok yeniden doğrulandı")
 	}
 	for i := 2; i < MaxBlocksPerHeight; i++ {
-		mustAccept(t, bc, blockOn(t, bc, g, newKey(t).Address))
+		mustAccept(t, bc, blockOn(t, bc, g, newKey(t).AccountID))
 	}
 	checks = bc.bodyChecks.Load()
-	over := blockOn(t, bc, g, newKey(t).Address)
+	over := blockOn(t, bc, g, newKey(t).AccountID)
 	if err := bc.AcceptBlock(over); !errors.Is(err, ErrSideChainLimit) {
 		t.Fatalf("yükseklik sınırı: %v", err)
 	}
@@ -433,12 +433,12 @@ func TestDeepSideForkNotStored(t *testing.T) {
 	g := genesisOf(t, bc)
 	miner := newKey(t)
 	for i := 0; i < MaxSideForkDepth+1; i++ {
-		if _, err := bc.AddBlock(nil, miner.Address); err != nil {
+		if _, err := bc.AddBlock(nil, miner.AccountID); err != nil {
 			t.Fatal(err)
 		}
 	}
 	checks := bc.bodyChecks.Load()
-	deep := blockOn(t, bc, g, newKey(t).Address)
+	deep := blockOn(t, bc, g, newKey(t).AccountID)
 	if err := bc.AcceptBlock(deep); !errors.Is(err, ErrSideChainLimit) {
 		t.Fatalf("derin yan blok: %v", err)
 	}
@@ -446,7 +446,7 @@ func TestDeepSideForkNotStored(t *testing.T) {
 		t.Fatal("derin yan blok doğrulandı")
 	}
 	// Sınırın içindeki çatal saklanır.
-	near := blockOn(t, bc, bc.mustMainBlock(t, 1), newKey(t).Address)
+	near := blockOn(t, bc, bc.mustMainBlock(t, 1), newKey(t).AccountID)
 	mustAccept(t, bc, near)
 }
 
@@ -463,8 +463,8 @@ func (bc *Blockchain) mustMainBlock(t *testing.T, h int64) *Block {
 func TestOrphanNotCached(t *testing.T) {
 	bc := newTestChain(t)
 	g := genesisOf(t, bc)
-	a1 := blockOn(t, bc, g, newKey(t).Address)
-	a2 := blockOn(t, bc, a1, newKey(t).Address)
+	a1 := blockOn(t, bc, g, newKey(t).AccountID)
+	a2 := blockOn(t, bc, a1, newKey(t).AccountID)
 	if err := bc.AcceptBlock(a2); !errors.Is(err, ErrBadPrevHash) {
 		t.Fatalf("yetim blok: %v", err)
 	}
@@ -486,9 +486,9 @@ func TestDeepReorgAlarm(t *testing.T) {
 	}{{int(testParams.ReorgAlarmDepth), false}, {int(testParams.ReorgAlarmDepth) + 1, true}} {
 		bc := newTestChain(t)
 		g := genesisOf(t, bc)
-		main := extend(t, bc, g, tc.depth, newKey(t).Address)
+		main := extend(t, bc, g, tc.depth, newKey(t).AccountID)
 		mustAccept(t, bc, main...)
-		side := extend(t, bc, g, tc.depth+1, newKey(t).Address)
+		side := extend(t, bc, g, tc.depth+1, newKey(t).AccountID)
 		mustAccept(t, bc, side[:tc.depth]...)
 		if bc.DeepReorgAlarm() || tipHash(t, bc) != main[len(main)-1].Hash {
 			t.Fatal("reorg öncesi uç değişti ya da alarm verildi")
@@ -509,15 +509,15 @@ func TestInvalidMarkPropagatesToDescendants(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob, dave := newKey(t), newKey(t), newKey(t)
 	g := genesisOf(t, bc)
-	a1 := blockOn(t, bc, g, alice.Address)
-	a2 := blockOn(t, bc, a1, alice.Address)
+	a1 := blockOn(t, bc, g, alice.AccountID)
+	a2 := blockOn(t, bc, a1, alice.AccountID)
 	mustAccept(t, bc, a1, a2)
 
-	b1 := blockOn(t, bc, g, dave.Address)
-	b2 := blockOn(t, bc, b1, dave.Address)
-	b3 := blockOn(t, bc, b2, dave.Address, signedTx(t, alice, bob.Address, Coin, 1))
-	b4 := blockOn(t, bc, b3, dave.Address)
-	b5 := blockOn(t, bc, b4, dave.Address)
+	b1 := blockOn(t, bc, g, dave.AccountID)
+	b2 := blockOn(t, bc, b1, dave.AccountID)
+	b3 := blockOn(t, bc, b2, dave.AccountID, signedTx(t, alice, bob.AccountID, Coin, 1))
+	b4 := blockOn(t, bc, b3, dave.AccountID)
+	b5 := blockOn(t, bc, b4, dave.AccountID)
 	bc.mu.Lock()
 	for _, b := range []*Block{b1, b2, b3, b4, b5} {
 		storeOnly(t, bc, b)
@@ -546,9 +546,9 @@ func TestTransientBranchErrorNotInvalid(t *testing.T) {
 	bc := newTestChain(t)
 	dave := newKey(t)
 	g := genesisOf(t, bc)
-	mustAccept(t, bc, blockOn(t, bc, g, newKey(t).Address))
-	b1 := blockOn(t, bc, g, dave.Address)
-	b2 := blockOn(t, bc, b1, dave.Address)
+	mustAccept(t, bc, blockOn(t, bc, g, newKey(t).AccountID))
+	b1 := blockOn(t, bc, g, dave.AccountID)
+	b2 := blockOn(t, bc, b1, dave.AccountID)
 	b2.Timestamp = bc.now() + MaxFutureDrift + 100
 	mineAt(t, bc, b2)
 
@@ -581,17 +581,17 @@ func TestInvalidBlocksFreeHeightSlots(t *testing.T) {
 	bc := newTestChain(t)
 	alice, bob := newKey(t), newKey(t)
 	g := genesisOf(t, bc)
-	a1 := blockOn(t, bc, g, newKey(t).Address)
+	a1 := blockOn(t, bc, g, newKey(t).AccountID)
 	mustAccept(t, bc, a1)
 	for i := 0; i < MaxBlocksPerHeight; i++ {
-		bad := blockOn(t, bc, a1, newKey(t).Address, signedTx(t, alice, bob.Address, Coin, 1))
+		bad := blockOn(t, bc, a1, newKey(t).AccountID, signedTx(t, alice, bob.AccountID, Coin, 1))
 		if err := bc.AcceptBlock(bad); !errors.Is(err, ErrInsufficientBal) {
 			t.Fatalf("geçersiz blok %d: %v", i, err)
 		}
 	}
-	mustAccept(t, bc, blockOn(t, bc, a1, newKey(t).Address))
+	mustAccept(t, bc, blockOn(t, bc, a1, newKey(t).AccountID))
 	for i := 1; i < MaxBlocksPerHeight; i++ {
-		mustAccept(t, bc, blockOn(t, bc, a1, newKey(t).Address))
+		mustAccept(t, bc, blockOn(t, bc, a1, newKey(t).AccountID))
 	}
 }
 
@@ -604,33 +604,33 @@ func TestCoinbaseMaturityBoundary(t *testing.T) {
 		bc := newTestChain(t)
 		miner, bob, other := newKey(t), newKey(t), newKey(t)
 		g := genesisOf(t, bc)
-		b1 := blockOn(t, bc, g, miner.Address)
+		b1 := blockOn(t, bc, g, miner.AccountID)
 		mustAccept(t, bc, b1)
 		tip := b1
-		for _, b := range extend(t, bc, b1, int(m-2), other.Address) {
+		for _, b := range extend(t, bc, b1, int(m-2), other.AccountID) {
 			mustAccept(t, bc, b)
 			tip = b
 		}
 		// H+M−1: ödül henüz harcanamaz.
-		early := blockOn(t, bc, tip, other.Address, signedTx(t, miner, bob.Address, Coin, 1))
+		early := blockOn(t, bc, tip, other.AccountID, signedTx(t, miner, bob.AccountID, Coin, 1))
 		if err := bc.AcceptBlock(early); !errors.Is(err, ErrInsufficientBal) {
 			t.Fatalf("olgunlaşmamış coinbase harcandı: %v", err)
 		}
-		tip = blockOn(t, bc, tip, other.Address)
+		tip = blockOn(t, bc, tip, other.AccountID)
 		mustAccept(t, bc, tip)
-		if tip.Index != m || !absent(t, bc, prefixBalance+miner.Address) {
+		if tip.Index != m || !absent(t, bc, prefixBalance+miner.AccountID) {
 			t.Fatalf("yükseklik %d: coinbase olgunlaşmadan alacaklandırıldı", tip.Index)
 		}
-		spend := signedTx(t, miner, bob.Address, Coin, 1)
+		spend := signedTx(t, miner, bob.AccountID, Coin, 1)
 		if local {
-			mined, err := bc.AddBlock([]Transaction{spend}, other.Address)
+			mined, err := bc.AddBlock([]Transaction{spend}, other.AccountID)
 			if err != nil || len(mined.Transactions) != 2 {
 				t.Fatalf("yerel madenci olgunlaşan parayı harcayan işlemi almadı: %v", err)
 			}
 		} else {
-			mustAccept(t, bc, blockOn(t, bc, tip, other.Address, spend))
+			mustAccept(t, bc, blockOn(t, bc, tip, other.AccountID, spend))
 		}
-		if mustBalance(t, bc, miner.Address) != BlockSubsidy(1, bc.params)-Coin || mustBalance(t, bc, bob.Address) != Coin {
+		if mustBalance(t, bc, miner.AccountID) != BlockSubsidy(1, bc.params)-Coin || mustBalance(t, bc, bob.AccountID) != Coin {
 			t.Fatal("olgunlaşan coinbase doğru alacaklandırılmadı")
 		}
 		if !absent(t, bc, prefixBalance+RegtestParams.GenesisReceiver()) {
@@ -648,29 +648,29 @@ func TestReorgAcrossMaturity(t *testing.T) {
 	minerA, minerB, other := newKey(t), newKey(t), newKey(t)
 	g := genesisOf(t, bc)
 
-	a := []*Block{blockOn(t, bc, g, minerA.Address)}
-	a = append(a, extend(t, bc, a[0], m, other.Address)...) // yükseklik m+1: A1 olgun
+	a := []*Block{blockOn(t, bc, g, minerA.AccountID)}
+	a = append(a, extend(t, bc, a[0], m, other.AccountID)...) // yükseklik m+1: A1 olgun
 	mustAccept(t, bc, a...)
 	reward := BlockSubsidy(1, bc.params)
-	if mustBalance(t, bc, minerA.Address) != reward {
+	if mustBalance(t, bc, minerA.AccountID) != reward {
 		t.Fatal("A1 olgunlaşmadı")
 	}
 
-	b := []*Block{blockOn(t, bc, g, minerB.Address)}
-	b = append(b, extend(t, bc, b[0], m+1, other.Address)...) // bir blok daha uzun
+	b := []*Block{blockOn(t, bc, g, minerB.AccountID)}
+	b = append(b, extend(t, bc, b[0], m+1, other.AccountID)...) // bir blok daha uzun
 	mustAccept(t, bc, b...)
 	if tipHash(t, bc) != b[len(b)-1].Hash {
 		t.Fatal("B dalına geçilmedi")
 	}
-	if !absent(t, bc, prefixBalance+minerA.Address) || mustBalance(t, bc, minerB.Address) != reward {
+	if !absent(t, bc, prefixBalance+minerA.AccountID) || mustBalance(t, bc, minerB.AccountID) != reward {
 		t.Fatal("olgunlaşan ödül reorg'da doğru madenciye geçmedi")
 	}
 	assertSameState(t, bc, replay(t, bc, b...))
 
-	a = append(a, extend(t, bc, a[len(a)-1], 2, other.Address)...)
+	a = append(a, extend(t, bc, a[len(a)-1], 2, other.AccountID)...)
 	mustAccept(t, bc, a[len(a)-2:]...)
-	if tipHash(t, bc) != a[len(a)-1].Hash || mustBalance(t, bc, minerA.Address) != reward ||
-		!absent(t, bc, prefixBalance+minerB.Address) {
+	if tipHash(t, bc) != a[len(a)-1].Hash || mustBalance(t, bc, minerA.AccountID) != reward ||
+		!absent(t, bc, prefixBalance+minerB.AccountID) {
 		t.Fatal("A'ya geri dönüşte olgun ödül geri alınmadı")
 	}
 	assertSameState(t, bc, replay(t, bc, a...))
@@ -683,8 +683,8 @@ func TestMaturityCreditRolledBack(t *testing.T) {
 	m := int(bc.params.CoinbaseMaturity)
 	miner := newKey(t)
 	g := genesisOf(t, bc)
-	main := []*Block{blockOn(t, bc, g, miner.Address)}
-	main = append(main, extend(t, bc, main[0], m, newKey(t).Address)...) // son blok A1'i olgunlaştırır
+	main := []*Block{blockOn(t, bc, g, miner.AccountID)}
+	main = append(main, extend(t, bc, main[0], m, newKey(t).AccountID)...) // son blok A1'i olgunlaştırır
 	mustAccept(t, bc, main...)
 	fork := main[m-1] // yükseklik m: A1 henüz olgun değil
 
@@ -694,13 +694,13 @@ func TestMaturityCreditRolledBack(t *testing.T) {
 		ov.set(u.Key, u.Prev)
 	}
 	bc.mu.Unlock()
-	if _, ok, _ := ov.getRaw(prefixBalance + miner.Address); ok {
+	if _, ok, _ := ov.getRaw(prefixBalance + miner.AccountID); ok {
 		t.Fatal("H+M bloğunun undo kaydı olgunluk alacağını geri almıyor")
 	}
 
-	alt := extend(t, bc, fork, 2, newKey(t).Address)
+	alt := extend(t, bc, fork, 2, newKey(t).AccountID)
 	mustAccept(t, bc, alt...)
-	if tipHash(t, bc) != alt[1].Hash || mustBalance(t, bc, miner.Address) != BlockSubsidy(1, bc.params) {
+	if tipHash(t, bc) != alt[1].Hash || mustBalance(t, bc, miner.AccountID) != BlockSubsidy(1, bc.params) {
 		t.Fatal("yeni dal olgun ödülü bir kez alacaklandırmadı")
 	}
 	assertSameState(t, bc, replay(t, bc, with(main[:m], alt...)...))

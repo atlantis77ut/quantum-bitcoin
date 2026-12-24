@@ -11,7 +11,7 @@ import (
 // önbelleğe girmez; izin verirse release bir kez çağrılır.
 func TestReadGate(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	old, err := bc.AddBlock(nil, miner)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestReadGate(t *testing.T) {
 // kilitsiz okunduktan sonra bozuk çıksa da.
 func TestBlockLoadOutsideLock(t *testing.T) {
 	bc := newTestChain(t)
-	miner := newKey(t).Address
+	miner := newKey(t).AccountID
 	var blocks []*Block
 	for range 4 {
 		b, err := bc.AddBlock(nil, miner)
