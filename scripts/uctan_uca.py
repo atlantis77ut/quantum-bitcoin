@@ -17,11 +17,11 @@ Kapsamadıkları: TLS'li API, testnet, birden çok düğüm, elle yazan bir insa
 
 Regtest'te hedef sabittir ve düğüm durmadan kazar: saniyede onlarca ya da yüzlerce blok. Damgalar medyan + 1 ile
 ilerlediğinden zincirin zamanı saatin önüne geçer ve yaklaşık 1800 bloktan sonra FTL'ye (300 sn) dayanır.
-O andan sonra düğüm kendi kazdığı bloğu saat ilerleyene kadar "blok zamanı çok ileride" diye geri çevirir,
-bunu günlüğüne GERİDE hatasıyla yazar ve kazım saniyede birkaç bloğa iner (network/miner.go). Senaryo iki
-dönemde de çalışır (onay beklemeleri buna göre uzundur); düğüm günlüğündeki hata denetimi yalnızca bu
-kaydı saymaz. Hızlı dönemde işlemin varsayılan süresi (1440 blok) birkaç saniyede dolardı; gönderimler
-bu yüzden -lifetime ile, yavaşlamanın başladığı yüksekliğin ötesine uzanan bir süreyle yapılır.
+O andan sonra düğüm, kendisinin reddedeceği bloğu kazmaz: saat ilerledikçe kazar, aralarda bekler ve kazım
+saniyede birkaç bloğa iner (network/miner.go; günlükte seyrek bir uyarı, hata yok). Senaryo iki dönemde de
+çalışır (onay beklemeleri buna göre uzundur). Hızlı dönemde işlemin varsayılan süresi (1440 blok) birkaç
+saniyede dolardı; gönderimler bu yüzden -lifetime ile, yavaşlamanın başladığı yüksekliğin ötesine uzanan
+bir süreyle yapılır.
 
 Kullanım (ikililer önce derlenir):
     go build -o /tmp/qbtc . && go build -o /tmp/qbtc-wallet ./cmd/qbtc-wallet
@@ -68,7 +68,6 @@ TYPED = ("0.002", 200_000)  # sahte terminalden onaylanarak gönderilen tutar
 LIFETIME = "5000"
 
 REGTEST_ADDRESS = re.compile(r"rkuant1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{59}")
-FUTURE_BLOCK = "blok zamanı çok ileride"  # core.ErrTimestampFuture: regtest'te beklenen ret (yukarıda)
 
 TOTAL_TIMEOUT = 300  # bütün koşunun üst sınırı, sn (olağan koşu bir dakikanın altındadır)
 COMMAND_TIMEOUT = 120  # tek cüzdan komutu (Argon2id ve düğümün hız sınırındaki beklemeler dahil)
@@ -334,13 +333,9 @@ class Scenario:
         self.expect_code(label, EXIT_CONFIRMED, rc, out)
 
     def check_node(self):
-        """Düğüm senaryonun sonunda ayaktadır ve günlüğüne beklenmeyen bir hata (ERROR) yazmamıştır.
-
-        Beklenen tek hata, düğümün kendi kazdığı bloğu FUTURE_BLOCK nedeniyle geri çevirdiğini söyleyen
-        kayıttır (dosyanın başındaki açıklama); sayısı bilgi olarak yazılır.
-        """
+        """Düğüm senaryonun sonunda ayaktadır ve günlüğüne hiç hata (ERROR) yazmamıştır."""
         self.expect("düğüm hâlâ çalışıyor", self.node.poll() is None, "çıkış kodu %s" % self.node.returncode)
-        blocks = warnings = future = 0
+        blocks = warnings = 0
         errors = []
         with open(self.node_log, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -349,20 +344,16 @@ class Scenario:
                 except ValueError:  # açılış başlığı ve yazılmakta olan son satır JSON değildir
                     continue
                 if record.get("level") == "ERROR":
-                    if FUTURE_BLOCK in str(record.get("neden", "")):
-                        future += 1
-                    else:
-                        errors.append(line.rstrip())
+                    errors.append(line.rstrip())
                 elif record.get("level") == "WARN":
                     warnings += 1
                 elif record.get("msg") == "blok kazıldı":
                     blocks += 1
         # Günlüğün biçimi değişirse döngü hiçbir kaydı tanımaz: hata denetimi boş yere geçmesin.
         self.expect("düğümün günlüğü okunuyor (kazılan blokların kayıtları var)", blocks > 0)
-        self.expect("düğümün günlüğünde beklenmeyen hata satırı yok", not errors, "%d satır" % len(errors),
+        self.expect("düğümün günlüğünde hata satırı yok", not errors, "%d satır" % len(errors),
                     "\n".join(errors))
-        print("BİLGİ  düğüm %d blok kazdı; günlüğünde %d uyarı ve %d \"%s\" hatası var"
-              % (blocks, warnings, future, FUTURE_BLOCK), flush=True)
+        print("BİLGİ  düğüm %d blok kazdı; günlüğünde %d uyarı var" % (blocks, warnings), flush=True)
 
     def run(self):
         payer = self.new_wallet("odeyen")
