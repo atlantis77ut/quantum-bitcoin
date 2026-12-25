@@ -1,0 +1,106 @@
+[Türkçe](README.md)
+
+# KuantBTC
+
+A prototype proof-of-work (PoW) Layer-1 with quantum-resistant signatures, written in Go.
+
+> **Status: prototype, mainnet not launched.** The mainnet genesis block has not been produced yet; the node refuses to run on mainnet. Testnet and regtest are for development. Nothing of value should be stored with this software. Launch preparation status: [docs/LANSMAN.md](docs/LANSMAN.md).
+
+This is the English version of [README.md](README.md). The Turkish version is authoritative, and the other documents linked from here are in Turkish.
+
+## Features
+
+- **Signatures:** ML-DSA-65 (FIPS 204), via [liboqs](https://github.com/open-quantum-safe/liboqs) (cgo). At startup the node checks against a fixed known-answer vector that the library implements ML-DSA-65 correctly; if the check fails, it does not run.
+- **Proof of work:** Autolykos v2 (Ergo's function) with chain-specific constants; a table of 2^26 elements (2 GiB), with the table seed changing once a day. The block ID is the SHA256d hash of the 96-byte header; the proof of work is checked separately from it (hit ≤ target). The chain-specific constants keep off-the-shelf miners and the hashrate rental market out; this is not a security measure ([docs/GUVENLIK-VARSAYIMLARI.md](docs/GUVENLIK-VARSAYIMLARI.md)).
+- **Block time:** 60 seconds. Difficulty is adjusted every block with ASERT (2-hour half-life).
+- **Emission:** no premine. The reward increases linearly over the first 20,000 blocks, then is 5 KUANTBTC per block; it halves every 2,100,000 blocks; there is a tail reward of 0.1 KUANTBTC per block. A mining reward can be spent after 240 blocks.
+- **Addresses:** Bech32m; they carry a network prefix (`kuant1…`, testnet `tkuant1…`, regtest `rkuant1…`) and a checksum ([docs/CUZDAN.md](docs/CUZDAN.md), "Adres"). What is written to the chain is not the address but the account ID it represents. The payment link (`kuantbtc:<address>?amount=12.5`) is experimental and works only on test networks ([docs/CUZDAN.md](docs/CUZDAN.md), "Ödeme bağlantısı").
+- **Transactions:** every transaction has a mandatory expiry height.
+- **Chain selection:** most accumulated work.
+- **Storage:** LevelDB; state updates are written in atomic batches.
+- **Mining:** a multi-core CPU miner and an open-source OpenCL GPU miner (`-tags opencl`).
+
+Consensus decisions and their rationale: [CLAUDE.md](CLAUDE.md) ("Dondurulmuş uzlaşma kararları") and [docs/MAINNET-ONCESI.md](docs/MAINNET-ONCESI.md). Security assumptions: [docs/GUVENLIK-VARSAYIMLARI.md](docs/GUVENLIK-VARSAYIMLARI.md).
+
+## Building
+
+Requirements: Linux, Go 1.27.5 or later, a C compiler (cgo), CMake and Ninja. liboqs 0.15.0 must be installed under `/usr/local`.
+
+```bash
+git clone --branch 0.15.0 --depth 1 https://github.com/open-quantum-safe/liboqs /tmp/liboqs
+cmake -S /tmp/liboqs -B /tmp/liboqs/build -GNinja \
+  -DBUILD_SHARED_LIBS=ON -DOQS_BUILD_ONLY_LIB=ON -DOQS_USE_OPENSSL=OFF \
+  -DOQS_MINIMAL_BUILD="SIG_ml_dsa_65" -DCMAKE_INSTALL_PREFIX=/usr/local
+sudo ninja -C /tmp/liboqs/build install && sudo ldconfig
+
+export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
+go build -o qbtc .
+```
+
+The GPU miner needs the OpenCL development packages (e.g. `ocl-icd-opencl-dev`, `opencl-headers`) and an OpenCL driver: `go build -tags opencl -o qbtc .`
+
+## Running
+
+```bash
+./qbtc -network regtest                  # local test network
+./qbtc -network testnet -peer host:18001 # testnet, connecting to a peer
+./qbtc -network regtest -mine <address>  # mining; the reward goes to <address> (that network's address, rkuant1... on regtest)
+./qbtc -gpu-list                         # OpenCL devices (-tags opencl)
+./qbtc -bench-hashrate 30s               # hashrate measurement on the KuantBTC header
+```
+
+The default network is testnet. All flags: `./qbtc -h`. The data directory defaults to `qbtc_<network>_db`. Old data directories do not open when the schema version changes; they must be deleted and started over.
+
+## Wallet
+
+The command-line wallet is a separate binary; it keeps the key on this computer and sends transactions through a node's API. **This release opens wallets only on test networks** and has not undergone an independent security review.
+
+```bash
+go build -o qbtc-wallet ./cmd/qbtc-wallet
+./qbtc-wallet new -wallet ~/cuzdan.json -network testnet   # shows the backup code; write it on paper
+./qbtc-wallet info -wallet ~/cuzdan.json                   # balance (default node http://127.0.0.1:9001)
+./qbtc-wallet send -wallet ~/cuzdan.json -to <address> -amount 12.5
+./qbtc-wallet address -wallet ~/cuzdan.json -uri -amount 12.5   # payment link (experimental)
+./qbtc-wallet pending -wallet ~/cuzdan.json -close         # outcome of the payment; closes the record before the next payment
+```
+
+Keep the wallet file outside the repository (the home directory in the example). The wallet stores the payments it has closed in a history file next to it and does not sign the same payment a second time on its own; scripts give every payment an ID (`send -id`). Commands, exit codes, the backup code, file formats, double-payment protection, trust in the node and limitations: [docs/CUZDAN.md](docs/CUZDAN.md).
+
+## Tests
+
+```bash
+go vet ./... && go test -race -count=1 ./...
+python3 -I scripts/genesis_vektor_test.py
+python3 -I scripts/lansman_commit_denetle_test.py
+python3 -I scripts/lansman_test.py
+python3 -I scripts/cuzdan_vektor.py
+python3 -I scripts/adres_vektor_test.py
+python3 -I scripts/odeme_baglantisi_vektor_test.py
+```
+
+In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs a format check, an end-to-end test of the startup check, an end-to-end test of the node and wallet binaries together on regtest (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), the correctness of the GPU kernel on pocl, and the Python computation of the genesis vectors that is independent of the Go code.
+
+## Repository layout
+
+| Directory | Contents |
+|---|---|
+| `core/` | Blocks, chain, balance ledger, difficulty, emission, mempool, launch file |
+| `crypto/` | ML-DSA-65 keys and the startup check |
+| `wallet/`, `cmd/qbtc-wallet/` | Command-line wallet: library and binary |
+| `address/` | Address text: Bech32m, network prefix, checksum |
+| `payuri/` | Payment link: parser and generator (experimental, not part of consensus) |
+| `apitx/` | The view of a transaction in the HTTP API (with addresses) |
+| `network/` | HTTP API and P2P |
+| `gpu/` | OpenCL miner and kernel generator |
+| `scripts/` | Independent vector scripts, measurement scripts, launch script |
+| `docs/` | Design notes and guides (Turkish) |
+
+Documentation and comments are in Turkish; code, identifiers and commit messages are in English.
+
+## Security
+
+This software has not undergone an independent security audit. A private channel for security reports will be announced before launch. Until then, if you find a vulnerability, do not publish its details or the way to exploit it; just open an issue that says only "there is a security report".
+
+## License
+
+[MIT](LICENSE). Dependencies come with their own licenses: liboqs and liboqs-go are MIT (some third-party parts within liboqs are under the licenses in their own subdirectories), goleveldb is BSD-2-Clause, snappy is BSD-3-Clause. liboqs is not included in the repository; it is installed separately.
