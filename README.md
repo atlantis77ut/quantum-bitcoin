@@ -75,6 +75,20 @@ go build -o qbtc-explorer ./cmd/qbtc-explorer
 
 Kararlar, sınırlar ve dışarıya açma: [docs/GEZGIN.md](docs/GEZGIN.md).
 
+## Madencilik havuzu
+
+Havuz sunucusu ve ona bağlanan kazıcı ayrı ikililerdir. Havuz işi düğümün kazım arayüzünden (`-mining-api`, varsayılan kapalı, erişim anahtarı zorunlu) alır, kazıcıların paylarını doğrular ve sayar. Para göndermez: ödül düğümde ayarlanan adrese gider, dağıtımı işletmeci yapar.
+
+```bash
+go build -o qbtc-pool ./cmd/qbtc-pool && go build -o qbtc-miner ./cmd/qbtc-miner
+(umask 077 && openssl rand -hex 32 > ~/kazim-anahtari)
+./qbtc -network testnet -mining-api 127.0.0.1:9101 -mining-address <havuz adresi> -mining-token-file ~/kazim-anahtari
+./qbtc-pool -network testnet -token-file ~/kazim-anahtari
+./qbtc-miner -network testnet -address <kazıcının adresi>   # GPU: -tags opencl ile derleyip -gpu
+```
+
+Kararlar, protokol, sınırlar, dışarıya açma ve havuza güven: [docs/HAVUZ.md](docs/HAVUZ.md).
+
 ## Testler
 
 ```bash
@@ -87,7 +101,7 @@ python3 -I scripts/adres_vektor_test.py
 python3 -I scripts/odeme_baglantisi_vektor_test.py
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, düğüm ve cüzdan ikililerinin regtest'te birlikte uçtan uca sınaması (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), düğüm ve blok gezgini ikililerinin aynı biçimde sınaması (`scripts/gezgin_uctan_uca.py`), GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, düğüm ve cüzdan ikililerinin regtest'te birlikte uçtan uca sınaması (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), düğüm ve blok gezgini ikililerinin aynı biçimde sınaması (`scripts/gezgin_uctan_uca.py`), düğüm, havuz ve kazıcı ikililerinin birlikte sınaması (`scripts/havuz_uctan_uca.py`), GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
 
 ## Depo düzeni
 
@@ -98,6 +112,8 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biç
 | `wallet/`, `cmd/qbtc-wallet/` | Komut satırı cüzdanı: kitaplık ve ikili |
 | `address/` | Adres metni: Bech32m, ağ öneki, yazım denetimi |
 | `explorer/`, `cmd/qbtc-explorer/` | Salt-okunur blok gezgini: kitaplık ve ikili |
+| `pool/`, `cmd/qbtc-pool/`, `cmd/qbtc-miner/` | Madencilik havuzu: sunucu, pay kaydı, protokol ve havuza bağlanan kazıcı |
+| `workapi/` | Düğümün kazım arayüzünün istek ve yanıt biçimi |
 | `payuri/` | Ödeme bağlantısı: ayrıştırıcı ve üretici (deneysel, uzlaşma dışı) |
 | `apitx/` | İşlemin HTTP API'sindeki görünümü (adresli) |
 | `network/` | HTTP API ve P2P |

@@ -77,6 +77,20 @@ go build -o qbtc-explorer ./cmd/qbtc-explorer
 
 Decisions, limits and exposing it to the internet: [docs/GEZGIN.md](docs/GEZGIN.md).
 
+## Mining pool
+
+The pool server and the miner that connects to it are separate binaries. The pool takes work from the node's mining interface (`-mining-api`, off by default, access token required), and verifies and counts the miners' shares. It sends no money: the reward goes to the address set on the node, and the operator distributes it.
+
+```bash
+go build -o qbtc-pool ./cmd/qbtc-pool && go build -o qbtc-miner ./cmd/qbtc-miner
+(umask 077 && openssl rand -hex 32 > ~/mining-token)
+./qbtc -network testnet -mining-api 127.0.0.1:9101 -mining-address <pool address> -mining-token-file ~/mining-token
+./qbtc-pool -network testnet -token-file ~/mining-token
+./qbtc-miner -network testnet -address <miner's address>   # GPU: build with -tags opencl and add -gpu
+```
+
+Decisions, protocol, limits, exposing it to the internet and trust in the pool: [docs/HAVUZ.md](docs/HAVUZ.md).
+
 ## Tests
 
 ```bash
@@ -89,7 +103,7 @@ python3 -I scripts/adres_vektor_test.py
 python3 -I scripts/odeme_baglantisi_vektor_test.py
 ```
 
-In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs a format check, an end-to-end test of the startup check, an end-to-end test of the node and wallet binaries together on regtest (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), the same kind of test for the node and block explorer binaries (`scripts/gezgin_uctan_uca.py`), the correctness of the GPU kernel on pocl, and the Python computation of the genesis vectors that is independent of the Go code.
+In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs a format check, an end-to-end test of the startup check, an end-to-end test of the node and wallet binaries together on regtest (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), the same kind of test for the node and block explorer binaries (`scripts/gezgin_uctan_uca.py`), a test of the node, pool and miner binaries together (`scripts/havuz_uctan_uca.py`), the correctness of the GPU kernel on pocl, and the Python computation of the genesis vectors that is independent of the Go code.
 
 ## Repository layout
 
@@ -100,6 +114,8 @@ In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) 
 | `wallet/`, `cmd/qbtc-wallet/` | Command-line wallet: library and binary |
 | `address/` | Address text: Bech32m, network prefix, checksum |
 | `explorer/`, `cmd/qbtc-explorer/` | Read-only block explorer: library and binary |
+| `pool/`, `cmd/qbtc-pool/`, `cmd/qbtc-miner/` | Mining pool: server, share ledger, protocol and the miner that connects to the pool |
+| `workapi/` | Request and response format of the node's mining interface |
 | `payuri/` | Payment link: parser and generator (experimental, not part of consensus) |
 | `apitx/` | The view of a transaction in the HTTP API (with addresses) |
 | `network/` | HTTP API and P2P |
