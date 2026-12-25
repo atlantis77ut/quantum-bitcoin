@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"quantum-bitcoin/crypto"
 	"quantum-bitcoin/gpu"
 	"quantum-bitcoin/network"
+	"quantum-bitcoin/workapi"
 )
 
 // mempoolSaveInterval havuzun düzenli kayıt aralığıdır.
@@ -45,6 +47,11 @@ func main() {
 	mineWhileBehind := flag.Bool("mine-while-behind", false, "Düğüm bildiği daha çok işli zincire geçemeyip ~2 saatlik iş geride kalınca kazımı durdurmaz, bayat uca kazmaya devam eder (yalnızca nedeni bilen operatör için; ör. bütün düğümleri aynı blokta takan bir hatada dürüst zinciri sürdürmek)")
 	clearAlarm := flag.Bool("clear-reorg-alarm", false, "Kalıcı derin reorg alarmını temizler ve çıkar (olay incelendikten sonra)")
 	clearDataAlarm := flag.Bool("clear-data-alarm", false, "Kalıcı eksik veri alarmını (diskte olmayan ya da başlığıyla tutmayan blok gövdesi, diskte olmayan undo ya da indeks geri alma kaydı) temizler ve çıkar (disk ve bellek incelendikten sonra)")
+	miningAPI := flag.String("mining-api", "", "Dış kazıcılara (havuz sunucusu) iş veren arayüzün adresi (ör. 127.0.0.1:9101); boşsa kapalı. -mining-address ve -mining-token-file ister (docs/HAVUZ.md)")
+	miningAddress := flag.String("mining-address", "", "Kazım arayüzünden kazılan blokların ödül adresi: bu ağın adresi")
+	miningToken := flag.String("mining-token-file", "", "Kazım arayüzünün erişim anahtarını taşıyan dosya (en az 32 karakter; ör. openssl rand -hex 32)")
+	miningCert := flag.String("mining-tls-cert", "", "Kazım arayüzünün TLS sertifikası; yerel olmayan adreste zorunlu")
+	miningKey := flag.String("mining-tls-key", "", "Kazım arayüzünün TLS anahtarı")
 	mineThreads := flag.Int("mine-threads", 0, "Kazım iş parçacığı sayısı (0: tüm çekirdekler)")
 	benchHashrate := flag.Duration("bench-hashrate", 0, "KuantBTC başlığında hashrate'i bu süre ölçer, yazdırır ve çıkar (ör. 30s)")
 	mineGPU := flag.Bool("mine-gpu", false, "Kazımı OpenCL aygıtında yapar (-tags opencl ile derlenmiş olmalı). Açılışta ağın Autolykos tablosunu aygıtta kurar (N = 2^26'da 2 GiB; regtest 1024 eleman)")
@@ -197,14 +204,21 @@ func main() {
 		minerAddr address.Address
 	)
 	if *mineTo != "" {
-		if minerID, err = address.Decode(params.Name, *mineTo); err == nil {
-			minerAddr, err = address.Encode(params.Name, minerID)
-		}
-		if err != nil {
-			prefix, _ := address.Prefix(params.Name)
-			slog.Error("geçersiz kazım adresi", "address", *mineTo, "network", params.Name, "beklenen", prefix+"1...", "err", err)
+		minerID, minerAddr = mustAddress(params, *mineTo)
+	}
+	var miningID, miningSecret string
+	if *miningAPI != "" {
+		if *miningAddress == "" || *miningToken == "" {
+			slog.Error("-mining-api, -mining-address ve -mining-token-file ile birlikte verilmeli")
 			os.Exit(2)
 		}
+		miningID, _ = mustAddress(params, *miningAddress)
+		if miningSecret, err = workapi.ReadToken(*miningToken); err != nil {
+			slog.Error("kazım arayüzü açılamadı", "err", err)
+			os.Exit(2)
+		}
+	} else if *miningAddress != "" || *miningToken != "" || *miningCert != "" || *miningKey != "" {
+		slog.Warn("-mining-api verilmedi: diğer -mining-... seçenekleri etkisiz")
 	}
 	if *dbPath == "" {
 		*dbPath = "qbtc_" + params.Name + "_db"
@@ -241,8 +255,8 @@ func main() {
 		bc.SetMineBackend(backend)
 	}
 	if *mineWhileBehind {
-		if *mineTo == "" {
-			slog.Warn("-mine-while-behind -mine olmadan etkisiz")
+		if *mineTo == "" && *miningAPI == "" {
+			slog.Warn("-mine-while-behind, -mine ya da -mining-api olmadan etkisiz")
 		} else {
 			// Yapılandırmada kalabilir ama her açılışta uyarılır: duraklama kalıcı olarak kapalıdır.
 			bc.SetMineWhileBehind(true)
@@ -337,9 +351,30 @@ func main() {
 	apiServer.Mempool = p2p.Mempool
 	apiServer.OnTxAccepted = p2p.RelayTx
 
-	errCh := make(chan error, 2)
+	// Kazım arayüzü (docs/HAVUZ.md): düğümün dışındaki havuz sunucusuna iş verir. Adres sunuculardan önce
+	// açılır: şifresiz ve yerel olmayan bir adresle düğüm başlamaz.
+	var work *network.MiningAPI
+	var workLn net.Listener
+	if *miningAPI != "" {
+		if work, err = network.NewMiningAPI(p2p, miningID, miningSecret); err == nil {
+			workLn, err = work.Listen(*miningAPI, *miningCert, *miningKey)
+		}
+		if err != nil {
+			slog.Error("kazım arayüzü açılamadı", "addr", *miningAPI, "err", err)
+			if book != nil {
+				book.Close()
+			}
+			bc.Close()
+			os.Exit(2)
+		}
+	}
+
+	errCh := make(chan error, 3)
 	go func() { errCh <- fmt.Errorf("p2p: %w", p2p.Start()) }()
 	go func() { errCh <- fmt.Errorf("api: %w", apiServer.Start()) }()
+	if work != nil {
+		go func() { errCh <- fmt.Errorf("kazım arayüzü: %w", work.Serve(workLn)) }()
+	}
 
 	// 5. Kazım (isteğe bağlı): zincir kilidi tutulmadan, uç değişince şablon yenilenerek.
 	stopMining := make(chan struct{})
@@ -387,6 +422,11 @@ func main() {
 	<-saverDone
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if work != nil {
+		if err := work.Shutdown(ctx); err != nil {
+			slog.Error("kazım arayüzü düzgün kapatılamadı", "err", err)
+		}
+	}
 	if err := apiServer.Shutdown(ctx); err != nil {
 		slog.Error("API düzgün kapatılamadı", "err", err)
 	}
@@ -396,6 +436,22 @@ func main() {
 	} else if saved {
 		slog.Info("havuz kaydedildi")
 	}
+}
+
+// mustAddress komut satırındaki ödül adresini p ağının adresi olarak çözer; hesap kimliğini ve adresin
+// kanonik yazımını döndürür. Adres geçersizse ya da başka ağınsa düğüm başlamaz (çıkış kodu 2).
+func mustAddress(p *core.Params, text string) (string, address.Address) {
+	id, err := address.Decode(p.Name, text)
+	var addr address.Address
+	if err == nil {
+		addr, err = address.Encode(p.Name, id)
+	}
+	if err != nil {
+		prefix, _ := address.Prefix(p.Name)
+		slog.Error("geçersiz kazım adresi", "address", text, "network", p.Name, "beklenen", prefix+"1...", "err", err)
+		os.Exit(2)
+	}
+	return id, addr
 }
 
 // openGPU GPU kazıcısını açar ve p ağının height yüksekliğinin tablosunu kurar; açılamazsa hatayı

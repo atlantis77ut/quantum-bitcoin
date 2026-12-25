@@ -176,15 +176,21 @@ func (m *Miner) Run(stop <-chan struct{}) {
 			}
 			continue
 		}
-		m.mined.Add(1)
-		m.log.Info("blok kazıldı", "index", b.Index, "hash", b.Hash)
-		m.ps.relay(b)
-		if m.checking.CompareAndSwap(false, true) {
-			go func() {
-				defer m.checking.Store(false)
-				m.checkAccepted(b, stop)
-			}()
-		}
+		m.announce(b, stop)
+	}
+}
+
+// announce zincire eklenen kendi bloğumuzu eşlere yayar ve kabul denetimini başlatır. Kazım arayüzü de
+// (miningapi.go) dışarıda kazılan bloğu bununla duyurur.
+func (m *Miner) announce(b *core.Block, stop <-chan struct{}) {
+	m.mined.Add(1)
+	m.log.Info("blok kazıldı", "index", b.Index, "hash", b.Hash)
+	m.ps.relay(b)
+	if m.checking.CompareAndSwap(false, true) {
+		go func() {
+			defer m.checking.Store(false)
+			m.checkAccepted(b, stop)
+		}()
 	}
 }
 
