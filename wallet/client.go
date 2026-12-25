@@ -276,6 +276,7 @@ func (c *Client) Balance(addr address.Address) (Balance, error) {
 // TxStatus bir işlemin ana zincirdeki yeridir (GET /transaction).
 type TxStatus struct {
 	Found         bool
+	BlockHash     string
 	Height        int64
 	Confirmations int64
 }
@@ -283,10 +284,11 @@ type TxStatus struct {
 // TxStatus işlemin düğümün ana zincirinde olup olmadığını sorar. Yalnızca düğümün kendi "ana
 // zincirde değil" yanıtı (404 ve JSON hata gövdesi) bulunamadı sayılır; başka her hata (ağ,
 // 5xx, araya giren bir sunucunun 404 sayfası) hatadır: sonuç bilinmiyordur ve çağıran hiçbir
-// şeyi değiştirmez.
+// şeyi değiştirmez. Havuzda bekleyen işlem de "ana zincirde değil"dir.
 func (c *Client) TxStatus(txid string) (TxStatus, error) {
 	var r struct {
 		TxID          string `json:"txid"`
+		BlockHash     string `json:"block_hash"`
 		Height        int64  `json:"height"`
 		Confirmations int64  `json:"confirmations"`
 	}
@@ -298,10 +300,126 @@ func (c *Client) TxStatus(txid string) (TxStatus, error) {
 	if err != nil {
 		return TxStatus{}, err
 	}
-	if r.TxID != txid || r.Height < 1 || r.Confirmations < 1 {
+	if r.TxID != txid || !core.IsHashHex(r.BlockHash) || r.Height < 1 || r.Confirmations < 1 {
 		return TxStatus{}, fmt.Errorf("%w: işlem yanıtı tutarsız", ErrNodeResponse)
 	}
-	return TxStatus{Found: true, Height: r.Height, Confirmations: r.Confirmations}, nil
+	return TxStatus{Found: true, BlockHash: r.BlockHash, Height: r.Height, Confirmations: r.Confirmations}, nil
+}
+
+// ChainTx ana zincirdeki bir işlem ve yeridir (GET /transaction).
+type ChainTx struct {
+	Tx            core.Transaction
+	BlockHash     string
+	Height        int64
+	Confirmations int64
+}
+
+// Transaction ana zincirdeki bir işlemin kendisini okur ve doğrular: düğümün gönderdiği işlem
+// sorulan kimliği taşımalı ve p ağının imza alanında geçerli imzalı olmalıdır. Düğüm cüzdana,
+// hesabın anahtarıyla imzalanmamış bir işlemi o hesabın ödemesi diye gösteremez; işlemin zincirde
+// olup olmadığı ise yine düğümün sözüdür. İşlem ana zincirde değilse (nil, nil) döner (TxStatus'un
+// kuralıyla).
+func (c *Client) Transaction(p *core.Params, txid string) (*ChainTx, error) {
+	var r struct {
+		TxID          string   `json:"txid"`
+		BlockHash     string   `json:"block_hash"`
+		Height        int64    `json:"height"`
+		Confirmations int64    `json:"confirmations"`
+		Transaction   apitx.Tx `json:"transaction"`
+	}
+	err := c.do(http.MethodGet, "/transaction", url.Values{"id": {txid}}, nil, &r)
+	var ne *NodeError
+	if errors.As(err, &ne) && ne.Status == http.StatusNotFound && ne.structured {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if r.TxID != txid || !core.IsHashHex(r.BlockHash) || r.Height < 1 || r.Confirmations < 1 {
+		return nil, fmt.Errorf("%w: işlem yanıtı tutarsız", ErrNodeResponse)
+	}
+	tx, err := r.Transaction.ToCore(p.Name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: düğümün gönderdiği işlem okunamadı: %s", ErrNodeResponse, cleanText(err.Error()))
+	}
+	if tx.ID() != txid {
+		return nil, fmt.Errorf("%w: düğümün gönderdiği işlem sorulan kimliği taşımıyor", ErrNodeResponse)
+	}
+	if err := tx.VerifyStateless(p); err != nil {
+		return nil, fmt.Errorf("%w: düğümün gönderdiği işlem doğrulanamadı: %v", ErrNodeResponse, err)
+	}
+	return &ChainTx{Tx: tx, BlockHash: r.BlockHash, Height: r.Height, Confirmations: r.Confirmations}, nil
+}
+
+// historyPageSize adres geçmişinden bir istekte istenen kayıt sayısıdır (düğümün üst sınırı).
+const historyPageSize = core.AddrHistoryMaxLimit
+
+// HistoryEntry adresin ana zincirdeki bir işlemidir (GET /history). Direction "out" adresin
+// gönderdiği, "in" aldığı işlemdir; kazım ödülü (Coinbase) yalnızca alınır.
+type HistoryEntry struct {
+	TxID      string `json:"txid"`
+	BlockHash string `json:"block_hash"`
+	Height    int64  `json:"height"`
+	Index     int    `json:"index"`
+	Direction string `json:"direction"`
+	Coinbase  bool   `json:"coinbase"`
+}
+
+// HistoryPage adres geçmişinin bir sayfasıdır: işlemler yeniden eskiye sıralıdır. Next boş değilse
+// daha eski kayıtlar vardır ve sonraki sayfa onunla istenir.
+type HistoryPage struct {
+	Address   string         `json:"address"`
+	TipHeight int64          `json:"tip_height"`
+	TipHash   string         `json:"tip_hash"`
+	Txs       []HistoryEntry `json:"transactions"`
+	Next      string         `json:"next"`
+}
+
+// History adresin ana zincirdeki işlemlerinin bir sayfasını okur (GET /history): before boşsa en
+// yeni sayfa, değilse o imleçten eskiler. Sayfa tutarlılık için denetlenir: sorulan adres, uç,
+// kayıtların alanları, yeniden eskiye kesin sıra, sayfanın istenen imleçten eski olması ve imlecin
+// sayfanın son kaydını göstermesi (sayfalarda dönüp duran ya da kayıt atlayan bir imleç kabul
+// edilmez). Sayfa tek anlık görüntüdür; sayfalar arasında zincir değişebilir (çağıran TipHash ile
+// denetler).
+func (c *Client) History(addr address.Address, before string) (HistoryPage, error) {
+	q := url.Values{"address": {string(addr)}, "limit": {strconv.Itoa(historyPageSize)}}
+	if before != "" {
+		q.Set("before", before)
+	}
+	var pg HistoryPage
+	if err := c.do(http.MethodGet, "/history", q, nil, &pg); err != nil {
+		return HistoryPage{}, err
+	}
+	bad := func(what string) (HistoryPage, error) {
+		return HistoryPage{}, fmt.Errorf("%w: adres geçmişi tutarsız (%s)", ErrNodeResponse, what)
+	}
+	if pg.Address != string(addr) || pg.TipHeight < 0 || !core.IsHashHex(pg.TipHash) || len(pg.Txs) > historyPageSize {
+		return bad("adres, uç ya da kayıt sayısı")
+	}
+	for i := range pg.Txs {
+		e := &pg.Txs[i]
+		if !core.IsHashHex(e.TxID) || !core.IsHashHex(e.BlockHash) || e.Height < 0 || e.Height > pg.TipHeight || e.Index < 0 ||
+			(e.Direction != "in" && e.Direction != "out") || (e.Coinbase && e.Direction != "in") {
+			return bad("kayıt alanları")
+		}
+		if i > 0 {
+			if prev := &pg.Txs[i-1]; e.Height > prev.Height || (e.Height == prev.Height && e.Index >= prev.Index) {
+				return bad("sıra")
+			}
+		}
+	}
+	if before != "" && len(pg.Txs) > 0 {
+		height, index, err := core.ParseAddrCursor(before)
+		if first := &pg.Txs[0]; err != nil || first.Height > height || (first.Height == height && first.Index >= index) {
+			return bad("istenen imleçten eski olmayan kayıt")
+		}
+	}
+	if pg.Next != "" {
+		if n := len(pg.Txs); n == 0 || pg.Next != core.FormatAddrCursor(pg.Txs[n-1].Height, pg.Txs[n-1].Index) {
+			return bad("imleç")
+		}
+	}
+	return pg, nil
 }
 
 // Submit imzalı işlemi düğüme gönderir (POST /tx) ve düğümün döndürdüğü kimliği işleminkiyle

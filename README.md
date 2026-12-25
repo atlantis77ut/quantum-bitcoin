@@ -59,7 +59,7 @@ go build -o qbtc-wallet ./cmd/qbtc-wallet
 ./qbtc-wallet pending -wallet ~/cuzdan.json -close         # ödemenin sonucu; sonraki ödemeden önce kaydı kapatır
 ```
 
-Cüzdan dosyasını deponun dışında tutun (örnekte ev dizini). Komutlar, yedek kodu, dosya biçimi, düğüme güven ve sınırlar: [docs/CUZDAN.md](docs/CUZDAN.md).
+Cüzdan dosyasını deponun dışında tutun (örnekte ev dizini). Cüzdan kapattığı ödemeleri yanındaki geçmiş dosyasında saklar ve aynı ödemeyi kendiliğinden ikinci kez imzalamaz; betikler her ödemeye bir kimlik verir (`send -id`). Komutlar, çıkış kodları, yedek kodu, dosya biçimleri, çift ödemeye karşı koruma, düğüme güven ve sınırlar: [docs/CUZDAN.md](docs/CUZDAN.md).
 
 ## Testler
 

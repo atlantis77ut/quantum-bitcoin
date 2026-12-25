@@ -41,7 +41,7 @@ func TestSaveLoadPending(t *testing.T) {
 	}
 	tx := signedTx(t, k, 1)
 	now := time.Date(2026, 12, 24, 10, 30, 15, 999, time.FixedZone("TRT", 3*60*60))
-	if err := SavePending(path, "regtest", &tx, now); err != nil {
+	if err := SavePending(path, p, "", &tx, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := CheckPrivate(path); err != nil {
@@ -57,7 +57,7 @@ func TestSaveLoadPending(t *testing.T) {
 
 	// İkinci kayıt yazılamaz; ilki değişmez.
 	second := signedTx(t, k, 2)
-	if err := SavePending(path, "regtest", &second, now); !errors.Is(err, ErrPendingExists) {
+	if err := SavePending(path, p, "", &second, now); !errors.Is(err, ErrPendingExists) {
 		t.Fatalf("ikinci kayıt: %v", err)
 	}
 	if pend, err := LoadPending(path, h, p); err != nil || pend.TxID != tx.ID() {
@@ -81,6 +81,43 @@ func TestSaveLoadPending(t *testing.T) {
 	if err := RemovePending(path, h, p, tx.ID()); err != nil {
 		t.Fatalf("olmayan kaydı silmek: %v", err)
 	}
+
+	// Kayıt (sürüm 3) zincirin genesis'ini ve isteğin kimliğini taşır; ikisi de geri okunur.
+	const request = "fatura-2026.12:7_a"
+	if err := SavePending(path, p, request, &tx, now); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f pendingFile
+	if err := json.Unmarshal(raw, &f); err != nil || f.Version != 3 || f.Genesis != p.GenesisHash || f.RequestID != request {
+		t.Fatalf("kayıt dosyası: sürüm %d, genesis %q, istek kimliği %q (%v)", f.Version, f.Genesis, f.RequestID, err)
+	}
+	if pend, err := LoadPending(path, h, p); err != nil || pend.RequestID != request || pend.TxID != tx.ID() {
+		t.Fatalf("istek kimlikli kayıt: %v", err)
+	}
+	// Önceki sürümün (2) kaydı genesis ve istek kimliği taşımaz; okunur: o sürümle imzalanmış açık
+	// bir işlem yeni sürümle izlenip kapatılabilir.
+	older := edit(t, raw, func(m map[string]any) {
+		m["version"] = 2
+		delete(m, "genesis")
+		delete(m, "request_id")
+	})
+	if err := os.WriteFile(path, older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if pend, err := LoadPending(path, h, p); err != nil || pend.RequestID != "" || pend.TxID != tx.ID() {
+		t.Fatalf("önceki sürümün kaydı: %v", err)
+	}
+	// İstek kimliğinin yazımı.
+	for id, ok := range map[string]bool{"a": true, "A1_.:-z": true, strings.Repeat("k", 64): true, "": false, "-a": false, ".a": false,
+		"a b": false, "ödeme": false, "a/b": false, "a\n": false, strings.Repeat("k", 65): false} {
+		if err := CheckRequestID(id); (err == nil) != ok || (err != nil && !errors.Is(err, ErrBadRequestID)) {
+			t.Errorf("istek kimliği %q: %v", id, err)
+		}
+	}
 }
 
 // Doğrulanamayan kayıt okunmaz: açık bir işlem olup olmadığı bilinemez, cüzdan yeni işlem
@@ -91,7 +128,7 @@ func TestLoadPendingRejects(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cuzdan.json.pending.json")
 	tx := signedTx(t, k, 1)
-	if err := SavePending(path, "regtest", &tx, time.Unix(1800000000, 0)); err != nil {
+	if err := SavePending(path, p, "", &tx, time.Unix(1800000000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -128,14 +165,18 @@ func TestLoadPendingRejects(t *testing.T) {
 	flipped[len(flipped)-1] ^= 1
 	second := signedTx(t, k, 2)
 	cases := map[string][]byte{
-		"boş dosya":          nil,
-		"JSON değil":         []byte("kayıt"),
-		"ikinci nesne":       append(bytes.Clone(data), "{}"...),
-		"çok büyük":          append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxPendingBytes)...),
-		"bilinmeyen alan":    edit(t, data, set("note", "x")),
-		"başka biçim":        edit(t, data, set("format", "qbtc-wallet")),
-		"başka sürüm":        edit(t, data, set("version", 3)),
-		"eski sürüm, kimlik": edit(t, data, set("version", 1)),
+		"boş dosya":                nil,
+		"JSON değil":               []byte("kayıt"),
+		"ikinci nesne":             append(bytes.Clone(data), "{}"...),
+		"çok büyük":                append(bytes.Clone(data), bytes.Repeat([]byte(" "), maxPendingBytes)...),
+		"bilinmeyen alan":          edit(t, data, set("note", "x")),
+		"başka biçim":              edit(t, data, set("format", "qbtc-wallet")),
+		"başka sürüm":              edit(t, data, set("version", 4)),
+		"başka zincir":             edit(t, data, set("genesis", strings.Repeat("0", 64))),
+		"genesis yok":              edit(t, data, func(m map[string]any) { delete(m, "genesis") }),
+		"önceki sürüm, genesis'li": edit(t, data, set("version", 2)),
+		"bozuk istek kimliği":      edit(t, data, set("request_id", "iki sözcük")),
+		"eski sürüm, kimlik":       edit(t, data, set("version", 1)),
 		"eski sürüm": edit(t, data, func(m map[string]any) {
 			set("version", 1)(m)
 			inTx("sender", "QBTC"+strings.Repeat("0", 40))(m)
@@ -164,6 +205,17 @@ func TestLoadPendingRejects(t *testing.T) {
 	}
 	if _, err := LoadPending(dir, h, p); !errors.Is(err, ErrBadPending) {
 		t.Errorf("dizin: %v", err)
+	}
+	// Hedefi olmayan sembolik bağ "kayıt yok" sayılmaz: o adda bir şey vardır, yerine kayıt yazılamaz.
+	dangling := filepath.Join(dir, "bag.pending.json")
+	if err := os.Symlink(filepath.Join(dir, "yok"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	if pend, err := LoadPending(dangling, h, p); !errors.Is(err, ErrBadPending) || pend != nil {
+		t.Errorf("hedefsiz sembolik bağ: %v", err)
+	}
+	if pend, err := LoadPending(filepath.Join(dir, "hic-yok.pending.json"), h, p); err != nil || pend != nil {
+		t.Errorf("olmayan dosya: %v", err)
 	}
 	// Adres biçimi değişmeden önce yazılmış kayıt (sürüm 1): hata dosyanın yolunu ve elle
 	// silinebileceğini söyler; okuyan onu silmez (load bunu her kayıtta denetler).
@@ -203,7 +255,7 @@ func TestLoadPendingRejects(t *testing.T) {
 		if err := k.SignTx(&foreign, p); err != nil {
 			t.Fatal(err)
 		}
-		out, err := json.Marshal(pendingFile{Format: pendingFormat, Version: pendingVersion, Network: "regtest", TxID: foreign.ID(),
+		out, err := json.Marshal(pendingFile{Format: pendingFormat, Version: pendingVersion, Network: "regtest", Genesis: core.RegtestParams.GenesisHash, TxID: foreign.ID(),
 			Created: "2026-12-24T00:00:00Z", Transaction: foreign})
 		if err != nil {
 			t.Fatal(err)

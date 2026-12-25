@@ -268,6 +268,11 @@ func TestUsage(t *testing.T) {
 		cli(t, "", cmd, "-boyle-secenek-yok").want(t, exitUsage)
 		cli(t, "", cmd, "-wallet", "x", "fazla").want(t, exitUsage, "beklenmeyen argüman")
 	}
+	// Birlikte kullanılamayan ya da yazımı bozuk seçenekler dosyaya ve düğüme bakılmadan reddedilir.
+	cli(t, "", "pending", "-wallet", "x", "-reconcile", "-close").want(t, exitUsage, "-reconcile ile -close birlikte kullanılmaz")
+	cli(t, "", "pending", "-wallet", "x", "-id", "iki sözcük").want(t, exitUsage, "istek kimliği geçersiz")
+	cli(t, "", "send", "-wallet", "x", "-to", "y", "-amount", "1", "-id", strings.Repeat("a", 65)).want(t, exitUsage, "istek kimliği geçersiz")
+	cli(t, "", "send", "-wallet", "x", "-to", "y", "-amount", "1", "-repeat-of", "abc").want(t, exitUsage, "-repeat-of bir işlem kimliği olmalı")
 	var out, errb bytes.Buffer
 	if code := run([]string{"help"}, strings.NewReader(""), &out, &errb); code != exitOK || !strings.Contains(out.String(), "Kullanım:") {
 		t.Fatalf("run: çıkış kodu %d\n%s%s", code, out.String(), errb.String())
@@ -319,6 +324,16 @@ func TestHelpers(t *testing.T) {
 	a := &app{in: bufio.NewReader(strings.NewReader("\n\n  a b\nc\n\nd\n"))}
 	if first, second, third := a.readCode(), a.readCode(), a.readCode(); first != "a b c" || second != "d" || third != "" {
 		t.Errorf("readCode: %q, %q, %q", first, second, third)
+	}
+	// Başka bir istek kimliğiyle yapılmış aynı ödeme, bloğu düğümün ucundan bir günlük bloktan az
+	// gerideyse "yakın zamanda" sayılır; sonradan onaylanmış kayıtta düğümün gösterdiği blok geçerlidir.
+	day := p.DefaultTxLifetime()
+	paid := &wallet.Duplicate{Record: wallet.Record{Height: 100}}
+	late := &wallet.Duplicate{Late: true, Height: 100}
+	for tip, want := range map[int64]bool{50: true, 100: true, 100 + day - 1: true, 100 + day: false, 100 + 10*day: false} {
+		if paidRecently(paid, tip, p) != want || paidRecently(late, tip, p) != want {
+			t.Errorf("paidRecently(uç %d): beklenen %v", tip, want)
+		}
 	}
 }
 
@@ -583,8 +598,9 @@ func TestSendFlow(t *testing.T) {
 		return cli(t, "", "info", "-wallet", path, "-node", n.url())
 	}
 
-	info().want(t, exitOK, "Ağ: regtest", "Adres: "+address, "(uç 4)", "Onaylı bakiye: 50.00000000 KUANT", "Harcanabilir: 50.00000000 KUANT", "Açık işlem yok.")
-	pending().want(t, exitOK, "Açık işlem yok.")
+	info().want(t, exitOK, "Ağ: regtest", "Adres: "+address, "(uç 4)", "Onaylı bakiye: 50.00000000 KUANT", "Harcanabilir: 50.00000000 KUANT", "Açık işlem yok.",
+		"Cüzdanın sayacı: sıradaki nonce 1 (geçmişte 0 kayıt).")
+	pending().want(t, exitOK, "Açık işlem yok.", "Cüzdanın sayacı: sıradaki nonce 1 (geçmişte 0 kayıt).")
 
 	// Özet gösterilir; "evet" yazılmadıkça hiçbir şey imzalanmaz.
 	for _, answer := range []string{"hayır\n", "\n", "", "e\n"} {
@@ -646,9 +662,19 @@ func TestSendFlow(t *testing.T) {
 	if n.pooled() != 0 || !fileExists(t, pendingPath) || n.balance(to) != 7*core.Coin {
 		t.Fatalf("onaydan sonra: havuzda %d işlem, alıcının bakiyesi %d ya da kayıt kapanmış", n.pooled(), n.balance(to))
 	}
-	pending("-close").want(t, exitConfirmed, "Durum: ONAYLANDI.", "Kayıt kapatılıyor; bu komut hata vermeden biterse cüzdan yeni işlem imzalayabilir.")
+	pending("-close").want(t, exitConfirmed, "Durum: ONAYLANDI.", "Kayıt kapatılıyor; bu komut hata vermeden biterse sonuç geçmişe yazılmıştır ve cüzdan yeni işlem imzalayabilir.")
 	if fileExists(t, pendingPath) {
 		t.Fatal("pending -close kaydı kapatmadı")
+	}
+	// Kapatılan kaydın sonucu geçmişe yazıldı: dosya yalnızca sahibine açık, sayaç bir ilerledi.
+	if err := wallet.CheckPrivate(wallet.HistoryPath(path)); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []result{info(), pending()} {
+		r.want(t, exitOK, "Açık işlem yok.", "Cüzdanın sayacı: sıradaki nonce 2 (geçmişte 1 kayıt).", "Son kapatılan işlem: ", "(nonce 1, alıcı "+to+", tutar 7.00000000 KUANT): ONAYLANDI (5 yüksekliğindeki blokta)")
+		if strings.Contains(r.out, "DİKKAT") {
+			t.Fatalf("düğümle uyumlu cüzdanda uyarı:\n%v", r)
+		}
 	}
 
 	// İkinci ödeme: açık ücret ve süre, onay sorulmadan; özet standart çıktıya yazılır.
@@ -660,7 +686,7 @@ func TestSendFlow(t *testing.T) {
 		t.Fatalf("-yes ile özet standart çıktıda değil:\n%v", unasked)
 	}
 	n.mine(1, miner)
-	pending("-close").want(t, exitConfirmed, "Durum: ONAYLANDI. 6 yüksekliğindeki blokta, 1 onay", "Kayıt kapatılıyor; bu komut hata vermeden biterse cüzdan yeni işlem imzalayabilir.")
+	pending("-close").want(t, exitConfirmed, "Durum: ONAYLANDI. 6 yüksekliğindeki blokta, 1 onay", "Kayıt kapatılıyor; bu komut hata vermeden biterse sonuç geçmişe yazılmıştır ve cüzdan yeni işlem imzalayabilir.")
 	pending("-close").want(t, exitOK, "Açık işlem yok.")
 	if got := n.balance(to); got != 7*core.Coin+150_000_000 {
 		t.Fatalf("alıcının bakiyesi %d", got)
@@ -810,11 +836,14 @@ func TestSendLostReply(t *testing.T) {
 	if n.pooled() != 0 || n.balance(to) != 7*core.Coin {
 		t.Fatalf("havuzda %d işlem, alıcının bakiyesi %d: ödeme bir kez yapılmalıydı", n.pooled(), n.balance(to))
 	}
-	// Sonucu görüp kaydı pending -close ile kapattıktan sonra aynı komut yeni bir ödemedir.
+	// Kayıt pending -close ile kapatıldıktan sonra da aynı komut ödemeyi yinelemez: ödeme cüzdanın
+	// geçmişinde durur ve betik aynı ödemeyi ancak onu açıkça göstererek (-repeat-of) yineleyebilir.
 	cli(t, "", "pending", "-close", "-wallet", path, "-node", n.url()).want(t, exitConfirmed, "Kayıt kapatılıyor")
-	send(n.url()).want(t, exitOK, "Nonce 2;", "Düğüm işlemi havuza aldı")
-	if n.pooled() != 1 {
-		t.Fatalf("havuzda %d işlem", n.pooled())
+	for i := 0; i < 2; i++ {
+		send(n.url()).want(t, exitConflict, "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı", "Yeni işlem imzalanmadı", "-repeat-of ")
+	}
+	if n.pooled() != 0 || fileExists(t, wallet.PendingPath(path)) || n.balance(to) != 7*core.Coin {
+		t.Fatalf("havuzda %d işlem, alıcının bakiyesi %d: ödeme bir kez yapılmalıydı", n.pooled(), n.balance(to))
 	}
 }
 
@@ -862,8 +891,9 @@ func TestSendUnreachable(t *testing.T) {
 
 // Cüzdanın kayıtsız bir kopyası (yedek kodundan başka bir dosyaya geri getirilen cüzdan), ilk
 // dosyadan gönderilen işlem düğümün havuzunda beklerken yeni işlem imzalamaz ve aynı ödemeyi
-// yinelememesi için uyarır. Koruma işlem havuzdayken geçerlidir: işlem onaylandıktan sonra kopya
-// onu bilmez ve aynı komut yeni bir ödemedir (docs/CUZDAN.md, "Kayıt dosyaya bağlıdır").
+// yinelememesi için uyarır. İşlem onaylandıktan sonra da imzalamaz: sayacı düğümün sıradaki
+// nonce'unun gerisindedir. Zincirdeki ödemeyi uzlaştırmayla öğrenir ve ondan sonra aynı ödemeyi
+// ancak açıkça gösterilerek (-repeat-of) yineler (docs/CUZDAN.md, "Kayıt dosyaya bağlıdır").
 func TestSendFromCopy(t *testing.T) {
 	n := newNode(t)
 	pass := passFile(t, testPassword)
@@ -889,17 +919,54 @@ func TestSendFromCopy(t *testing.T) {
 		t.Fatalf("kopyadan gönderim: havuzda %d işlem ya da kopyanın bekleyen işlem kaydı var", n.pooled())
 	}
 
-	// İşlem onaylanınca ilk dosya kendi kaydını kapatır; kopya sıradaki nonce ile yeni bir ödeme
-	// imzalayabilir. O ödeme havuzdayken bu kez ilk dosya kayıtsız kopyadır.
+	// İşlem onaylanınca ilk dosya kendi kaydını kapatır. Kopya o ödemeyi bilmez: sayacı 1, düğümün
+	// sıradaki nonce'u 2. info ve pending bunu söyler; send imzalamaz, kayıt yazmaz, düğüme işlem
+	// göndermez.
 	n.mine(1, miner)
-	run(second, "pending").want(t, exitOK, "Açık işlem yok.")
+	const behind = "DİKKAT: düğümün bildirdiği sıradaki nonce 2, cüzdanın sayacı 1. Bu adresten, bu cüzdan dosyasının bilmediği 1 işlem onaylanmış"
+	reconcile := "qbtc-wallet pending -reconcile -wallet " + second
+	run(second, "pending").want(t, exitOK, "Açık işlem yok.", behind, reconcile)
+	run(second, "info").want(t, exitOK, "Açık işlem yok.", behind, reconcile)
 	run(path, "pending", "-close").want(t, exitConfirmed, "Durum: ONAYLANDI.")
-	run(second, "send", pay...).want(t, exitOK, "Nonce 2;", "Düğüm işlemi havuza aldı")
-	run(path, "send", pay...).want(t, exitOpen, "Yeni işlem imzalanmadı: "+busy)
+	for i := 0; i < 2; i++ {
+		r := run(second, "send", pay...).want(t, exitError, "hiçbir şey imzalanmadı: cüzdanın sayacı düğümün bildirdiği sıradaki nonce'u tutmuyor",
+			"cüzdanın sayacı 1, düğümün bildirdiği sıradaki nonce 2", "qbtc-wallet pending -reconcile -wallet <cüzdan dosyası>")
+		if strings.Contains(r.out, "İşlem imzalandı") {
+			t.Fatalf("sayacı geride kalan kopya imzaladı:\n%v", r)
+		}
+	}
+	if n.pooled() != 0 || fileExists(t, wallet.PendingPath(second)) || fileExists(t, wallet.HistoryPath(second)) {
+		t.Fatalf("geride kalan kopyadan gönderim: havuzda %d işlem ya da kopyanın kayıt dosyası var", n.pooled())
+	}
+
+	// Uzlaştırma ilk dosyanın ödemesini gösterir; "evet" denince kopyanın geçmişine yazılır.
+	cli(t, "evet\n", "pending", "-reconcile", "-wallet", second, "-node", n.url()).want(t, exitOK, "Geçmişe aktarılacak işlemler: 1",
+		"alıcı "+to+", tutar 7.00000000 KUANT", "Cüzdanın sayacı: 1 yerine 2 olacak.", "Geçmiş güncellendi. Cüzdanın sayacı: sıradaki nonce 2.")
+	// Kopya artık o ödemeyi bilir: aynı komut ikinci bir ödeme olurdu, reddedilir.
+	refused := run(second, "send", pay...).want(t, exitConflict, "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı",
+		"Bu ödemeyi bu cüzdan dosyası imzalamadı (uzlaştırmayla öğrenildi)", "-repeat-of ")
+	first := repeatOf(t, refused)
+	if n.pooled() != 0 || fileExists(t, wallet.PendingPath(second)) {
+		t.Fatalf("reddedilen yinelemeden sonra havuzda %d işlem ya da kayıt var", n.pooled())
+	}
+	// Bilerek yinelenen ödeme sıradaki nonce ile imzalanır. O havuzdayken bu kez ilk dosya kayıtsız
+	// kopyadır: başka bir ödemesi havuz boşalana kadar imzalanmaz.
+	run(second, "send", append(pay, "-repeat-of", first)...).want(t, exitOK, "Nonce 2;", "Düğüm işlemi havuza aldı")
+	run(path, "send", "-password-file", pass, "-to", to, "-amount", "3", "-yes").want(t, exitOpen, "Yeni işlem imzalanmadı: "+busy)
 	n.mine(1, miner)
 	if got := n.balance(to); got != 14*core.Coin {
 		t.Fatalf("alıcının bakiyesi %d", got)
 	}
+}
+
+// repeatOf reddedilen yinelenen ödemenin çıktısından, yinelemek için verilecek işlem kimliğini okur.
+func repeatOf(t *testing.T, r result) string {
+	t.Helper()
+	m := regexp.MustCompile(`-repeat-of ([0-9a-f]{64})\n`).FindStringSubmatch(r.out)
+	if m == nil {
+		t.Fatalf("çıktıda -repeat-of önerisi yok:\n%v", r)
+	}
+	return m[1]
 }
 
 // Onaylanmayan işlem komut satırından: süre dolana kadar cüzdan kilitlidir; dolunca sonuç "ödeme
@@ -949,7 +1016,7 @@ func TestSendExpired(t *testing.T) {
 	if !fileExists(t, pendingPath) || n.pooled() != 0 {
 		t.Fatalf("süre dolumundan sonra: havuzda %d işlem ya da kayıt kapanmış", n.pooled())
 	}
-	pending("-close").want(t, exitExpired, "Durum: SÜRESİ DOLDU.", "Kayıt kapatılıyor; bu komut hata vermeden biterse cüzdan yeni işlem imzalayabilir.")
+	pending("-close").want(t, exitExpired, "Durum: SÜRESİ DOLDU.", "Kayıt kapatılıyor; bu komut hata vermeden biterse sonuç geçmişe yazılmıştır ve cüzdan yeni işlem imzalayabilir.")
 	pending().want(t, exitOK, "Açık işlem yok.")
 	if fileExists(t, pendingPath) || n.pooled() != 0 || n.balance(to) != 0 {
 		t.Fatalf("süre dolumundan sonra: havuzda %d işlem, alıcının bakiyesi %d", n.pooled(), n.balance(to))
@@ -963,8 +1030,9 @@ func TestSendExpired(t *testing.T) {
 }
 
 // Süresi dolan işlemin nonce'unu cüzdanın başka bir kopyası harcadıysa cüzdan "ödeme yapılmadı"
-// demez: kayıt durur, yeni işlem imzalanmaz ve kullanıcıya ne yapacağı söylenir. Kayıt elle
-// silinince cüzdan yeniden kullanılır.
+// demez: kayıt durur, yeni işlem imzalanmaz ve kullanıcıya ne yapacağı söylenir. Kaydı uzlaştırma
+// kapatır: nonce'u harcayan işlemi düğümden okur, gösterir ve onayla kaydı "çakıştı" diye yazar.
+// Ondan sonra aynı ödeme yeniden istenirse cüzdan onu kopyanın ödemesi olarak tanır.
 func TestPendingNonceMoved(t *testing.T) {
 	n := newNode(t)
 	pass := passFile(t, testPassword)
@@ -988,24 +1056,43 @@ func TestPendingNonceMoved(t *testing.T) {
 	second := filepath.Join(t.TempDir(), "kopya.json")
 	cli(t, code+"\n", "restore", "-wallet", second, "-password-file", pass).want(t, exitOK, "Cüzdan geri getirildi")
 	pay(second).want(t, exitOK, "Nonce 1;", "Düğüm işlemi havuza aldı")
+	reconcile := func(answer string) result {
+		t.Helper()
+		return cli(t, answer, "pending", "-reconcile", "-wallet", path, "-node", n.url())
+	}
 	// Kopyanın işlemi henüz havuzda: düğümün sıradaki nonce'u onu da sayar. Cüzdan yine "ödeme
-	// yapılmadı" demez ve kaydı silmeden önce o işlemin sonuçlanmasının beklenmesini söyler.
-	cli(t, "", "pending", "-wallet", path, "-node", n.url()).want(t, exitError, "sıradaki nonce'u bu işlemi geçmiş", "sonuçlanmasını bekleyin")
+	// yapılmadı" demez; uzlaştırma da o işlem sonuçlanmadan zinciri sayamaz.
+	cli(t, "", "pending", "-wallet", path, "-node", n.url()).want(t, exitError, "sıradaki nonce'u bu işlemi geçmiş", "qbtc-wallet pending -reconcile")
+	reconcile("evet\n").want(t, exitError, "düğümün havuzunda bu adresten giden bir işlem bekliyor")
 	n.mine(1, miner)
 
 	// İlk dosyanın işlemi zincirde yok ama nonce'u harcanmış.
-	for _, cmd := range []string{"info", "pending"} {
-		cli(t, "", cmd, "-wallet", path, "-node", n.url()).want(t, exitError, "sıradaki nonce'u bu işlemi geçmiş",
-			"tutar 1.00000000 KUANT, nonce 1), düğümün bildirdiği sıradaki nonce 2", pendingPath, "kayıt dosyasını elle silin")
+	for _, args := range [][]string{{"info"}, {"pending"}, {"pending", "-close"}} {
+		cli(t, "", append(args, "-wallet", path, "-node", n.url())...).want(t, exitError, "sıradaki nonce'u bu işlemi geçmiş",
+			"tutar 1.00000000 KUANT, nonce 1), düğümün bildirdiği sıradaki nonce 2", pendingPath, "Kayıt dosyasını elle silmeyin")
 	}
 	pay(path).want(t, exitError, "sıradaki nonce'u bu işlemi geçmiş")
-	if !fileExists(t, pendingPath) || n.pooled() != 0 || n.balance(to) != core.Coin {
+	if !fileExists(t, pendingPath) || n.pooled() != 0 || n.balance(to) != core.Coin || fileExists(t, wallet.HistoryPath(path)) {
 		t.Fatalf("nonce'u harcanmış işlem: havuzda %d işlem, alıcının bakiyesi %d ya da kayıt kapanmış", n.pooled(), n.balance(to))
 	}
-	if err := os.Remove(pendingPath); err != nil {
-		t.Fatal(err)
+
+	// Uzlaştırma nonce'u harcayan işlemi gösterir; onaylanmazsa hiçbir şey değişmez.
+	const plan = "Kapatılacak açık kayıt: "
+	reconcile("hayır\n").want(t, exitError, "Geçmişe aktarılacak işlemler: 1", plan, "Sonuç: ÇAKIŞTI.", "Vazgeçildi; hiçbir şey değişmedi.")
+	if !fileExists(t, pendingPath) || fileExists(t, wallet.HistoryPath(path)) {
+		t.Fatal("onaylanmayan uzlaştırma kayıtları değiştirdi")
 	}
-	cli(t, "", "pending", "-wallet", path, "-node", n.url()).want(t, exitOK, "Açık işlem yok.")
+	reconcile("evet\n").want(t, exitOK, "Geçmişe aktarılacak işlemler: 1", plan, "Cüzdanın sayacı: 1 yerine 2 olacak.", "Geçmiş güncellendi. Cüzdanın sayacı: sıradaki nonce 2.")
+	if fileExists(t, pendingPath) {
+		t.Fatal("uzlaştırma nonce'u harcanmış kaydı kapatmadı")
+	}
+	cli(t, "", "pending", "-wallet", path, "-node", n.url()).want(t, exitOK, "Açık işlem yok.", "Son kapatılan işlem: ", "ÇAKIŞTI (ödeme bu işlemle yapılmadı; nonce'unu ")
+	reconcile("").want(t, exitOK, "Cüzdanın geçmişi düğümün zinciriyle uyumlu; değiştirilecek bir şey yok.")
+	// Aynı ödeme yeniden istenirse cüzdan kopyanın ödemesini tanır: ikinci ödeme imzalanmaz.
+	pay(path).want(t, exitConflict, "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı", "uzlaştırmayla öğrenildi", "-repeat-of ")
+	if n.pooled() != 0 || fileExists(t, pendingPath) || n.balance(to) != core.Coin {
+		t.Fatalf("uzlaştırmadan sonra: havuzda %d işlem, alıcının bakiyesi %d", n.pooled(), n.balance(to))
+	}
 }
 
 // failWriter her yazımda hata verir (ör. dolu disk).
