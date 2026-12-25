@@ -161,6 +161,33 @@ jobs:
             grep -F -e "--- PASS: $test " /tmp/adres.log
           done
 
+      - name: Ödeme bağlantısı vektörleri (Go kodunu çağırmayan Python ayrıştırıcısı, betiğin kendi sınamaları; Go testleri adlarıyla)
+        run: |
+          export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
+          # Go testleri payuri/testdata/vectors.json dosyasını Go kodunun ayrıştırıcısı ve üreticisiyle
+          # karşılaştırır; betik dosyayı kendi ayrıştırıcısıyla baştan üretip bayt bayt karşılaştırır.
+          # İkisi birlikte: Go = dosya = betik.
+          python3 -I scripts/odeme_baglantisi_vektor.py denetle payuri/testdata/vectors.json
+          python3 -I scripts/odeme_baglantisi_vektor_test.py
+          # Testler "Derleme, vet, test" adımında yarış denetimiyle de koşar; burada adlarıyla görünürler:
+          # yeniden adlandırılıp sessizce atlanırlarsa adım kırmızıya döner. TestTerminalQueue,
+          # TestSendLinkOnTerminal ve TestSendLinkProcess gerçek bir sahte terminal ister: açılamayan
+          # koşucuda atlanırlar ve adım kırmızıya döner.
+          go test -count=1 -v -run '^(Test(Vector|CheckNetwork|MainnetClosed|WrongNetwork|SchemeCase|OnlyPrintableASCII|EverySingleByteChange|FormatRejects|ShortAmount|ErrorsDoNotEchoInput|RandomMutations)|FuzzParse)' ./payuri/ > /tmp/odeme.log 2>&1 || { cat /tmp/odeme.log; exit 1; }
+          go test -count=1 -v -run '^Test(AddressLink|LinkMainnetClosed|ResolveLink|ReadLink|TailKind|ConfirmLink|SendLink|TerminalQueue)' ./cmd/qbtc-wallet/ > /tmp/odeme-cuzdan.log 2>&1 || { cat /tmp/odeme-cuzdan.log; exit 1; }
+          # Cüzdan sınamalarının düğümü her blok için günlük satırı yazar; sonuç satırları yeter.
+          grep -E -e '^(=== RUN|--- |PASS|FAIL|ok)' /tmp/odeme-cuzdan.log >> /tmp/odeme.log
+          cat /tmp/odeme.log
+          for test in TestVectorHeader TestVectorFormat TestVectorParseValid TestVectorParseInvalid TestVectorAmounts \
+            TestCheckNetwork TestMainnetClosed TestWrongNetwork TestSchemeCase TestOnlyPrintableASCII \
+            TestEverySingleByteChange TestFormatRejects TestShortAmount TestErrorsDoNotEchoInput TestRandomMutations \
+            FuzzParse TestAddressLink TestAddressLinkSpelling TestLinkMainnetClosed TestResolveLink TestReadLink \
+            TestReadLinkSettles TestReadLinkQuiet TestTailKind TestConfirmLinkCode TestConfirmLinkHush TestSendLink \
+            TestSendLinkNeedsTerminal TestSendLinkScript TestSendLinkRepeat TestTerminalQueue TestSendLinkOnTerminal \
+            TestSendLinkProcess; do
+            grep -F -e "--- PASS: $test " /tmp/odeme.log
+          done
+
       - name: Autolykos v2 ve PoW bağlaması vektörleri (Go kodunu çağırmayan Python hesabı; betiklerin kendi sınamaları)
         run: |
           # Go testi (TestAutolykosV2VectorFile) dosyadaki her isabeti Go kodunun hesabıyla karşılaştırır;
@@ -242,6 +269,60 @@ jobs:
           python3 -I -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "scripts"); import adres_vektor; print(adres_vektor.decode_address("testnet", sys.argv[1]))' "$addr" | grep -Eq '^01[0-9a-f]{64}$'
           # Dosyadaki adres, parolayla açılan ana sırdan türeyen adrestir.
           test "$(/tmp/qbtc-wallet address -verify -wallet "$d/a.json" -password-file "$d/parola")" = "$addr"
+          # Ödeme bağlantısı ve QR yazımı (adres büyük harfle): Go kodunu çağırmayan betik ikisini de aynı
+          # adrese ve tutara (taban birim) çözer.
+          link="$(/tmp/qbtc-wallet address -wallet "$d/a.json" -uri -amount 12.5)"
+          test "$link" = "kuantbtc:$addr?amount=12.5"
+          test "$(python3 -I scripts/odeme_baglantisi_vektor.py coz testnet "$link")" = "$addr 1250000000 0"
+          qr="$(/tmp/qbtc-wallet address -wallet "$d/a.json" -uri -qr -amount 12.5)"
+          test "$qr" = "kuantbtc:$(printf '%s' "$addr" | tr a-z A-Z)?amount=12.5"
+          test "$(python3 -I scripts/odeme_baglantisi_vektor.py coz testnet "$qr")" = "$addr 1250000000 0"
+          test "$(/tmp/qbtc-wallet address -verify -wallet "$d/a.json" -password-file "$d/parola" -uri)" = "kuantbtc:$addr"
+          # Bağlantıyla gönderimde onay yalnızca terminalden okunur: bağlantıyı ve "evet" yanıtını borudan
+          # alan komut hiçbir şey okumadan, düğüme bağlanmadan 2 ile biter; beklenen değerleri verilmemiş
+          # betik kipi de (-yes) öyle.
+          rc=0
+          out="$(printf '%s\nevet\n' "$link" | /tmp/qbtc-wallet send -wallet "$d/a.json" -node http://127.0.0.1:1 -password-file "$d/parola" -uri - 2>&1)" || rc=$?
+          echo "$out"
+          test "$rc" -eq 2
+          echo "$out" | grep -qF 'onay yalnızca terminalden okunur'
+          rc=0
+          out="$(printf '%s\n' "$link" | /tmp/qbtc-wallet send -wallet "$d/a.json" -node http://127.0.0.1:1 -password-file "$d/parola" -yes -uri - 2>&1)" || rc=$?
+          echo "$out"
+          test "$rc" -eq 2
+          echo "$out" | grep -qF -e '-to ve -amount gerekli'
+          # Beklenen değerleri verilmiş betik kipi bağlantıyı okur ve düğüme bağlanılmadan reddeder: tutarı
+          # beklenenden başka olan ve başka alıcıyı gösteren bağlantıyı 2 ile; adresinin yazımı bozuk olan
+          # (öneki değiştirilmiş, sağlaması tutmayan) ve başka ağın geçerli adresini taşıyan bağlantıyı 1 ile.
+          # Başka alıcının ve başka ağın adresini Go kodunu çağırmayan betik üretir.
+          adres() {
+            python3 -I -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "scripts"); import adres_vektor; print(adres_vektor.encode_address(sys.argv[1], sys.argv[2] or adres_vektor.decode_address("testnet", sys.argv[3])))' "$@"
+          }
+          rc=0
+          out="$(printf '%s\n' "$link" | /tmp/qbtc-wallet send -wallet "$d/a.json" -node http://127.0.0.1:1 -password-file "$d/parola" -yes -uri - -to "$addr" -amount 12.6 2>&1)" || rc=$?
+          echo "$out"
+          test "$rc" -eq 2
+          echo "$out" | grep -qF 'ödeme bağlantısındaki tutar değil'
+          baska="$(adres testnet 015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a "")"
+          echo "$baska" | grep -Eq '^tkuant1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{59}$'
+          test "$baska" != "$addr"
+          rc=0
+          out="$(printf 'kuantbtc:%s?amount=12.5\n' "$baska" | /tmp/qbtc-wallet send -wallet "$d/a.json" -node http://127.0.0.1:1 -password-file "$d/parola" -yes -uri - -to "$addr" -amount 12.5 2>&1)" || rc=$?
+          echo "$out"
+          test "$rc" -eq 2
+          echo "$out" | grep -qF -e '-to ile verilen adres ödeme bağlantısındaki alıcı değil'
+          rc=0
+          out="$(printf 'kuantbtc:r%s?amount=12.5\n' "${addr#t}" | /tmp/qbtc-wallet send -wallet "$d/a.json" -node http://127.0.0.1:1 -password-file "$d/parola" -yes -uri - -to "$addr" -amount 12.5 2>&1)" || rc=$?
+          echo "$out"
+          test "$rc" -eq 1
+          echo "$out" | grep -qF 'geçersiz ödeme bağlantısı: alıcı adresi'
+          regtest="$(adres regtest "" "$addr")"
+          echo "$regtest" | grep -Eq '^rkuant1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{59}$'
+          rc=0
+          out="$(printf 'kuantbtc:%s?amount=12.5\n' "$regtest" | /tmp/qbtc-wallet send -wallet "$d/a.json" -node http://127.0.0.1:1 -password-file "$d/parola" -yes -uri - -to "$addr" -amount 12.5 2>&1)" || rc=$?
+          echo "$out"
+          test "$rc" -eq 1
+          echo "$out" | grep -qF 'adres başka bir ağa ait: regtest adresi'
           # Kâğıttaki kod cüzdanınkiyle aynıdır ve başka bir dosyaya aynı adresi geri getirir.
           /tmp/qbtc-wallet backup -verify -wallet "$d/a.json" -password-file "$d/parola" < "$d/kod"
           /tmp/qbtc-wallet restore -wallet "$d/b.json" -password-file "$d/parola" < "$d/kod"
@@ -264,7 +345,7 @@ jobs:
           cmp "$d/a.json" "$d/a.once"
           rm -r "$d"
 
-      - name: Düğüm ve cüzdan ikilileri uçtan uca (regtest, gerçek TCP; kimlikli ve kimliksiz ödeme, yineleme, gözden geçirme, sahte terminalde onay ve parola)
+      - name: Düğüm ve cüzdan ikilileri uçtan uca (regtest, gerçek TCP; kimlikli ve kimliksiz ödeme, yineleme, gözden geçirme, sahte terminalde onay ve parola, ödeme bağlantısı)
         run: |
           export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
           go build -o /tmp/qbtc-uctan-uca .

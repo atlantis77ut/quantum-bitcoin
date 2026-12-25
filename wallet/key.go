@@ -39,7 +39,9 @@ var (
 // CheckNetwork ağın cüzdan açmaya açık olduğunu denetler. Mainnet bilerek kapalıdır (kullanıcı
 // kararı 2026-12-24): lansmandan önceki sürümlerle açılan cüzdan gerçek ağda geçerli olmaz,
 // böylece yedek kodu ve dosya biçimi lansmana kadar düzeltilebilir kalır. Mainnet buraya
-// eklendiği an o biçimler donar (docs/CUZDAN.md).
+// eklendiği an o biçimler donar (docs/CUZDAN.md). Ödeme bağlantısının kilidi ayrıdır
+// (payuri.CheckNetwork, kullanıcı kararı 2026-12-25): bu kilit kalkarken o kendiliğinden kalkmaz
+// ve şartları sağlanmadan kaldırılmaz (docs/CUZDAN.md, "Mainnet'ten önce" madde 6).
 func CheckNetwork(name string) error {
 	switch name {
 	case "testnet", "regtest":

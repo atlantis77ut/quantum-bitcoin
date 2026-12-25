@@ -1,0 +1,1763 @@
+{
+  "generator": "scripts/odeme_baglantisi_vektor.py",
+  "scheme": "kuantbtc",
+  "max_length": 2048,
+  "amount_parameter": "amount",
+  "optional_prefix": "opt-",
+  "optional_name_max": 32,
+  "amount_decimals": 8,
+  "max_amount": "9223372036854775807",
+  "hrp": {
+    "mainnet": "kuant",
+    "testnet": "tkuant",
+    "regtest": "rkuant"
+  },
+  "accounts": [
+    {
+      "name": "\u00f6deme ba\u011flant\u0131s\u0131 vekt\u00f6r\u00fc A",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "addresses": {
+        "mainnet": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+        "testnet": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+        "regtest": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40"
+      }
+    },
+    {
+      "name": "\u00f6deme ba\u011flant\u0131s\u0131 vekt\u00f6r\u00fc B",
+      "account_id": "01c3107318a1945432e0b13746786f7ee09ae68bd173e367a9e6d5ee11483764d1",
+      "addresses": {
+        "mainnet": "kuant1q8p3qucc5x29gvhqkym5v7r00msf4e5t69e7xeafum27uy2gxajdzt2axx0",
+        "testnet": "tkuant1q8p3qucc5x29gvhqkym5v7r00msf4e5t69e7xeafum27uy2gxajdzg3x05f",
+        "regtest": "rkuant1q8p3qucc5x29gvhqkym5v7r00msf4e5t69e7xeafum27uy2gxajdzejq22m"
+      }
+    }
+  ],
+  "format": [
+    {
+      "name": "mainnet, tutars\u0131z",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "0",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM"
+    },
+    {
+      "name": "mainnet, 0.00000001 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "1",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=0.00000001",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=0.00000001"
+    },
+    {
+      "name": "mainnet, 0.0000001 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "10",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=0.0000001",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=0.0000001"
+    },
+    {
+      "name": "mainnet, 0.00001 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "1000",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=0.00001",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=0.00001"
+    },
+    {
+      "name": "mainnet, 0.1 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "10000000",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=0.1",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=0.1"
+    },
+    {
+      "name": "mainnet, 1 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "100000000",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=1",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=1"
+    },
+    {
+      "name": "mainnet, 10 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "1000000000",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=10",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=10"
+    },
+    {
+      "name": "mainnet, 100 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "10000000000",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=100",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=100"
+    },
+    {
+      "name": "mainnet, 12.5 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "1250000000",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=12.5",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=12.5"
+    },
+    {
+      "name": "mainnet, 1234567.00000089 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "123456700000089",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=1234567.00000089",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=1234567.00000089"
+    },
+    {
+      "name": "mainnet, 21000000 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "2100000000000000",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=21000000",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=21000000"
+    },
+    {
+      "name": "mainnet, 92233720368.54775807 KUANTBTC",
+      "network": "mainnet",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "amount": "9223372036854775807",
+      "link": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=92233720368.54775807",
+      "qr": "kuantbtc:KUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWGUS0EM?amount=92233720368.54775807"
+    },
+    {
+      "name": "testnet, tutars\u0131z",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "0",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA"
+    },
+    {
+      "name": "testnet, 0.00000001 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "1",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0.00000001",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=0.00000001"
+    },
+    {
+      "name": "testnet, 0.0000001 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "10",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0.0000001",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=0.0000001"
+    },
+    {
+      "name": "testnet, 0.00001 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "1000",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0.00001",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=0.00001"
+    },
+    {
+      "name": "testnet, 0.1 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "10000000",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0.1",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=0.1"
+    },
+    {
+      "name": "testnet, 1 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "100000000",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=1"
+    },
+    {
+      "name": "testnet, 10 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "1000000000",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=10",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=10"
+    },
+    {
+      "name": "testnet, 100 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "10000000000",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=100",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=100"
+    },
+    {
+      "name": "testnet, 12.5 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "1250000000",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=12.5",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=12.5"
+    },
+    {
+      "name": "testnet, 1234567.00000089 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "123456700000089",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1234567.00000089",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=1234567.00000089"
+    },
+    {
+      "name": "testnet, 21000000 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "2100000000000000",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=21000000",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=21000000"
+    },
+    {
+      "name": "testnet, 92233720368.54775807 KUANTBTC",
+      "network": "testnet",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "amount": "9223372036854775807",
+      "link": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=92233720368.54775807",
+      "qr": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=92233720368.54775807"
+    },
+    {
+      "name": "regtest, tutars\u0131z",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "0",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40"
+    },
+    {
+      "name": "regtest, 0.00000001 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "1",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=0.00000001",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=0.00000001"
+    },
+    {
+      "name": "regtest, 0.0000001 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "10",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=0.0000001",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=0.0000001"
+    },
+    {
+      "name": "regtest, 0.00001 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "1000",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=0.00001",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=0.00001"
+    },
+    {
+      "name": "regtest, 0.1 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "10000000",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=0.1",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=0.1"
+    },
+    {
+      "name": "regtest, 1 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "100000000",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=1",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=1"
+    },
+    {
+      "name": "regtest, 10 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "1000000000",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=10",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=10"
+    },
+    {
+      "name": "regtest, 100 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "10000000000",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=100",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=100"
+    },
+    {
+      "name": "regtest, 12.5 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "1250000000",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=12.5",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=12.5"
+    },
+    {
+      "name": "regtest, 1234567.00000089 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "123456700000089",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=1234567.00000089",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=1234567.00000089"
+    },
+    {
+      "name": "regtest, 21000000 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "2100000000000000",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=21000000",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=21000000"
+    },
+    {
+      "name": "regtest, 92233720368.54775807 KUANTBTC",
+      "network": "regtest",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "amount": "9223372036854775807",
+      "link": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=92233720368.54775807",
+      "qr": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40?amount=92233720368.54775807"
+    }
+  ],
+  "parse_valid": [
+    {
+      "name": "kanonik, tutars\u0131z",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 0
+    },
+    {
+      "name": "kanonik, tutarl\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=12.5",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "1250000000",
+      "ignored": 0
+    },
+    {
+      "name": "regtest, kanonik",
+      "network": "regtest",
+      "text": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=12.5",
+      "address": "rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "1250000000",
+      "ignored": 0
+    },
+    {
+      "name": "mainnet, kanonik",
+      "network": "mainnet",
+      "text": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em?amount=12.5",
+      "address": "kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "1250000000",
+      "ignored": 0
+    },
+    {
+      "name": "ikinci hesap",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q8p3qucc5x29gvhqkym5v7r00msf4e5t69e7xeafum27uy2gxajdzg3x05f?amount=1",
+      "address": "tkuant1q8p3qucc5x29gvhqkym5v7r00msf4e5t69e7xeafum27uy2gxajdzg3x05f",
+      "account_id": "01c3107318a1945432e0b13746786f7ee09ae68bd173e367a9e6d5ee11483764d1",
+      "amount": "100000000",
+      "ignored": 0
+    },
+    {
+      "name": "QR yaz\u0131m\u0131: adres b\u00fcy\u00fck harf",
+      "network": "testnet",
+      "text": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?amount=12.5",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "1250000000",
+      "ignored": 0
+    },
+    {
+      "name": "QR yaz\u0131m\u0131, tutars\u0131z",
+      "network": "testnet",
+      "text": "kuantbtc:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 0
+    },
+    {
+      "name": "t\u00fcm\u00fc b\u00fcy\u00fck harf",
+      "network": "testnet",
+      "text": "KUANTBTC:TKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNWT8TXTA?AMOUNT=12.5",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "1250000000",
+      "ignored": 0
+    },
+    {
+      "name": "\u015fema b\u00fcy\u00fck, adres k\u00fc\u00e7\u00fck harf",
+      "network": "testnet",
+      "text": "KUANTBTC:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 0
+    },
+    {
+      "name": "\u015fema kar\u0131\u015f\u0131k harf",
+      "network": "testnet",
+      "text": "KuantBtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 0
+    },
+    {
+      "name": "parametre ad\u0131 kar\u0131\u015f\u0131k harf",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?AmOuNt=1",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "100000000",
+      "ignored": 0
+    },
+    {
+      "name": "uzun tutar yaz\u0131m\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=12.50000000",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "1250000000",
+      "ignored": 0
+    },
+    {
+      "name": "tamsay\u0131 tutar",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=7",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "700000000",
+      "ignored": 0
+    },
+    {
+      "name": "en k\u00fc\u00e7\u00fck tutar",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0.00000001",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "1",
+      "ignored": 0
+    },
+    {
+      "name": "en b\u00fcy\u00fck tutar",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=92233720368.54775807",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "9223372036854775807",
+      "ignored": 0
+    },
+    {
+      "name": "opt- parametresi tutardan \u00f6nce",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-etiket=kahve&amount=3",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "300000000",
+      "ignored": 1
+    },
+    {
+      "name": "opt- parametresi tutardan sonra",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=3&opt-etiket=kahve",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "300000000",
+      "ignored": 1
+    },
+    {
+      "name": "yaln\u0131zca opt- parametresi",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=1",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 1
+    },
+    {
+      "name": "opt- de\u011feri bo\u015f",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 1
+    },
+    {
+      "name": "opt- de\u011ferinde y\u00fczde ka\u00e7\u0131\u015f\u0131 (k\u00fc\u00e7\u00fck harf hex)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-not=kahve%20ve%20%c3%a7ay&amount=1",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "100000000",
+      "ignored": 1
+    },
+    {
+      "name": "opt- de\u011ferinde y\u00fczde ka\u00e7\u0131\u015f\u0131 (b\u00fcy\u00fck harf hex)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-not=%C3%A7ay",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 1
+    },
+    {
+      "name": "opt- de\u011ferinde ka\u00e7\u0131\u015fl\u0131 ay\u0131r\u0131c\u0131lar",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=%26amount%3D9&amount=1",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "100000000",
+      "ignored": 1
+    },
+    {
+      "name": "opt- de\u011ferinde ayr\u0131lmam\u0131\u015f karakterler",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=Az09-._~",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 1
+    },
+    {
+      "name": "opt- ad\u0131 b\u00fcy\u00fck harf",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?OPT-ETIKET=x",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 1
+    },
+    {
+      "name": "opt-amount tutar de\u011fildir",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-amount=5",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 1
+    },
+    {
+      "name": "opt-amount ile amount",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-amount=5&amount=7",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "700000000",
+      "ignored": 1
+    },
+    {
+      "name": "opt- ad\u0131 32 karakter",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=1",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 1
+    },
+    {
+      "name": "opt- ad\u0131 rakamla ba\u015flar ve tire ta\u015f\u0131r",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-2-b-=x",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "0",
+      "ignored": 1
+    },
+    {
+      "name": "\u00fc\u00e7 opt- parametresi",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=1&opt-b=2&amount=4&opt-c=3",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "400000000",
+      "ignored": 3
+    },
+    {
+      "name": "tam 2048 bayt",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1&opt-dolgu=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "address": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "account_id": "017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "amount": "100000000",
+      "ignored": 1
+    }
+  ],
+  "parse_invalid": [
+    {
+      "name": "bo\u015f metin",
+      "network": "testnet",
+      "text": "",
+      "class": "yaz\u0131m",
+      "why": "metin bo\u015f"
+    },
+    {
+      "name": "2049 bayt",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1&opt-dolgu=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "class": "yaz\u0131m",
+      "why": "metin 2048 bayttan uzun"
+    },
+    {
+      "name": "2049 bayt ve adresi bozuk (uzunluk \u00f6nce denetlenir)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txt7?amount=1&opt-dolgu=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "class": "yaz\u0131m",
+      "why": "metin 2048 bayttan uzun"
+    },
+    {
+      "name": "ba\u015fta bo\u015fluk",
+      "network": "testnet",
+      "text": " kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "sonda bo\u015fluk",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta ",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "sonda sat\u0131r sonu",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta\n",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "sonda CR LF",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta\r\n",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "\u015femadan sonra sekme",
+      "network": "testnet",
+      "text": "kuantbtc:\ttkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "NUL bayt\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta\u0000",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "DEL bayt\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=\u007f",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "\u015femada Kelvin i\u015fareti (U+212A; str.lower() onu k yapar)",
+      "network": "testnet",
+      "text": "\u212auantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "tam geni\u015flikli iki nokta (U+FF1A)",
+      "network": "testnet",
+      "text": "kuantbtc\uff1atkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "adresin sonunda s\u0131f\u0131r geni\u015flikli bo\u015fluk (U+200B)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta\u200b",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "sorguda ASCII d\u0131\u015f\u0131 karakter ve bozuk adres (karakter \u00f6nce denetlenir)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txt7?opt-a=\u00e7",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "iki nokta yok: \u00e7\u0131plak adres",
+      "network": "testnet",
+      "text": "tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015fema kuantbtc de\u011fil"
+    },
+    {
+      "name": "\u015fema bo\u015f",
+      "network": "testnet",
+      "text": ":tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015fema kuantbtc de\u011fil"
+    },
+    {
+      "name": "ba\u015fka \u015fema (bitcoin)",
+      "network": "testnet",
+      "text": "bitcoin:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015fema kuantbtc de\u011fil"
+    },
+    {
+      "name": "ba\u015fka \u015fema ve bozuk adres (\u015fema \u00f6nce denetlenir)",
+      "network": "testnet",
+      "text": "bitcoin:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txt7",
+      "class": "yaz\u0131m",
+      "why": "\u015fema kuantbtc de\u011fil"
+    },
+    {
+      "name": "\u015feman\u0131n \u00f6neki (kuant)",
+      "network": "testnet",
+      "text": "kuant:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015fema kuantbtc de\u011fil"
+    },
+    {
+      "name": "\u015femadan uzun (kuantbtcx)",
+      "network": "testnet",
+      "text": "kuantbtcx:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015fema kuantbtc de\u011fil"
+    },
+    {
+      "name": "a\u011f \u00f6nekli \u015fema (tkuantbtc)",
+      "network": "testnet",
+      "text": "tkuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015fema kuantbtc de\u011fil"
+    },
+    {
+      "name": "web+ \u00f6nekli \u015fema",
+      "network": "testnet",
+      "text": "web+kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015fema kuantbtc de\u011fil"
+    },
+    {
+      "name": "\u015femadan sonra //",
+      "network": "testnet",
+      "text": "kuantbtc://tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "\u015femadan sonra /",
+      "network": "testnet",
+      "text": "kuantbtc:/tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "adres yok",
+      "network": "testnet",
+      "text": "kuantbtc:",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "adres yok, sorgu var",
+      "network": "testnet",
+      "text": "kuantbtc:?amount=1",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "adresten sonra par\u00e7a (#)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta#x",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "adresten sonra /",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta/",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "adresten sonra ;",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta;amount=1",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "\u015fema iki kez",
+      "network": "testnet",
+      "text": "kuantbtc:kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "adreste y\u00fczde ka\u00e7\u0131\u015f\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txt%61",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "adres metni harf-rakam de\u011fil ve sorgu bozuk",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta-?memo=x",
+      "class": "yaz\u0131m",
+      "why": "\u015femadan sonra adres gelmiyor"
+    },
+    {
+      "name": "bo\u015f sorgu",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?",
+      "class": "yaz\u0131m",
+      "why": "bo\u015f parametre"
+    },
+    {
+      "name": "sorgu & ile ba\u015flar",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?&amount=1",
+      "class": "yaz\u0131m",
+      "why": "bo\u015f parametre"
+    },
+    {
+      "name": "sorgu & ile biter",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1&",
+      "class": "yaz\u0131m",
+      "why": "bo\u015f parametre"
+    },
+    {
+      "name": "ard\u0131\u015f\u0131k &&",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1&&opt-a=1",
+      "class": "yaz\u0131m",
+      "why": "bo\u015f parametre"
+    },
+    {
+      "name": "yaln\u0131zca &",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?&",
+      "class": "yaz\u0131m",
+      "why": "bo\u015f parametre"
+    },
+    {
+      "name": "= ta\u015f\u0131mayan parametre",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount",
+      "class": "yaz\u0131m",
+      "why": "parametre ad=de\u011fer bi\u00e7iminde de\u011fil"
+    },
+    {
+      "name": "= ta\u015f\u0131mayan opt- parametresi",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a",
+      "class": "yaz\u0131m",
+      "why": "parametre ad=de\u011fer bi\u00e7iminde de\u011fil"
+    },
+    {
+      "name": "ad\u0131 bo\u015f parametre",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?=5",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "yinelenen amount (ayn\u0131 de\u011fer)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1&amount=1",
+      "class": "yaz\u0131m",
+      "why": "yinelenen amount"
+    },
+    {
+      "name": "yinelenen amount (farkl\u0131 de\u011fer)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1&amount=2",
+      "class": "yaz\u0131m",
+      "why": "yinelenen amount"
+    },
+    {
+      "name": "yinelenen amount (farkl\u0131 harf b\u00fcy\u00fckl\u00fc\u011f\u00fc)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1&AMOUNT=1",
+      "class": "yaz\u0131m",
+      "why": "yinelenen amount"
+    },
+    {
+      "name": "yinelenen amount, ikincisi ge\u00e7ersiz",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1&amount=abc",
+      "class": "yaz\u0131m",
+      "why": "yinelenen amount"
+    },
+    {
+      "name": "ikinci ? tutar\u0131n i\u00e7inde kal\u0131r",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1?amount=2",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tan\u0131nmayan parametre: memo",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?memo=fatura42",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "tan\u0131nmayan parametre tutardan sonra: memo",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=5&memo=fatura42",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "tan\u0131nmayan parametre: label",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?label=Kahveci",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "tan\u0131nmayan parametre: message",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?message=siparis%2042",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "tan\u0131nmayan parametre: id",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=5&id=fatura-1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "tan\u0131nmayan parametre: tag",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?tag=12345",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "tan\u0131nmayan parametre: dt",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?dt=12345",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "zorunlu parametre: req-foo",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?req-foo=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "zorunlu parametre: req-amount",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?req-amount=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "ka\u00e7\u0131\u015fla yaz\u0131lm\u0131\u015f amount ad\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?%61mount=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "ad\u0131n i\u00e7inde ka\u00e7\u0131\u015fl\u0131 =",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount%3D1",
+      "class": "yaz\u0131m",
+      "why": "parametre ad=de\u011fer bi\u00e7iminde de\u011fil"
+    },
+    {
+      "name": "tiresiz opt",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "ads\u0131z opt-",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "opt- ad\u0131 tire ile ba\u015flar",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt--a=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "opt- ad\u0131nda alt \u00e7izgi",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a_b=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "opt- ad\u0131nda nokta",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a.b=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "opt- ad\u0131nda ka\u00e7\u0131\u015f",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-%61=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "opt- ad\u0131 33 karakter",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=1",
+      "class": "yaz\u0131m",
+      "why": "tan\u0131nmayan parametre"
+    },
+    {
+      "name": "yinelenen opt- (ayn\u0131 ad)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=1&opt-a=2",
+      "class": "yaz\u0131m",
+      "why": "yinelenen opt- parametresi"
+    },
+    {
+      "name": "yinelenen opt- (farkl\u0131 harf b\u00fcy\u00fckl\u00fc\u011f\u00fc)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=1&OPT-A=1",
+      "class": "yaz\u0131m",
+      "why": "yinelenen opt- parametresi"
+    },
+    {
+      "name": "opt- de\u011ferinde =",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=b=c",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde tek %",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=%",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde yar\u0131m ka\u00e7\u0131\u015f",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=%4",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde hex olmayan ka\u00e7\u0131\u015f",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=%zz",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinin sonunda yar\u0131m ka\u00e7\u0131\u015f",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=abc%4",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde +",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=b+c",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde /",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=b/c",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde :",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=b:c",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde ?",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=b?c",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde #",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=b#c",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "opt- de\u011ferinde t\u0131rnak",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?opt-a=\"b\"",
+      "class": "yaz\u0131m",
+      "why": "opt- de\u011feri ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: s\u0131f\u0131r",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0",
+      "class": "yaz\u0131m",
+      "why": "tutar s\u0131f\u0131r"
+    },
+    {
+      "name": "tutar: s\u0131f\u0131r",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0.0",
+      "class": "yaz\u0131m",
+      "why": "tutar s\u0131f\u0131r"
+    },
+    {
+      "name": "tutar: s\u0131f\u0131r",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0.00000000",
+      "class": "yaz\u0131m",
+      "why": "tutar s\u0131f\u0131r"
+    },
+    {
+      "name": "tutar: bo\u015f",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: yaln\u0131zca nokta",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=.",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: tamsay\u0131 k\u0131sm\u0131 yok",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=.5",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: ondal\u0131k k\u0131sm\u0131 bo\u015f",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=5.",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n ondal\u0131k k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: ba\u015ftaki fazladan s\u0131f\u0131r",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=01",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: ba\u015ftaki fazladan s\u0131f\u0131r",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=00.5",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: ba\u015ftaki fazladan s\u0131f\u0131r",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=00",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: eksi i\u015fareti",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=-1",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: art\u0131 i\u015fareti (Python int() kabul ederdi)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=+1",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: \u00fcs",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1e3",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: \u00fcs",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1E3",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: onalt\u0131l\u0131k",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=0x10",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: virg\u00fcl",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1,5",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: iki nokta",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1.5.0",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n ondal\u0131k k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: iki nokta",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1..5",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n ondal\u0131k k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: dokuz ondal\u0131k basamak",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1.123456789",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n ondal\u0131k k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: alt \u00e7izgi (Python int() kabul ederdi)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1_0",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: y\u00fczde ka\u00e7\u0131\u015fl\u0131 nokta",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1%2E5",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: y\u00fczde ka\u00e7\u0131\u015fl\u0131 art\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=%2B1",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: y\u00fczde ka\u00e7\u0131\u015fl\u0131 rakam",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=%31",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: sonda bo\u015fluk",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1 ",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "tutar: ba\u015fta bo\u015fluk",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount= 1",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "tutar: sekme",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1\t",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "tutar: Arap-Hint rakamlar\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=\u0661\u0662",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "tutar: tam geni\u015flikli rakam",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=\uff11",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "tutar: b\u00f6l\u00fcnemez bo\u015fluk",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=1\u00a0",
+      "class": "yaz\u0131m",
+      "why": "yazd\u0131r\u0131labilir ASCII d\u0131\u015f\u0131nda karakter ya da bo\u015fluk"
+    },
+    {
+      "name": "tutar: say\u0131 de\u011fil",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=NaN",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: say\u0131 de\u011fil",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=inf",
+      "class": "yaz\u0131m",
+      "why": "tutar\u0131n tamsay\u0131 k\u0131sm\u0131 ge\u00e7ersiz"
+    },
+    {
+      "name": "tutar: int64'\u00fcn \u00fcst s\u0131n\u0131r\u0131n\u0131n bir fazlas\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=92233720368.54775808",
+      "class": "yaz\u0131m",
+      "why": "tutar \u00e7ok b\u00fcy\u00fck"
+    },
+    {
+      "name": "tutar: tamsay\u0131 k\u0131sm\u0131 s\u0131\u011fm\u0131yor",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=92233720369",
+      "class": "yaz\u0131m",
+      "why": "tutar \u00e7ok b\u00fcy\u00fck"
+    },
+    {
+      "name": "tutar: 2^64 taban birim (sarmalan\u0131rsa s\u0131f\u0131r olurdu)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=184467440737.09551616",
+      "class": "yaz\u0131m",
+      "why": "tutar \u00e7ok b\u00fcy\u00fck"
+    },
+    {
+      "name": "tutar: 2^64 + 1 taban birim (sarmalan\u0131rsa 1 olurdu)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=184467440737.09551617",
+      "class": "yaz\u0131m",
+      "why": "tutar \u00e7ok b\u00fcy\u00fck"
+    },
+    {
+      "name": "tutar: otuz haneli",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta?amount=100000000000000000000000000000",
+      "class": "yaz\u0131m",
+      "why": "tutar \u00e7ok b\u00fcy\u00fck"
+    },
+    {
+      "name": "sa\u011flamas\u0131 tutmayan adres",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txt7",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: sa\u011flama tutmuyor"
+    },
+    {
+      "name": "sa\u011flamas\u0131 tutmayan adres, tutarl\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txt7?amount=1",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: sa\u011flama tutmuyor"
+    },
+    {
+      "name": "adres ve sorgu birlikte bozuk (adres \u00f6nce denetlenir)",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txt7?memo=x",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: sa\u011flama tutmuyor"
+    },
+    {
+      "name": "kar\u0131\u015f\u0131k harfli adres",
+      "network": "testnet",
+      "text": "kuantbtc:Tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: b\u00fcy\u00fck ve k\u00fc\u00e7\u00fck harf kar\u0131\u015f\u0131k"
+    },
+    {
+      "name": "yaln\u0131zca \u00f6neki b\u00fcy\u00fck harfli adres",
+      "network": "testnet",
+      "text": "kuantbtc:TKUANT1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: b\u00fcy\u00fck ve k\u00fc\u00e7\u00fck harf kar\u0131\u015f\u0131k"
+    },
+    {
+      "name": "k\u0131rp\u0131lm\u0131\u015f adres",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txt",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: sa\u011flama tutmuyor"
+    },
+    {
+      "name": "uzat\u0131lm\u0131\u015f adres",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txtaq",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: sa\u011flama tutmuyor"
+    },
+    {
+      "name": "regtest adresi testnet'te",
+      "network": "testnet",
+      "text": "kuantbtc:rkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnw6ydr40?amount=1",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: \u00f6nek 'rkuant', beklenen 'tkuant'"
+    },
+    {
+      "name": "mainnet adresi testnet'te",
+      "network": "testnet",
+      "text": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: \u00f6nek 'kuant', beklenen 'tkuant'"
+    },
+    {
+      "name": "testnet adresi regtest'te",
+      "network": "regtest",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: \u00f6nek 'tkuant', beklenen 'rkuant'"
+    },
+    {
+      "name": "testnet adresi mainnet'te",
+      "network": "mainnet",
+      "text": "kuantbtc:tkuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwt8txta",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: \u00f6nek 'tkuant', beklenen 'kuant'"
+    },
+    {
+      "name": "mainnet adresi regtest'te",
+      "network": "regtest",
+      "text": "kuantbtc:kuant1q9ln85nz8ds79hlt8w8mlav479658hm5ef8wultze93yp3vcqdhnwgus0em",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: \u00f6nek 'kuant', beklenen 'rkuant'"
+    },
+    {
+      "name": "b\u00fcy\u00fck harfli regtest adresi testnet'te",
+      "network": "testnet",
+      "text": "kuantbtc:RKUANT1Q9LN85NZ8DS79HLT8W8MLAV479658HM5EF8WULTZE93YP3VCQDHNW6YDR40",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: \u00f6nek 'rkuant', beklenen 'tkuant'"
+    },
+    {
+      "name": "hesap kimli\u011fi (hex)",
+      "network": "testnet",
+      "text": "kuantbtc:017f33d2623b61e2dfeb3b8fbff595f17543df74ca4eee7d62c96240c598036f37",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: sa\u011flama tutmuyor"
+    },
+    {
+      "name": "ba\u015fka zincirin Bech32 adresi",
+      "network": "testnet",
+      "text": "kuantbtc:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: sa\u011flama tutmuyor"
+    },
+    {
+      "name": "adres olmayan harf-rakam",
+      "network": "testnet",
+      "text": "kuantbtc:abc",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: \u00f6nek yok ya da ay\u0131r\u0131c\u0131 yok"
+    },
+    {
+      "name": "\u00e7ok uzun harf-rakam",
+      "network": "testnet",
+      "text": "kuantbtc:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: dizge 90 karakterden uzun"
+    },
+    {
+      "name": "yaln\u0131zca \u00f6nek ve ay\u0131r\u0131c\u0131",
+      "network": "testnet",
+      "text": "kuantbtc:tkuant1",
+      "class": "adres",
+      "why": "adres \u00e7\u00f6z\u00fclemedi: sa\u011flama i\u00e7in yer yok"
+    }
+  ],
+  "amounts": {
+    "valid": [
+      {
+        "text": "0.00000001",
+        "value": "1"
+      },
+      {
+        "text": "0.0000001",
+        "value": "10"
+      },
+      {
+        "text": "0.1",
+        "value": "10000000"
+      },
+      {
+        "text": "0.5",
+        "value": "50000000"
+      },
+      {
+        "text": "0.50",
+        "value": "50000000"
+      },
+      {
+        "text": "1",
+        "value": "100000000"
+      },
+      {
+        "text": "1.0",
+        "value": "100000000"
+      },
+      {
+        "text": "1.00000000",
+        "value": "100000000"
+      },
+      {
+        "text": "7",
+        "value": "700000000"
+      },
+      {
+        "text": "10",
+        "value": "1000000000"
+      },
+      {
+        "text": "100",
+        "value": "10000000000"
+      },
+      {
+        "text": "12.5",
+        "value": "1250000000"
+      },
+      {
+        "text": "12.50000000",
+        "value": "1250000000"
+      },
+      {
+        "text": "1234567.00000089",
+        "value": "123456700000089"
+      },
+      {
+        "text": "21000000",
+        "value": "2100000000000000"
+      },
+      {
+        "text": "92233720368",
+        "value": "9223372036800000000"
+      },
+      {
+        "text": "92233720368.54775807",
+        "value": "9223372036854775807"
+      }
+    ],
+    "invalid": [
+      {
+        "text": "0",
+        "why": "s\u0131f\u0131r",
+        "zero": true
+      },
+      {
+        "text": "0.0",
+        "why": "s\u0131f\u0131r",
+        "zero": true
+      },
+      {
+        "text": "0.00000000",
+        "why": "s\u0131f\u0131r",
+        "zero": true
+      },
+      {
+        "text": "",
+        "why": "bo\u015f",
+        "zero": false
+      },
+      {
+        "text": ".",
+        "why": "yaln\u0131zca nokta",
+        "zero": false
+      },
+      {
+        "text": ".5",
+        "why": "tamsay\u0131 k\u0131sm\u0131 yok",
+        "zero": false
+      },
+      {
+        "text": "5.",
+        "why": "ondal\u0131k k\u0131sm\u0131 bo\u015f",
+        "zero": false
+      },
+      {
+        "text": "01",
+        "why": "ba\u015ftaki fazladan s\u0131f\u0131r",
+        "zero": false
+      },
+      {
+        "text": "00.5",
+        "why": "ba\u015ftaki fazladan s\u0131f\u0131r",
+        "zero": false
+      },
+      {
+        "text": "00",
+        "why": "ba\u015ftaki fazladan s\u0131f\u0131r",
+        "zero": false
+      },
+      {
+        "text": "-1",
+        "why": "eksi i\u015fareti",
+        "zero": false
+      },
+      {
+        "text": "+1",
+        "why": "art\u0131 i\u015fareti (Python int() kabul ederdi)",
+        "zero": false
+      },
+      {
+        "text": "1e3",
+        "why": "\u00fcs",
+        "zero": false
+      },
+      {
+        "text": "1E3",
+        "why": "\u00fcs",
+        "zero": false
+      },
+      {
+        "text": "0x10",
+        "why": "onalt\u0131l\u0131k",
+        "zero": false
+      },
+      {
+        "text": "1,5",
+        "why": "virg\u00fcl",
+        "zero": false
+      },
+      {
+        "text": "1.5.0",
+        "why": "iki nokta",
+        "zero": false
+      },
+      {
+        "text": "1..5",
+        "why": "iki nokta",
+        "zero": false
+      },
+      {
+        "text": "1.123456789",
+        "why": "dokuz ondal\u0131k basamak",
+        "zero": false
+      },
+      {
+        "text": "1_0",
+        "why": "alt \u00e7izgi (Python int() kabul ederdi)",
+        "zero": false
+      },
+      {
+        "text": "1%2E5",
+        "why": "y\u00fczde ka\u00e7\u0131\u015fl\u0131 nokta",
+        "zero": false
+      },
+      {
+        "text": "%2B1",
+        "why": "y\u00fczde ka\u00e7\u0131\u015fl\u0131 art\u0131",
+        "zero": false
+      },
+      {
+        "text": "%31",
+        "why": "y\u00fczde ka\u00e7\u0131\u015fl\u0131 rakam",
+        "zero": false
+      },
+      {
+        "text": "1 ",
+        "why": "sonda bo\u015fluk",
+        "zero": false
+      },
+      {
+        "text": " 1",
+        "why": "ba\u015fta bo\u015fluk",
+        "zero": false
+      },
+      {
+        "text": "1\t",
+        "why": "sekme",
+        "zero": false
+      },
+      {
+        "text": "\u0661\u0662",
+        "why": "Arap-Hint rakamlar\u0131",
+        "zero": false
+      },
+      {
+        "text": "\uff11",
+        "why": "tam geni\u015flikli rakam",
+        "zero": false
+      },
+      {
+        "text": "1\u00a0",
+        "why": "b\u00f6l\u00fcnemez bo\u015fluk",
+        "zero": false
+      },
+      {
+        "text": "NaN",
+        "why": "say\u0131 de\u011fil",
+        "zero": false
+      },
+      {
+        "text": "inf",
+        "why": "say\u0131 de\u011fil",
+        "zero": false
+      },
+      {
+        "text": "92233720368.54775808",
+        "why": "int64'\u00fcn \u00fcst s\u0131n\u0131r\u0131n\u0131n bir fazlas\u0131",
+        "zero": false
+      },
+      {
+        "text": "92233720369",
+        "why": "tamsay\u0131 k\u0131sm\u0131 s\u0131\u011fm\u0131yor",
+        "zero": false
+      },
+      {
+        "text": "184467440737.09551616",
+        "why": "2^64 taban birim (sarmalan\u0131rsa s\u0131f\u0131r olurdu)",
+        "zero": false
+      },
+      {
+        "text": "184467440737.09551617",
+        "why": "2^64 + 1 taban birim (sarmalan\u0131rsa 1 olurdu)",
+        "zero": false
+      },
+      {
+        "text": "100000000000000000000000000000",
+        "why": "otuz haneli",
+        "zero": false
+      }
+    ]
+  }
+}
