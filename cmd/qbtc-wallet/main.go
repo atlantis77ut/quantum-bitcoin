@@ -1016,9 +1016,10 @@ func (a *app) cmdPending(args []string) (int, error) {
 //
 // "Ödenmedi" (exitExpired) betiğe "aynı kimlikle yeniden gönder" demektir; bu yüzden yalnızca
 // cüzdanın durumu yeni bir denemeye engel değilse söylenir: cüzdanda başka bir işlemin kaydı
-// durmuyor, aynı alıcıya aynı tutarda kimliksiz bir ödeme yok (bu ödeme kimlik verilmeden ya da
-// cüzdanın başka bir kopyasından yapılmış olabilir), geçmiş düğümün zincirini açıklıyor
-// (wallet.InStep) ve geçmişte yeni denemeye yer var. Değilse komut nedenini söyleyip hatayla biter:
+// durmuyor, o alıcıya o tutarda yapılmış en yeni ödeme kimliksiz değil (kimliksizse bu ödeme kimlik
+// verilmeden ya da cüzdanın başka bir kopyasından yapılmış olabilir; send'in yineleme denetimiyle
+// aynı kural, needsRepeat), geçmiş düğümün zincirini açıklıyor (wallet.InStep) ve geçmişte yeni
+// denemeye yer var. Değilse komut nedenini söyleyip hatayla biter:
 // betik "ödenmedi" diye kaydetmez, insan bakar. İsteğin kendi denetimleri (bakiye, ücret, süre)
 // burada yapılmaz: send yapar. Kimliğin duran kaydı için verilen "ödenmedi", o kayıt kapatıldıktan
 // sonrası içindir (kayıt durdukça send imzalamaz).
