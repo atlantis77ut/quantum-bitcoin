@@ -32,7 +32,7 @@ type modelTx struct {
 // Cüzdanın güvencesi rastgele senaryolarla: dürüst ama biri zincirin gerisinde kalan iki düğüm,
 // rastgele sırayla verilen komutlar (aynı isteğin yinelenmesi, sonucu sorma, kaydı kapatma), araya
 // giren bloklar, onaylanmadan süresi dolan işlemler ve düğümler arasında geç iletilen işlemler.
-// İnsanın açık adımı (-repeat-of, "yinele", uzlaştırma) hiç atılmaz. Her adımdan sonra:
+// İnsanın açık adımı (-repeat-of, "yinele", uzlaştırma, review) hiç atılmaz. Her adımdan sonra:
 //   - hiçbir istek birden çok kez ödenmemiştir;
 //   - hiçbir istek için aynı anda zincire girebilecek iki işlem imzalanmamıştır.
 //

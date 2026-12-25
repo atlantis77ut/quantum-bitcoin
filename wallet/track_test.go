@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -695,6 +696,91 @@ func TestFindDuplicate(t *testing.T) {
 	settle(t, path, h, "", late, PendingExpired, 0, 530)
 	if d, err := find(c, to, 9*core.Coin); err != nil || d == nil || d.Record.RequestID != "fatura-b" {
 		t.Fatalf("yeniden süresi dolan ödeme: %+v, %v", d, err)
+	}
+}
+
+// FindDuplicate yapılmış son ödemeyle birlikte, o alıcıya o tutarda yapılmış ve gözden geçirilmemiş
+// kimliksiz ödemelerin hepsini bildirir (Duplicate.Unreviewed): araya kimlikli ödemeler girmiş olsa
+// da. İşaretle boşalır, sonradan öğrenilen ödemeyle yeniden dolar; düğüme sorulmadan okunur.
+func TestFindDuplicateUnreviewed(t *testing.T) {
+	k := testKey(t, "regtest")
+	h, p := testHeader(k), core.RegtestParams
+	s := newStubNode()
+	c := serve(t, s)
+	path := newPendingPath(t)
+	to := testKey(t, "regtest").AccountID()
+	find := func(c *Client) *Duplicate {
+		t.Helper()
+		d, err := FindDuplicate(c, loadHistory(t, path, h, p), to, core.Coin)
+		if err != nil || d == nil {
+			t.Fatalf("yapılmış ödeme bulunamadı: %+v, %v", d, err)
+		}
+		return d
+	}
+	review := func() {
+		t.Helper()
+		if err := loadHistory(t, path, h, p).Review(to, core.Coin, testNow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := func() int {
+		n := 0
+		s.set(func(s *stubNode) { n = s.txReads })
+		return n
+	}
+
+	// Kimliksiz ödemenin ardından aynı alıcıya aynı tutarda kimlikli bir ödeme yapılmış (kimliksiz ödeme
+	// bilerek yinelenmiş). Yapılmış son ödeme kimliklidir; kimliksiz olan yine de bildirilir: sonraki
+	// kimlikli istek onun ödemesi olabilir.
+	plain, tagged := payment(t, k, to, core.Coin, 1, 900), payment(t, k, to, core.Coin, 2, 900)
+	settle(t, path, h, "", plain, PendingConfirmed, 10, 11)
+	settle(t, path, h, "fatura-2", tagged, PendingConfirmed, 12, 13)
+	if d := find(downClient(t)); d.Record.TxID != tagged.ID() || d.Late || !slices.Equal(txids(d.Unreviewed), []string{plain.ID()}) {
+		t.Fatalf("kimlikli ödemenin ardındaki kimliksiz ödeme: son ödeme %s, gözden geçirilmemiş %v", d.Record.TxID, txids(d.Unreviewed))
+	}
+	// İşaretlenince bildirilmez; yapılmış son ödeme değişmez.
+	review()
+	if d := find(downClient(t)); d.Record.TxID != tagged.ID() || len(d.Unreviewed) != 0 {
+		t.Fatalf("işaretten sonra: son ödeme %s, gözden geçirilmemiş %v", d.Record.TxID, txids(d.Unreviewed))
+	}
+	// Sonradan öğrenilen kimliksiz ödemeler bildirilir (yeniden eskiye); işaretlenmiş olan bildirilmez.
+	second, third := payment(t, k, to, core.Coin, 3, 900), payment(t, k, to, core.Coin, 4, 900)
+	settle(t, path, h, "", second, PendingConfirmed, 14, 15)
+	settle(t, path, h, "fatura-4", payment(t, k, to, core.Coin, 5, 900), PendingConfirmed, 16, 17)
+	settle(t, path, h, "", third, PendingConfirmed, 18, 19)
+	if d := find(downClient(t)); d.Record.TxID != third.ID() || !slices.Equal(txids(d.Unreviewed), []string{third.ID(), second.ID()}) {
+		t.Fatalf("sonradan öğrenilen ödemeler: son ödeme %s, gözden geçirilmemiş %v", d.Record.TxID, txids(d.Unreviewed))
+	}
+
+	// "Yapılmadı" yazan ama düğümün zincirde gösterdiği ödeme (sonradan onaylanmış) yapılmış son ödemedir.
+	// Geçmişte "onaylandı" yazmadığı için gözden geçirilmemişler arasında sayılmaz; işaret de onu kapsamaz
+	// (çağıran, kimliksizse ayrıca sorar). Öteki ödemeler bildirilmeye devam eder.
+	late := payment(t, k, to, core.Coin, 6, 500)
+	settle(t, path, h, "", late, PendingExpired, 0, 507)
+	s.set(func(s *stubNode) { s.tip, s.mined[late.ID()] = 510, 499 })
+	if d := find(c); !d.Late || d.Height != 499 || d.Record.TxID != late.ID() || !slices.Equal(txids(d.Unreviewed), []string{third.ID(), second.ID()}) {
+		t.Fatalf("sonradan onaylanan ödeme: %+v", d)
+	}
+	review()
+	if d := find(c); !d.Late || d.Record.TxID != late.ID() || len(d.Unreviewed) != 0 {
+		t.Fatalf("işaretten sonra sonradan onaylanan ödeme: %+v", d)
+	}
+	// Düğüm yanıt veremiyorsa sonuç dönmez.
+	if d, err := FindDuplicate(downClient(t), loadHistory(t, path, h, p), to, core.Coin); d != nil || err == nil {
+		t.Fatalf("yanıt veremeyen düğüm: %+v, %v", d, err)
+	}
+
+	// Gözden geçirilmemiş ödemeler yalnızca geçmişten okunur: düğüme yine en çok lateChecks kayıt sorulur
+	// ve gözden geçirilmemiş bir ödeme varken sonuç boş dönmez.
+	path = newPendingPath(t)
+	oldest := payment(t, k, to, core.Coin, 1, 900)
+	settle(t, path, h, "", oldest, PendingConfirmed, 10, 11)
+	for n := range lateChecks + 2 {
+		settle(t, path, h, "", payment(t, k, to, core.Coin, 2, int64(20+n)), PendingExpired, 0, 600)
+	}
+	before := reads()
+	if d := find(c); d.Late || d.Record.TxID != oldest.ID() || !slices.Equal(txids(d.Unreviewed), []string{oldest.ID()}) || reads() != before+lateChecks {
+		t.Fatalf("çok sayıda sonuçsuz denemenin ardındaki ödeme: %+v (%d sorgu)", d, reads()-before)
 	}
 }
 
