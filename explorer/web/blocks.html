@@ -1,0 +1,3 @@
+{{define "content"}}{{template "blocktable" .Blocks}}
+<p class="pager">{{if .HasNewer}}{{if .Newer}}<a href="/blocks?before={{.Newer}}">Daha yeni</a>{{else}}<a href="/blocks">Daha yeni</a>{{end}}{{end}}{{if .Older}}<a href="/blocks?before={{.Older}}">Daha eski</a>{{end}}</p>
+{{end}}

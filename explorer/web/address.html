@@ -1,0 +1,20 @@
+{{define "content"}}<p class="mono wrap">{{.Address}}</p>
+<dl class="fields">
+<dt>Onaylı bakiye</dt><dd>{{amount .Balance.Confirmed}} KUANTBTC</dd>
+<dt>Olgunlaşmamış kazım ödülü</dt><dd>{{amount .Balance.Immature}} KUANTBTC</dd>
+{{with .Balance.PendingIncoming}}<dt>Bekleyen gelen</dt><dd>{{amount .}} KUANTBTC</dd>
+{{end}}{{with .Balance.PendingOutgoing}}<dt>Bekleyen giden</dt><dd>{{amount .}} KUANTBTC</dd>
+{{end}}{{with .Balance.Spendable}}<dt>Harcanabilir</dt><dd>{{amount .}} KUANTBTC</dd>
+{{end}}</dl>
+<p class="note">Bekleyen tutarlar henüz bir bloğa girmemiş işlemlerdendir ve yalnızca toplam olarak görünür. Hiç kullanılmamış bir adresin bakiyesi de sıfırdır.</p>
+{{if .Moved}}<p class="note">Okuma sırasında yeni blok geldi: bakiye ile geçmiş farklı bloklara ait olabilir. Sayfayı yenileyin.</p>
+{{end}}<h2>Geçmiş</h2>
+{{if .History.Txs}}<div class="scroll"><table>
+<thead><tr><th class="num">Yükseklik</th><th>Yön</th><th>İşlem</th><th>Karşı taraf</th><th class="num">Tutar (KUANTBTC)</th><th class="num">Ücret</th><th class="num">Onay</th></tr></thead>
+<tbody>
+{{range .History.Txs}}<tr><td class="num"><a href="/block/{{.BlockHash}}">{{.Height}}</a></td><td>{{if eq .Direction "out"}}Giden{{else}}Gelen{{end}}</td><td><a class="mono" href="/tx/{{.TxID}}" title="{{.TxID}}">{{short .TxID}}</a></td><td>{{if .Coinbase}}Kazım ödülü{{else}}<a class="mono" href="/address/{{.Counterparty}}" title="{{.Counterparty}}">{{short .Counterparty}}</a>{{end}}</td><td class="num">{{amount .Amount}}</td><td class="num">{{if eq .Direction "out"}}{{amount .Fee}}{{else}}–{{end}}</td><td class="num">{{.Confirmations}}</td></tr>
+{{end}}</tbody>
+</table></div>
+{{else}}<p>{{if .Paged}}Daha eski işlem yok.{{else}}Bu hesabın ana zincirde işlemi yok.{{end}}</p>
+{{end}}<p class="pager">{{if .Paged}}<a href="/address/{{.Address}}">En yeni işlemler</a>{{end}}{{if .History.Next}}<a href="/address/{{.Address}}?before={{.History.Next}}">Daha eski</a>{{end}}</p>
+{{end}}

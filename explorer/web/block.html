@@ -1,0 +1,22 @@
+{{define "content"}}{{$h := .Block.Header}}<dl class="fields">
+<dt>Özet</dt><dd class="mono">{{$h.Hash}}</dd>
+<dt>Yükseklik</dt><dd>{{$h.Index}}</dd>
+<dt>Onay</dt><dd>{{.Block.Confirmations}}</dd>
+<dt>Zaman</dt><dd><time datetime="{{isotime $h.Timestamp}}">{{time $h.Timestamp}}</time></dd>
+<dt>Önceki blok</dt><dd class="mono">{{if $h.Index}}<a href="/block/{{$h.PrevHash}}">{{$h.PrevHash}}</a>{{else}}yok (ilk blok){{end}}</dd>
+{{if .GenesisMessage}}<dt>Genesis mesajı</dt><dd>{{.GenesisMessage}}</dd>
+{{end}}<dt>Merkle kökü</dt><dd class="mono">{{$h.MerkleRoot}}</dd>
+<dt>Hedef (bits)</dt><dd class="mono">{{bits $h.Bits}}</dd>
+<dt>Nonce</dt><dd class="mono">{{$h.Nonce}}</dd>
+<dt>Sürüm</dt><dd>{{$h.Version}}</dd>
+<dt>İşlem sayısı</dt><dd>{{.Block.TxCount}}</dd>
+</dl>
+<h2>İşlemler{{if or .HasPrev .HasNext}} ({{.First}}–{{.Last}} / {{.Block.TxCount}}){{end}}</h2>
+<div class="scroll"><table>
+<thead><tr><th>İşlem</th><th>Gönderen</th><th>Alıcı</th><th class="num">Tutar (KUANTBTC)</th><th class="num">Ücret</th></tr></thead>
+<tbody>
+{{range .Block.Txs}}<tr><td><a class="mono" href="/tx/{{.ID}}" title="{{.ID}}">{{short .ID}}</a></td><td>{{if .Coinbase}}Kazım ödülü{{else}}<a class="mono" href="/address/{{.Sender}}" title="{{.Sender}}">{{short .Sender}}</a>{{end}}</td><td><a class="mono" href="/address/{{.Receiver}}" title="{{.Receiver}}">{{short .Receiver}}</a></td><td class="num">{{amount .Amount}}</td><td class="num">{{if .Coinbase}}–{{else}}{{amount .Fee}}{{end}}</td></tr>
+{{end}}</tbody>
+</table></div>
+<p class="pager">{{if .HasPrev}}<a href="/block/{{$h.Hash}}?offset={{.Prev}}">Önceki işlemler</a>{{end}}{{if .HasNext}}<a href="/block/{{$h.Hash}}?offset={{.Next}}">Sonraki işlemler</a>{{end}}</p>
+{{end}}

@@ -2,7 +2,7 @@
 
 Go ile yazılmış, ML-DSA-65 (liboqs, cgo) imzalı, PoW tabanlı Layer-1 prototipi. Depolama LevelDB.
 
-- `core/` blok, zincir ve bakiye defteri · `crypto/` kuantuma dayanıklı anahtarlar, hesap kimliği · `address/` adres metni · `payuri/` ödeme bağlantısı · `apitx/` işlemin API görünümü · `network/` HTTP API ve P2P · `main.go` düğüm girişi · `wallet/` ve `cmd/qbtc-wallet/` komut satırı cüzdanı ([docs/CUZDAN.md](docs/CUZDAN.md))
+- `core/` blok, zincir ve bakiye defteri · `crypto/` kuantuma dayanıklı anahtarlar, hesap kimliği · `address/` adres metni · `payuri/` ödeme bağlantısı · `apitx/` işlemin API görünümü · `network/` HTTP API ve P2P · `main.go` düğüm girişi · `wallet/` ve `cmd/qbtc-wallet/` komut satırı cüzdanı ([docs/CUZDAN.md](docs/CUZDAN.md)) · `explorer/` ve `cmd/qbtc-explorer/` salt-okunur blok gezgini ([docs/GEZGIN.md](docs/GEZGIN.md))
 - Derleme `liboqs`'un `/usr/local` altında kurulu olmasını gerektirir (cgo).
 - Doküman ve yorumlar Türkçe; kod, tanımlayıcılar ve commit mesajları İngilizce.
 - Proje "KuantBTC" olarak yeniden adlandırılacak (kullanıcı kararları 2026-11-22 ve 2026-12-04): görünen yazım KuantBTC, ticker ve tutar birimi KUANTBTC (kullanıcı kararı 2026-12-25; önceki KUANT, başka bir kripto projesi ve Çin'de sınıf 36 tescilli bir marka kullandığı için bırakıldı; adres önekleri `kuant`/`tkuant`/`rkuant` değişmedi), uzlaşma alan ayırıcı dizeleri `QBTC-` önekiyle kalır. Görünen ad ve birim adı değişti (claude/kuantbtc-rename); genesis mesajları, API alan adları (`*_qbtc`), ikili `qbtc`, modül, ortam değişkenleri ve dosya adları bilerek aynı kaldı. Lansman tarihi sabit değil: proje tamamlanınca.

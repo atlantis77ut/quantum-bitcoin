@@ -1,0 +1,40 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · KuantBTC {{.Network}} gezgini</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+<div class="bar">
+<a class="brand" href="/">KuantBTC <span class="net">{{.Network}}</span></a>
+<nav><a href="/blocks">Bloklar</a><a href="/status">Ağ durumu</a></nav>
+</div>
+<form class="search" action="/search" method="get" role="search">
+<label class="hidden" for="q">Ara</label>
+<input id="q" name="q" type="search" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Yükseklik, blok özeti, işlem kimliği ya da adres">
+<button type="submit">Ara</button>
+</form>
+</header>
+{{range .Alarms}}<p class="alarm" role="alert">{{.}}</p>
+{{end}}<main>
+<h1>{{.Title}}</h1>
+{{template "content" .Data}}
+</main>
+<footer>
+<p>Bu gezgin tek bir düğüme bağlıdır ve ona güvenir: bloklar, bakiyeler ve onay sayıları o düğümün söyledikleridir, zincir burada ayrıca doğrulanmaz. Bir ödemeyi kabul etmeden önce kendi düğümünüzden denetleyin.</p>
+{{if ne .Network "mainnet"}}<p>{{.Network}} bir deneme ağıdır; buradaki KUANTBTC'nin değeri yoktur ve ağ sıfırlanabilir.</p>
+{{end}}</footer>
+</body>
+</html>
+{{end}}
+
+{{define "blocktable"}}<div class="scroll"><table>
+<thead><tr><th class="num">Yükseklik</th><th>Zaman</th><th>Özet</th></tr></thead>
+<tbody>
+{{range .}}<tr><td class="num"><a href="/block/{{.Index}}">{{.Index}}</a></td><td><time datetime="{{isotime .Timestamp}}">{{time .Timestamp}}</time></td><td><a class="mono" href="/block/{{.Hash}}" title="{{.Hash}}">{{short .Hash}}</a></td></tr>
+{{end}}</tbody>
+</table></div>
+{{end}}
