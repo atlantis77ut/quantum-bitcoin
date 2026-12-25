@@ -1,3 +1,5 @@
+[English](README.en.md)
+
 # KuantBTC
 
 Kuantuma dayanıklı imzalı, iş ispatı (PoW) tabanlı bir Layer-1 prototipi. Go ile yazılmıştır.
