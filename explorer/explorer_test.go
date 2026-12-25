@@ -807,11 +807,17 @@ func TestLogging(t *testing.T) {
 		t.Errorf("günlük: %s", text)
 	}
 	log.Reset()
+	_, err := cached(context.Background(), s, s.pages, 1, time.Second, "panik:gizli", func(context.Context) (int, error) { panic("x") })
+	if text := log.String(); err == nil || strings.Count(text, "\n") != 1 || !strings.Contains(text, "read=panik") || strings.Contains(text, "gizli") {
+		t.Errorf("panik: hata %v, günlük: %s", err, text)
+	}
+	log.Reset()
+	wantPage(t, s, "/block/"+strings.Repeat("ab", 32), 404) // düğüme sorulur, bulunamaz
 	s.pages = newBudget(1, 0, time.Now)
 	wantPage(t, s, "/tx/"+c.pending.ID(), 503)
 	wantPage(t, s, "/yok", 404)
 	if log.Len() != 0 {
-		t.Errorf("bütçe reddi günlüğe yazıldı: %s", log.String())
+		t.Errorf("bulunamayan ya da bütçe reddi günlüğe yazıldı: %s", log.String())
 	}
 }
 

@@ -174,7 +174,7 @@ func cached[T any](ctx context.Context, s *Server, b *budget, cost float64, ttl 
 		if err := b.wait(ctx, cost); err != nil {
 			return nil, err
 		}
-		v, err := fetch(ctx)
+		v, err := safely(ctx, func(ctx context.Context) (any, error) { return fetch(ctx) }) // panik de günlüğe girsin
 		if err != nil && !errors.Is(err, errNotFound) {
 			s.logNodeError(key, err)
 		}
