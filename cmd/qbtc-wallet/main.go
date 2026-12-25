@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -34,7 +35,7 @@ const (
 	exitConfirmed = 4 // pending: işlem onaylanmış (ödeme yapıldı); -close verildiyse kaydı da kapatıldı. send -id: bu kimlikle ödeme zaten yapılmış, yeni işlem imzalanmadı
 	exitExpired   = 5 // pending: işlemin süresi dolmuş (ödeme yapılmadı); -close verildiyse kaydı da kapatıldı
 	exitUnsure    = 6 // send: işlem imzalandı ve kaydedildi ama düğüm kabul etmedi ya da yanıtı alınamadı
-	exitConflict  = 7 // send: istek cüzdanın geçmişiyle çelişiyor (onaysız yinelenen ödeme, başka ödemede kullanılmış kimlik); hiçbir şey imzalanmadı ve aynı komutu yinelemek sonucu değiştirmez
+	exitConflict  = 7 // send: istek cüzdanın geçmişiyle çelişiyor (onaysız yinelenen ödeme, gözden geçirilmemiş kimliksiz ödeme varken kimlikli istek, başka ödemede kullanılmış kimlik); hiçbir şey imzalanmadı ve insan araya girmedikçe (review, -repeat-of) aynı komut aynı sonucu verir
 )
 
 const (
@@ -64,6 +65,8 @@ Komutlar:
   send     ödeme gönderir; -id ile isteğe kimlik verilir (aynı kimlikle ikinci bir ödeme imzalanmaz)
   pending  son işlemin sonucunu gösterir (açıksa aynı işlemi yeniden gönderir); -close sonuçlanan işlemin kaydını kapatır,
            -id bir isteğin sonucunu sorar, -reconcile cüzdanın geçmişini düğümün zinciriyle uzlaştırır
+  review   bir alıcıya bir tutarda istek kimliği verilmeden yapılmış ödemeleri gösterir ve terminalden yazılan onayla
+           "gözden geçirildi" diye işaretler (işaretlenene kadar o alıcıya o tutardaki send -id istekleri sorulmadan imzalanmaz)
 
 Seçenekler için: qbtc-wallet <komut> -h
 Ayrıntı ve uyarılar: docs/CUZDAN.md
@@ -186,6 +189,8 @@ func (a *app) run(args []string) int {
 		cmd = a.cmdSend
 	case "pending":
 		cmd = a.cmdPending
+	case "review":
+		cmd = a.cmdReview
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(a.out, usageText)
 		return exitOK
@@ -1016,10 +1021,10 @@ func (a *app) cmdPending(args []string) (int, error) {
 //
 // "Ödenmedi" (exitExpired) betiğe "aynı kimlikle yeniden gönder" demektir; bu yüzden yalnızca
 // cüzdanın durumu yeni bir denemeye engel değilse söylenir: cüzdanda başka bir işlemin kaydı
-// durmuyor, o alıcıya o tutarda yapılmış en yeni ödeme kimliksiz değil (kimliksizse bu ödeme kimlik
-// verilmeden ya da cüzdanın başka bir kopyasından yapılmış olabilir; send'in yineleme denetimiyle
-// aynı kural, needsRepeat), geçmiş düğümün zincirini açıklıyor (wallet.InStep) ve geçmişte yeni
-// denemeye yer var. Değilse komut nedenini söyleyip hatayla biter:
+// durmuyor, o alıcıya o tutarda gözden geçirilmemiş kimliksiz bir ödeme yok (varsa istenen ödeme
+// kimlik verilmeden ya da cüzdanın başka bir kopyasından yapılmış olabilir; send'in yineleme
+// denetimiyle aynı kural, needsRepeat), geçmiş düğümün zincirini açıklıyor (wallet.InStep) ve
+// geçmişte yeni denemeye yer var. Değilse komut nedenini söyleyip hatayla biter:
 // betik "ödenmedi" diye kaydetmez, insan bakar. İsteğin kendi denetimleri (bakiye, ücret, süre)
 // burada yapılmaz: send yapar. Kimliğin duran kaydı için verilen "ödenmedi", o kayıt kapatıldıktan
 // sonrası içindir (kayıt durdukça send imzalamaz).
@@ -1070,8 +1075,18 @@ func (a *app) requestResult(c *wallet.Client, hist *wallet.History, h wallet.Hea
 		return exitError, err
 	}
 	if dup != nil && (dup.Record.RequestID == id || needsRepeat(dup, id, false)) {
+		// Engel gözden geçirilmemiş kimliksiz ödemelerse onların en yenisi yazılır (yapılmış son ödeme
+		// kimlikli, ayrı bir ödeme olabilir) ve engeli kaldıran komut söylenir. İleti tek satırdır
+		// (report satır sonlarını atar).
+		shown, review := &dup.Record, ""
+		if dup.Record.RequestID != id && len(dup.Unreviewed) > 0 {
+			shown = &dup.Unreviewed[0]
+			review = fmt.Sprintf(". O alıcıya o tutarda istek kimliği verilmeden yapılmış, gözden geçirilmemiş %d ödeme var; görmek ve gözden "+
+				"geçirildi diye işaretlemek için: qbtc-wallet review -wallet %s -to %s -amount %s", len(dup.Unreviewed), path,
+				wallet.AddressText(p.Name, receiver), core.FormatAmount(amount))
+		}
 		return exitError, fmt.Errorf(unsure+"aynı alıcıya aynı tutarda bir ödeme yapılmış görünüyor (%s). İstenen ödeme o işlemle yapılmış "+
-			"olabilir (kimlik verilmeden ya da cüzdanın başka bir kopyasından). Alıcıyla doğrulayın", id, attempts, recordLine(&dup.Record, p))
+			"olabilir (kimlik verilmeden ya da cüzdanın başka bir kopyasından). Alıcıyla doğrulayın%s", id, attempts, recordLine(shown, p), review)
 	}
 	if err := wallet.InStep(c, hist, h.Address); errors.Is(err, wallet.ErrPoolBusy) {
 		fmt.Fprintf(a.out, "İstek kimliği %s: denemeleri sonuçsuz kaldı, ama düğümün havuzunda bu adresten bir işlem bekliyor.\nAçık işlem: %v.\n", id, err)
@@ -1097,13 +1112,18 @@ func (a *app) requestResult(c *wallet.Client, hist *wallet.History, h wallet.Hea
 	return exitExpired, nil
 }
 
-// needsRepeat aynı alıcıya aynı tutarda daha önce yapılmış ödemenin (dup), id istek kimliğiyle
-// (boş olabilir) istenen ödemenin yinelenmesi sayılıp sayılmadığını söyler. İstek kimliği taşıyan
-// iki ödeme ayrı ödemelerdir; ikisinden biri kimliksizse aynı ödeme olabilirler. elsewhere: kimliğin
-// kendi denemesinin nonce'unu aynı ödeme harcamış (araya kimlikli başka bir ödeme girmiş olsa da
-// yineleme sayılır).
+// needsRepeat aynı alıcıya aynı tutarda daha önce yapılmış ödemeler (dup) varken, id istek kimliğiyle
+// (boş olabilir) istenen ödemenin ancak açık istekle imzalanacağını söyler.
+//
+// Kimliksiz istek: yapılmış her aynı ödeme yinelemedir. Kimlikli istek: istek kimliği taşıyan iki
+// ödeme ayrı ödemelerdir; kimliksiz bir ödeme ise bu isteğin kendisi olabilir. Bu yüzden o alıcıya o
+// tutarda gözden geçirilmemiş kimliksiz bir ödeme varken (dup.Unreviewed; yalnızca en yenisi değil,
+// hepsi: araya kimlikli başka bir ödeme girmiş olsa da) kimlikli istek sorulur. Kullanıcı o ödemeleri
+// gözden geçirildi diye işaretleyince (review) sorulmaz. Yapılmış son ödeme kimliksizse ve geçmişte
+// "yapılmadı" yazıyorsa (dup.Late: sonradan onaylanmış) işaret onu kapsamaz ve yine sorulur.
+// elsewhere: kimliğin kendi denemesinin nonce'unu aynı ödeme harcamış; işaret bunu da açmaz.
 func needsRepeat(dup *wallet.Duplicate, id string, elsewhere bool) bool {
-	return dup != nil && (id == "" || dup.Record.RequestID == "" || elsewhere)
+	return dup != nil && (id == "" || elsewhere || len(dup.Unreviewed) > 0 || (dup.Late && dup.Record.RequestID == ""))
 }
 
 // reconcile pending -reconcile komutunu yürütür: cüzdanın geçmişi ile düğümün zinciri arasındaki
@@ -1235,6 +1255,158 @@ func printPlan(out io.Writer, plan *wallet.ReconcilePlan, p *core.Params) {
 	if plan.NewCounter != plan.Counter {
 		fmt.Fprintf(out, "Cüzdanın sayacı: %d yerine %d olacak.\n", plan.Counter, plan.NewCounter)
 	}
+}
+
+// cmdReview bir alıcıya bir tutarda istek kimliği verilmeden yapılmış ödemeleri gösterir ve kullanıcı
+// "incelendi" yazarsa gözden geçirildi diye işaretler (wallet.History.Review).
+//
+// Neden: kimliksiz bir ödeme, o alıcıya o tutardaki kimlikli isteklerden (send -id) birinin elle ya
+// da cüzdanın başka bir kopyasından yapılmış ödemesi olabilir ve cüzdan hangisi olduğunu bilemez; o
+// yüzden öyle bir ödeme varken o alıcıya o tutardaki kimlikli istekler 7 ile durur (needsRepeat).
+// İşaret, soruyu kullanıcının yanıtladığını söyler: gösterilen ödemelerden hiçbiri, betiğin göndereceği
+// ya da yeniden göndereceği bir isteğin ödemesi değildir. Yanlış konan işaret o isteği iki kez ödetir;
+// bu yüzden komutun -yes seçeneği yoktur, yanıt yalnızca terminalden okunur (standart girdisi terminal
+// olmayan komut listeyi yazar ve işaretlemez) ve işaretin kapsayacağı ödemelerin hepsi gösterilir.
+// Terminal şartı bir engeldir, kanıt değil: sahte terminal açan bir araçla bilerek aşılabilir.
+//
+// Düğüme bağlanmaz: yalnızca geçmişte "onaylandı" yazan ödemelere bakar. Onayı sormadan önce kilidi
+// bırakır; yazmadan önce yeniden alır ve geçmişin gösterildiği gibi durduğunu denetler. Bekleyen
+// işlem kaydı işaretlemeye engel değildir: işaret, kaydı duran işlemi yalnızca geçmişte "onaylandı"
+// yazıyorsa (yeniden açılmış kayıt; listelenir) kapsar. Gözden geçirilecek ödeme yoksa ya da işaret
+// yazıldıysa exitOK; vazgeçildiyse, terminal yoksa ya da işaret yazılamadıysa exitError döner.
+func (a *app) cmdReview(args []string) (int, error) {
+	fs := a.flags("review")
+	path := fs.String("wallet", "", "cüzdan dosyası")
+	to := fs.String("to", "", "ödemelerin alıcısı (cüzdanın ağının adresi: testnet tkuant1..., regtest rkuant1...)")
+	amountText := fs.String("amount", "", "ödemelerin tutarı, KUANTBTC (örnek: 12.5)")
+	if err := parse(fs, args); err != nil {
+		return exitUsage, err
+	}
+	if *path == "" || *to == "" || *amountText == "" {
+		return exitUsage, errors.New("-wallet, -to ve -amount gerekli")
+	}
+	amount, err := core.ParseAmount(*amountText)
+	if err != nil {
+		return exitUsage, err
+	}
+	if amount == 0 {
+		return exitUsage, errors.New("-amount sıfır olamaz")
+	}
+	h, err := a.header(*path)
+	if err != nil {
+		return exitError, err
+	}
+	account, err := address.Decode(h.Network, *to)
+	if err != nil {
+		return exitError, fmt.Errorf("alıcı adresi geçerli değil: %w", err)
+	}
+	p, err := wallet.ParamsFor(h.Network)
+	if err != nil {
+		return exitError, err
+	}
+	lock, err := a.lock(*path)
+	if err != nil {
+		return exitError, err
+	}
+	defer lock.Unlock()
+	historyPath := wallet.HistoryPath(*path)
+	hist, err := wallet.LoadHistory(historyPath, h, p)
+	if err != nil {
+		return exitError, err
+	}
+	pend, err := wallet.LoadPending(wallet.PendingPath(*path), h, p)
+	if err != nil {
+		return exitError, err
+	}
+	fresh, reviewed := hist.Unidentified(account, amount)
+	// Onaylanacak liste, onay sorusunun yazıldığı yere yazılır (uzlaştırmanın planı gibi): standart
+	// çıktısı bir dosyaya yönlendirilmiş komutta kullanıcı neyi onayladığını görmeden yanıt yazmasın.
+	list := a.out
+	if len(fresh) > 0 {
+		list = a.err
+	}
+	who := fmt.Sprintf("%s adresine %s KUANTBTC tutarında", wallet.AddressText(p.Name, account), core.FormatAmount(amount))
+	if len(fresh) > 0 {
+		fmt.Fprintf(list, "%s, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödemeler: %d.\n", who, len(fresh))
+		printPayments(list, fresh, p)
+	} else {
+		fmt.Fprintf(list, "%s, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödeme yok.\n", who)
+	}
+	if len(reviewed) > 0 {
+		fmt.Fprintf(list, "Daha önce gözden geçirildi diye işaretlenmiş ödemeler: %d.\n", len(reviewed))
+		printPayments(list, reviewed, p)
+	}
+	if pend != nil && pend.RequestID == "" && pend.Tx.Receiver == account && pend.Tx.Amount == amount {
+		// Kaydı duran işlem geçmişte "onaylandı" yazıyorsa (zincirden düşüp kaydı yeniden açılmış ya da
+		// kapatılması yarıda kalmış) yukarıda listelenmiştir ve işaret onu kapsar: başka bir blokta
+		// yeniden onaylanırsa aynı ödemedir. Yazmıyorsa (hiç kapatılmamış ya da "yapılmadı" diye
+		// kapatılıp yeniden açılmış) işaret onu kapsamaz.
+		open := func(r wallet.Record) bool { return r.TxID == pend.TxID }
+		if slices.ContainsFunc(fresh, open) || slices.ContainsFunc(reviewed, open) {
+			fmt.Fprintf(list, "Not: yukarıdaki ödemelerden %s işleminin kaydı kapatılmamış (zincirden düşüp yeniden açılmış olabilir). Geçmişte onaylandı "+
+				"yazdığı için işaret onu da kapsar: yeniden onaylanırsa gözden geçirilmiş kalır.\n", pend.TxID)
+		} else {
+			fmt.Fprintf(list, "Not: cüzdanın kapatılmamış kaydındaki işlem (%s) de bu alıcıya bu tutarda ve istek kimliği taşımıyor. İşaret onu kapsamaz: "+
+				"kaydı kapatılıp ödeme geçmişe yazılınca yeniden gözden geçirilir.\n", pend.TxID)
+		}
+	}
+	if len(fresh) == 0 {
+		return exitOK, nil
+	}
+	// İşaretten sonra yeniden gönderilebilecek istekler: denemeleri sonuçsuz kalmış kimlikler. pending -id
+	// onlar için "ödenmedi" derse betik aynı kimlikle yeniden gönderir; yukarıdaki ödemelerden biri o
+	// isteğin elle yapılmış ödemesiyse ikinci ödeme o olur.
+	if ids := hist.UnpaidRequests(account, amount); len(ids) > 0 {
+		fmt.Fprintf(list, "Bu alıcıya bu tutarda, bu cüzdan dosyasında denemeleri sonuçsuz kalmış istek kimlikleri: %d. İşaretten sonra pending -id "+
+			"bunlar için \"ödenmedi\" (5) diyebilir ve betik aynı kimlikle yeniden gönderir.\n", len(ids))
+		for _, id := range ids {
+			fmt.Fprintf(list, "  %s\n", id)
+		}
+	}
+	// Kaydı duran kimlikli işlem de sonuçsuz kalabilir. Yukarıdaki liste kapatılmış kayıtlardandır: o
+	// kimlik orada ancak önceki bir denemesi sonuçsuz kapatılmışsa yazar.
+	if pend != nil && pend.RequestID != "" && pend.Tx.Receiver == account && pend.Tx.Amount == amount {
+		fmt.Fprintf(list, "Cüzdanın kapatılmamış kaydındaki işlem de bu alıcıya bu tutarda, %s istek kimliğiyle gönderildi: sonuçsuz kalırsa işaretten "+
+			"sonra aynı kimlikle yeniden gönderilebilir.\n", pend.RequestID)
+	}
+	fmt.Fprint(list, "İşaretlenirse bu alıcıya bu tutardaki istek kimlikli istekler (send -id) yukarıdaki ödemeler yüzünden durdurulmaz ve sorulmadan "+
+		"imzalanır.\nYukarıdaki ödemelerden biri, betiğinizin göndereceği ya da yeniden göndereceği bir isteğin ödemesiyse önce o isteği betiğin kendi "+
+		"kaydında kapatın: yoksa o istek ikinci kez ödenir.\n")
+	if slices.ContainsFunc(fresh, func(r wallet.Record) bool { return r.Signed == "" }) {
+		fmt.Fprintln(list, "Uzlaştırmayla öğrenilen ödemeler, cüzdanın başka bir dosyasının istek kimliğiyle yaptığı ödemeler olabilir: istek kimliği zincirde yazmaz.")
+	}
+	// İşaret insanın beyanıdır: yanıt yalnızca terminalden okunur (parola gibi), borudan ya da dosyadan
+	// değil. Liste yukarıda yazılmıştır; terminal yoksa hiçbir şey değişmez.
+	if a.tty < 0 {
+		return exitError, errors.New("yanıt yalnızca terminalden okunur ve standart girdi bir terminal değil: gözden geçirme insanın adımıdır, bir betikten " +
+			"yanıtlanamaz. Hiçbir şey değişmedi; komutu bir terminalde, standart girdisini yönlendirmeden çalıştırın")
+	}
+	snapshot := hist.Snapshot()
+	lock.Unlock()
+	if !a.confirmWord("Bu ödemeleri gözden geçirildi diye işaretlemek için incelendi yazın: ", "incelendi") {
+		fmt.Fprintln(a.out, "Vazgeçildi; hiçbir şey değişmedi.")
+		return exitError, nil
+	}
+	again, err := a.lock(*path)
+	if err != nil {
+		return exitError, fmt.Errorf("hiçbir şey yazılmadı: %w", err)
+	}
+	defer again.Unlock()
+	cur, err := wallet.LoadHistory(historyPath, h, p)
+	if err != nil {
+		return exitError, err
+	}
+	if !bytes.Equal(cur.Snapshot(), snapshot) {
+		return exitError, errors.New("cüzdanın geçmişi onay beklenirken değişti (başka bir qbtc-wallet komutu çalışmış); hiçbir şey yazılmadı, komutu yeniden verin")
+	}
+	if err := cur.Review(account, amount, a.now()); err != nil {
+		// Dosya yerine konup dizini diske indirilemediyse işaret yazılmış olabilir (replaceFile):
+		// yinelenen komut o durumda gözden geçirilecek ödeme kalmadığını söyler.
+		return exitError, fmt.Errorf("işaret yazılamadı ya da yazıldığı doğrulanamadı; komutu yeniden verin: %w", err)
+	}
+	fmt.Fprintf(a.out, "İşaretlendi: %d ödeme gözden geçirildi sayılır. Bu alıcıya bu tutarda sonradan yapılan ya da öğrenilen kimliksiz ödeme yeniden "+
+		"gözden geçirilir.\n", len(fresh))
+	return exitOK, nil
 }
 
 func (a *app) cmdSend(args []string) (int, error) {
@@ -1389,9 +1561,12 @@ func (a *app) cmdSend(args []string) (int, error) {
 	// Yinelenen ödeme: aynı alıcıya aynı tutarda bir ödeme daha önce yapıldıysa aynısı ancak açık
 	// onayla imzalanır: etkileşimli kullanımda "yinele" yazılarak, betikte (-yes) yinelenen ödemenin
 	// kimliği -repeat-of ile verilerek. İstek kimliği taşıyan iki ödeme ayrı ödemelerdir; kimliksiz
-	// (ör. cüzdanın başka bir kopyasının yaptığı, uzlaştırmayla öğrenilen) bir ödeme ise kimlikli
-	// isteğin kendisi olabilir. Kimliğin kendi denemesinin nonce'unu aynı ödeme harcadıysa (elsewhere)
-	// araya kimlikli başka bir ödeme girmiş olsa da sorulur.
+	// (ör. elle yapılmış ya da cüzdanın başka bir kopyasının yaptığı, uzlaştırmayla öğrenilen) bir ödeme
+	// ise kimlikli isteğin kendisi olabilir: gözden geçirilmemiş kimliksiz bir ödeme varken kimlikli
+	// istek, araya kimlikli başka ödemeler girmiş olsa da sorulur (needsRepeat). -repeat-of yalnızca
+	// verildiği isteği geçirir; kimliksiz ödemeleri review işaretleyene kadar sonraki istekler yine
+	// sorulur. Kimliğin kendi denemesinin nonce'unu aynı ödeme harcadıysa (elsewhere) işaretten sonra
+	// da sorulur.
 	dup, err := wallet.FindDuplicate(c, hist, req.Receiver, req.Amount)
 	if err != nil {
 		return exitError, err
@@ -1407,6 +1582,10 @@ func (a *app) cmdSend(args []string) (int, error) {
 		return exitError, errors.New("isteğin nonce'unu harcayan ödeme geçmişte bulunamadı; hiçbir şey imzalanmadı")
 	}
 	needRepeat := needsRepeat(dup, *id, elsewhere)
+	// unreviewed: isteği gözden geçirilmemiş kimliksiz ödemeler durduruyor; review ile açılır. Kimliksiz
+	// isteği ve kimliğin kendi denemesinin yerini alan ödemeyi (elsewhere) işaret açmaz: onlarda
+	// review önerilmez.
+	unreviewed := needRepeat && *id != "" && !elsewhere && len(dup.Unreviewed) > 0
 	switch {
 	case *repeatOf != "" && dup == nil:
 		fmt.Fprintf(a.out, "Yeni işlem imzalanmadı: -repeat-of ile verilen işlem (%s) yinelenemez; cüzdanın geçmişinde bu alıcıya bu tutarda "+
@@ -1417,8 +1596,11 @@ func (a *app) cmdSend(args []string) (int, error) {
 			*repeatOf, recordLine(&dup.Record, p))
 		return exitConflict, nil
 	case needRepeat && *repeatOf == "" && *yes:
-		printDuplicate(a.out, dup, p)
+		printRepeat(a.out, dup, unreviewed, p)
 		fmt.Fprintf(a.out, "Yeni işlem imzalanmadı. Aynı ödemeyi bilerek yinelemek için komuta şunu ekleyin: -repeat-of %s\n", dup.Record.TxID)
+		if unreviewed {
+			fmt.Fprintf(a.out, reviewHelp, *path, receiver, core.FormatAmount(req.Amount))
+		}
 		return exitConflict, nil
 	}
 	askRepeat := needRepeat && *repeatOf == ""
@@ -1463,17 +1645,26 @@ func (a *app) cmdSend(args []string) (int, error) {
 	}
 	printQuote(summary, h, q, p)
 	// İki ayrı istek kimliği iki ayrı ödemedir ve sorulmadan imzalanır. Aynı alıcıya aynı tutar yakın
-	// zamanda ödendiyse yine de söylenir: yanlışlıkla yeni kimlik verilmiş bir yineleme olabilir.
+	// zamanda ödendiyse yine de söylenir: yanlışlıkla yeni kimlik verilmiş bir yineleme olabilir. Son
+	// ödeme kimliksizse buraya ancak gözden geçirildi diye işaretlenmişse gelinir.
 	if dup != nil && !needRepeat && *repeatOf == "" && paidRecently(dup, q.TipHeight, p) {
-		fmt.Fprintf(summary, "Not: bu alıcıya bu tutarda bir ödeme yakın zamanda başka bir istek kimliğiyle yapıldı:\n  %s\n"+
-			"İstek kimlikleri farklı olduğu için bu istek ayrı bir ödeme sayılır.\n", recordLine(&dup.Record, p))
+		if dup.Record.RequestID == "" {
+			fmt.Fprintf(summary, "Not: bu alıcıya bu tutarda bir ödeme yakın zamanda istek kimliği verilmeden yapıldı ve gözden geçirildi diye işaretlendi:\n  %s\n"+
+				"İşaret nedeniyle bu istek ayrı bir ödeme sayılır.\n", recordLine(&dup.Record, p))
+		} else {
+			fmt.Fprintf(summary, "Not: bu alıcıya bu tutarda bir ödeme yakın zamanda başka bir istek kimliğiyle yapıldı:\n  %s\n"+
+				"İstek kimlikleri farklı olduğu için bu istek ayrı bir ödeme sayılır.\n", recordLine(&dup.Record, p))
+		}
 	}
 	snapshot := hist.Snapshot()
 	lock.Unlock()
 	switch {
 	case *yes:
 	case askRepeat:
-		printDuplicate(a.err, dup, p)
+		printRepeat(a.err, dup, unreviewed, p)
+		if unreviewed {
+			fmt.Fprintf(a.err, reviewHelp, *path, receiver, core.FormatAmount(req.Amount))
+		}
 		if !a.confirmWord("Bu komut İKİNCİ bir ödeme gönderir. Bilerek yinelemek için yinele yazın: ", "yinele") {
 			fmt.Fprintln(a.out, "Vazgeçildi; hiçbir şey imzalanmadı.")
 			return exitError, nil
@@ -1539,14 +1730,69 @@ func unchanged(path string, h wallet.Header, p *core.Params, snapshot []byte) er
 	return nil
 }
 
+const (
+	// lateNote geçmişte "yapılmadı" yazdığı hâlde düğümün zincirde gösterdiği ödemenin altına yazılır.
+	lateNote = "  Geçmişte bu işlem için ödeme yapılmadı yazıyor, ama düğüm onu %d yüksekliğindeki blokta gösteriyor: işlem sonradan onaylanmış.\n"
+	// importNote bu cüzdan dosyasının imzalamadığı ödemenin altına yazılır.
+	importNote = "Bu ödemeyi bu cüzdan dosyası imzalamadı (uzlaştırmayla öğrenildi): cüzdanın başka bir kopyası yapmış olabilir."
+	// reviewHelp gözden geçirilmemiş kimliksiz ödemeler yüzünden durdurulan kimlikli isteğin iletisine
+	// eklenir: cüzdan dosyası, alıcı adresi, tutar.
+	reviewHelp = "Bu alıcıya bu tutardaki kimliksiz ödemeler gözden geçirildi diye işaretlenince istek kimlikli istekler onlar yüzünden durdurulmaz. " +
+		"Ödemeleri görmek ve işaretlemek için: qbtc-wallet review -wallet %s -to %s -amount %s\n"
+	// unreviewedShown send'in iletisinde tek tek yazılan gözden geçirilmemiş ödeme sayısıdır; hepsini
+	// review yazar.
+	unreviewedShown = 5
+)
+
+// printRepeat sorulmadan imzalanmayan isteğin nedenini yazar: isteği gözden geçirilmemiş kimliksiz
+// ödemeler durduruyorsa (unreviewed) onları, değilse aynı alıcıya aynı tutarda yapılmış son ödemeyi.
+func printRepeat(w io.Writer, d *wallet.Duplicate, unreviewed bool, p *core.Params) {
+	if unreviewed {
+		printUnreviewed(w, d, p)
+		return
+	}
+	printDuplicate(w, d, p)
+}
+
 // printDuplicate aynı alıcıya aynı tutarda daha önce yapılmış ödemeyi yazar.
 func printDuplicate(w io.Writer, d *wallet.Duplicate, p *core.Params) {
 	fmt.Fprintf(w, "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı:\n  %s\n", recordLine(&d.Record, p))
 	switch {
 	case d.Late:
-		fmt.Fprintf(w, "  Geçmişte bu işlem için ödeme yapılmadı yazıyor, ama düğüm onu %d yüksekliğindeki blokta gösteriyor: işlem sonradan onaylanmış.\n", d.Height)
+		fmt.Fprintf(w, lateNote, d.Height)
 	case d.Record.Source == wallet.SourceImport:
-		fmt.Fprintln(w, "  Bu ödemeyi bu cüzdan dosyası imzalamadı (uzlaştırmayla öğrenildi): cüzdanın başka bir kopyası yapmış olabilir.")
+		fmt.Fprintln(w, "  "+importNote)
+	}
+}
+
+// printUnreviewed kimlikli bir isteği durduran, gözden geçirilmemiş kimliksiz ödemeleri yazar (en
+// yeni unreviewedShown tanesini). Aynı alıcıya aynı tutarda yapılmış son ödeme (-repeat-of ile
+// verilen) onlardan biri değilse (kimlikli bir ödeme ya da sonradan onaylanmış bir işlem) ayrıca
+// yazılır: neden o değildir.
+func printUnreviewed(w io.Writer, d *wallet.Duplicate, p *core.Params) {
+	n := len(d.Unreviewed)
+	fmt.Fprintf(w, "DİKKAT: bu alıcıya bu tutarda, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş %d ödeme var; bu istek onlardan "+
+		"birinin ödemesi olabilir:\n", n)
+	printPayments(w, d.Unreviewed[:min(n, unreviewedShown)], p)
+	if n > unreviewedShown {
+		fmt.Fprintf(w, "  ... ve %d ödeme daha (hepsini qbtc-wallet review gösterir)\n", n-unreviewedShown)
+	}
+	if d.Record.TxID != d.Unreviewed[0].TxID {
+		fmt.Fprintf(w, "Bu alıcıya bu tutarda yapılmış son ödeme:\n  %s\n", recordLine(&d.Record, p))
+		if d.Late {
+			fmt.Fprintf(w, lateNote, d.Height)
+		}
+	}
+}
+
+// printPayments geçmişteki ödemeleri satır satır yazar; bu cüzdan dosyasının imzalamadığını (imza
+// zamanı yok: uzlaştırmayla öğrenilmiş) belirtir.
+func printPayments(w io.Writer, recs []wallet.Record, p *core.Params) {
+	for i := range recs {
+		fmt.Fprintf(w, "  %s\n", recordLine(&recs[i], p))
+		if recs[i].Signed == "" {
+			fmt.Fprintln(w, "    "+importNote)
+		}
 	}
 }
 

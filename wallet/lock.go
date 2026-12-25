@@ -22,7 +22,7 @@ type FileLock struct {
 }
 
 // Lock cüzdan dosyasına süreçler arası bir kilit koyar. Bekleyen işlem kaydını ve geçmiş
-// dosyasını okuyup değiştiren komutlar (send, pending) kilidi tutarken çalışır: iki komut aynı
+// dosyasını okuyup değiştiren komutlar (send, pending, review) kilidi tutarken çalışır: iki komut aynı
 // kayıtları aynı anda okuyup birbirinin yazdığını ezemez, biri kaydı kapatırken öteki yeni işlem
 // imzalayamaz. Kilit başkasındaysa en çok wait kadar beklenir (zamanlanmış bir pending'e denk gelen
 // send hemen hata almasın); süre dolunca ErrLocked döner. wait sıfırsa hiç beklenmez.
@@ -33,8 +33,8 @@ type FileLock struct {
 // dışlayıcı kilidi yalnızca öyle verir; açılamazsa (salt okunur dosya ya da dosya sistemi) salt
 // okunur açılır. Kilit dosyanın kendisine bağlıdır, yoluna değil: aynı dosyaya başka bir yoldan
 // (sembolik bağ, sabit bağ) erişen komut da aynı kilidi görür; cüzdanın başka bir dosyası (kopya,
-// restore) görmez. flock desteklemeyen dosya sistemlerinde hata döner ve cüzdan o dosyayla send ve
-// pending çalıştırmaz.
+// restore) görmez. flock desteklemeyen dosya sistemlerinde hata döner ve cüzdan o dosyayla send,
+// pending ve review çalıştırmaz.
 func Lock(walletPath string, wait time.Duration) (*FileLock, error) {
 	// Tür dosya açılmadan önce denetlenir: yazanı olmayan bir boruyu (FIFO) açmak süresiz beklerdi.
 	fi, err := os.Stat(walletPath)

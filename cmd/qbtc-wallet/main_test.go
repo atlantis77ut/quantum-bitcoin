@@ -73,12 +73,23 @@ func (l *lazyReader) Read(p []byte) (int, error) {
 // reply'ın komutun o ana kadarki standart çıktısından ürettiği metindir.
 func cliReply(t *testing.T, reply func(out string) string, args ...string) result {
 	t.Helper()
+	return cliOn(t, -1, reply, args...)
+}
+
+// fakeTTY sınamalarda "standart girdi bir terminal" demek için verilen tanıtıcıdır. Açık bir dosyayı
+// göstermez: girdi yine reply'dan okunur, parolayı terminalden okumaya kalkan komut hata alır.
+const fakeTTY = 1 << 30
+
+// cliOn cliReply'ın gövdesidir; tty komutun standart girdi için gördüğü terminal tanıtıcısıdır
+// (terminal değilse -1).
+func cliOn(t *testing.T, tty int, reply func(out string) string, args ...string) result {
+	t.Helper()
 	var out, errb bytes.Buffer
 	a := &app{
 		in:  bufio.NewReader(&lazyReader{fill: func() string { return reply(out.String()) }}),
 		out: &out,
 		err: &errb,
-		tty: -1,
+		tty: tty,
 		now: func() time.Time { return testNow },
 		kdf: testKDF,
 	}
@@ -90,6 +101,13 @@ func cliReply(t *testing.T, reply func(out string) string, args ...string) resul
 func cli(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
 	return cliReply(t, func(string) string { return stdin }, args...)
+}
+
+// cliTTY komutu, standart girdisi bir terminalmiş ve stdin oradan yazılmış gibi çalıştırır: yanıtını
+// yalnızca terminalden okuyan komut (review) için.
+func cliTTY(t *testing.T, stdin string, args ...string) result {
+	t.Helper()
+	return cliOn(t, fakeTTY, func(string) string { return stdin }, args...)
 }
 
 // passFile parolayı taşıyan bir dosya yazar ve yolunu döndürür.
@@ -262,7 +280,7 @@ func TestUsage(t *testing.T) {
 	cli(t, "").want(t, exitUsage, "Kullanım:")
 	cli(t, "", "help").want(t, exitOK, "Kullanım:")
 	cli(t, "", "mint").want(t, exitUsage, `bilinmeyen komut: "mint"`)
-	for _, cmd := range []string{"new", "restore", "backup", "address", "info", "send", "pending"} {
+	for _, cmd := range []string{"new", "restore", "backup", "address", "info", "send", "pending", "review"} {
 		cli(t, "", cmd, "-h").want(t, exitOK, "-wallet")
 		cli(t, "", cmd).want(t, exitUsage, "gerekli")
 		cli(t, "", cmd, "-boyle-secenek-yok").want(t, exitUsage)

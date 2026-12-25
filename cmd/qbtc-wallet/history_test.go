@@ -797,6 +797,7 @@ func TestBadRecordFiles(t *testing.T) {
 		"send":               func() result { return w.send(n, to, "3") },
 		"send -id":           func() result { return w.send(n, to, "7", "-id", "fatura-1") },
 		"send -repeat-of":    func() result { return w.send(n, to, "7", "-repeat-of", paid) },
+		"review":             func() result { return cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "7") },
 	}
 	// refused her komutun want iletisiyle reddedildiğini ve path dosyasının content olarak kaldığını denetler.
 	refused := func(name, path string, content []byte, want ...string) {
@@ -918,6 +919,19 @@ func TestRecordsUnwritable(t *testing.T) {
 	w.pending(n, "-close").want(t, exitConfirmed)
 	w.info(n).want(t, exitOK, "Cüzdanın sayacı: sıradaki nonce 2 (geçmişte 1 kayıt).")
 
+	// Gözden geçirme işareti yazılamıyor: review hata verir, geçmiş değişmez ve kimlikli istek durmaya
+	// devam eder. Dizin yazılabilir olunca işaret konur.
+	writable(false)
+	before := w.records()
+	cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "7").want(t, exitError, reviewPrompt, "işaret yazılamadı ya da yazıldığı doğrulanamadı").
+		lacks(t, "İşaretlendi")
+	if !w.same(before) {
+		t.Fatal("yazılamayan işaret geçmişi değiştirdi")
+	}
+	writable(true)
+	w.send(n, to, "7", "-id", "fatura-1").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1)).unsigned(t)
+	cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "7").want(t, exitOK, "İşaretlendi: 1 ödeme gözden geçirildi sayılır.")
+
 	// Uzlaştırmanın sonucu yazılamıyor: kopyanın geçmişi oluşmaz, kopya imzalamaz.
 	c := w.copy()
 	cdir := filepath.Dir(c.path)
@@ -958,6 +972,7 @@ func TestWalletLocked(t *testing.T) {
 		"pending -close":     w.pending(n, "-close"),
 		"pending -id":        w.pending(n, "-id", "fatura-1"),
 		"pending -reconcile": w.reconcile(n, "evet\n"),
+		"review":             cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "7"),
 	} {
 		if r.code != exitError || !strings.Contains(r.err, "cüzdan dosyasını şu anda başka bir qbtc-wallet komutu kullanıyor") || r.out != "" {
 			t.Errorf("%s: kilitliyken beklenen hata verilmedi:\n%v", name, r)
@@ -1451,6 +1466,721 @@ func TestHistoryRoom(t *testing.T) {
 	w.pending(n).want(t, exitOK, "Açık işlem yok.")
 	w.reconcile(n, "").want(t, exitOK, "değiştirilecek bir şey yok")
 	if n.pooled() != 0 || n.balance(to) != (1+3)*core.Coin {
+		t.Fatalf("havuzda %d işlem, alıcının bakiyesi %d", n.pooled(), n.balance(to))
+	}
+}
+
+// paidLine geçmişteki onaylanmış bir ödemenin komutlarda yazılan satırıdır (recordLine).
+func paidLine(txid string, nonce int, to, amount, id string, height int) string {
+	if id != "" {
+		id = ", istek kimliği " + id
+	}
+	return fmt.Sprintf("%s (nonce %d, alıcı %s, tutar %s KUANTBTC%s): ONAYLANDI (%d yüksekliğindeki blokta)", txid, nonce, to, amount, id, height)
+}
+
+const (
+	// unreviewedWarning kimlikli isteği durduran gözden geçirilmemiş ödemelerin başlığıdır (sayıyla).
+	unreviewedWarning = "DİKKAT: bu alıcıya bu tutarda, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş %d ödeme var; bu istek onlardan birinin ödemesi olabilir:"
+	// repeatHint -yes ile verilen ve sorulmadan imzalanmayan isteğin son satırının başıdır.
+	repeatHint = "Yeni işlem imzalanmadı. Aynı ödemeyi bilerek yinelemek için komuta şunu ekleyin: -repeat-of "
+	// reviewPrompt review'ün onay sorusudur.
+	reviewPrompt = "Bu ödemeleri gözden geçirildi diye işaretlemek için incelendi yazın: "
+)
+
+// Kimliksiz bir ödeme, aynı alıcıya aynı tutardaki kimlikli isteklerden birinin elle yapılmış ödemesi
+// olabilir. Gözden geçirilene kadar o alıcıya o tutardaki her kimlikli istek 7 ile durur: araya kimlikli
+// ödemeler girmiş olsa da (eskiden yalnızca son ödemeye bakılırdı ve ikinci kimlikli istek sorulmadan
+// imzalanırdı). -repeat-of yalnızca verildiği isteği geçirir. review ödemeleri gösterir ve "incelendi"
+// yazılınca işaretler; ardından istekler sorulmadan imzalanır, sonradan yapılan kimliksiz ödeme ise
+// yeniden sorulur.
+func TestReview(t *testing.T) {
+	n := newNode(t)
+	w := newPurse(t)
+	to, other, miner := newAddress(t), newAddress(t), newAddress(t)
+	n.fund(w.address)
+	historyPath, pendingPath := wallet.HistoryPath(w.path), wallet.PendingPath(w.path)
+	review := func(answer string, extra ...string) result {
+		t.Helper()
+		return cliTTY(t, answer, append([]string{"review", "-wallet", w.path, "-to", to, "-amount", "3"}, extra...)...)
+	}
+	const (
+		lastPaid = "Bu alıcıya bu tutarda yapılmış son ödeme:"
+		plainDup = "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı"
+		otherID  = "Not: bu alıcıya bu tutarda bir ödeme yakın zamanda başka bir istek kimliğiyle yapıldı"
+		marked   = "Not: bu alıcıya bu tutarda bir ödeme yakın zamanda istek kimliği verilmeden yapıldı ve gözden geçirildi diye işaretlendi"
+	)
+	help := "Ödemeleri görmek ve işaretlemek için: qbtc-wallet review -wallet " + w.path + " -to " + to + " -amount 3.00000000\n"
+	line := func(txid string, nonce int, id string, height int) string {
+		return "  " + paidLine(txid, nonce, to, "3.00000000", id, height) + "\n"
+	}
+	// stopped id kimlikli isteğin, gözden geçirilmemiş count ödeme yüzünden imzalanmadığını denetler:
+	// komut 7 ile biter, ödemeleri (parts) ve review komutunu yazar, -repeat-of ile yalnızca yapılmış son
+	// ödemeyi (last) gösterir, özet göstermez ve hiçbir şeyi değiştirmez.
+	stopped := func(id string, count int, last string, parts ...string) result {
+		t.Helper()
+		before := w.records()
+		r := w.send(n, to, "3", "-id", id).want(t, exitConflict, append([]string{fmt.Sprintf(unreviewedWarning, count), repeatHint + last + "\n", help}, parts...)...).unsigned(t)
+		if strings.Count(r.out, "-repeat-of ") != 1 || strings.Contains(r.out+r.err, "Gönderim özeti") || r.err != "" {
+			t.Fatalf("durdurulan istekte birden çok -repeat-of, özet ya da hata çıktısı var:\n%v", r)
+		}
+		// Ödemeleri bu dosya imzaladı: "bu cüzdan dosyası imzalamadı" notu yazılmaz.
+		r.lacks(t, "imzalamadı")
+		if !w.same(before) || n.pooled() != 0 {
+			t.Fatalf("durdurulan istekten sonra kayıtlar değişti ya da havuzda %d işlem var", n.pooled())
+		}
+		return r
+	}
+
+	// Kullanım: review'ün -yes seçeneği yoktur (yanıt terminalden yazılarak verilir) ve düğüme bağlanmaz.
+	for _, extra := range [][]string{{"-yes"}, {"-node", n.url()}, {"-id", "fatura-1"}} {
+		review("incelendi\n", extra...).want(t, exitUsage)
+	}
+	for _, missing := range [][]string{{"-to", to, "-amount", "3"}, {"-wallet", w.path, "-amount", "3"}, {"-wallet", w.path, "-to", to}} {
+		cli(t, "incelendi\n", append([]string{"review"}, missing...)...).want(t, exitUsage, "-wallet, -to ve -amount gerekli")
+	}
+	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "0").want(t, exitUsage, "-amount sıfır olamaz")
+	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "3,5").want(t, exitUsage, "örnek: 12.5")
+	// Negatif ve int64'e sığmayan tutar okunmaz; sığan en büyük tutar okunur (öyle bir ödeme yoktur).
+	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "-3").want(t, exitUsage, "örnek: 12.5")
+	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "92233720368.54775808").want(t, exitUsage, "çok büyük")
+	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "92233720368.54775807").want(t, exitOK, "92233720368.54775807 KUANTBTC tutarında",
+		"gözden geçirilmemiş ödeme yok.")
+	cli(t, "", "review", "-wallet", w.path, "-to", to[:len(to)-1], "-amount", "3").want(t, exitError, "alıcı adresi geçerli değil")
+	cli(t, "", "review", "-wallet", w.path, "-to", addressOn(t, "testnet", to), "-amount", "3").want(t, exitError, "alıcı adresi geçerli değil")
+	cli(t, "", "review", "-wallet", filepath.Join(t.TempDir(), "yok.json"), "-to", to, "-amount", "3").want(t, exitError)
+	// Geçmişi olmayan cüzdanda gözden geçirilecek ödeme yoktur: soru sorulmaz, dosya oluşturulmaz.
+	if r := review("incelendi\n").want(t, exitOK, to+" adresine 3.00000000 KUANTBTC tutarında, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödeme yok.").
+		lacks(t, reviewPrompt, "İşaretlendi"); r.err != "" || fileExists(t, historyPath) {
+		t.Fatalf("geçmişi olmayan cüzdanda review:\n%v", r)
+	}
+
+	// Elle (kimlik verilmeden) yapılmış bir ödeme. Aynı alıcıya aynı tutardaki kimlikli istek durur.
+	plain := w.pay(n, to, "3", miner)
+	stopped("fatura-1", 1, plain, line(plain, 1, "", 5)).lacks(t, lastPaid, plainDup)
+	// İstek, o ödeme bilerek yinelenerek imzalanır: şimdi yapılmış son ödeme kimliklidir.
+	tagged := w.pay(n, to, "3", miner, "-id", "fatura-1", "-repeat-of", plain)
+	// Sonraki kimlikli istek yine durur: kimliksiz ödeme gözden geçirilmedi. İleti onu ve yapılmış son
+	// ödemeyi ayrı ayrı yazar; -repeat-of yalnızca son ödemeyi gösterir. Betik komutu kaç kez verirse
+	// versin sonuç aynıdır.
+	for range 2 {
+		stopped("fatura-2", 1, tagged, line(plain, 1, "", 5), lastPaid+"\n"+line(tagged, 2, "fatura-1", 6)).lacks(t, plainDup)
+	}
+	w.pending(n, "-id", "fatura-2").want(t, exitOK, "bu cüzdan dosyası bu kimlikle işlem imzalamadı")
+	// Ödenmiş kimlik yine "ödendi"dir (4); kimliksiz istek eskisi gibi son ödemeyle sorulur ve review
+	// önerilmez (işaret kimliksiz isteği açmaz).
+	w.send(n, to, "3", "-id", "fatura-1").want(t, exitConfirmed, "ile ödeme zaten yapıldı. İşlem "+tagged).unsigned(t)
+	w.send(n, to, "3").want(t, exitConflict, plainDup, repeatHint+tagged).lacks(t, "qbtc-wallet review", "gözden geçirilmemiş").unsigned(t)
+	// -repeat-of yapılmış son ödemeyi göstermelidir (kimliksiz olanı değil) ve yalnızca verildiği isteği
+	// geçirir: ondan sonraki kimlikli istek yine durur.
+	w.send(n, to, "3", "-id", "fatura-2", "-repeat-of", plain).want(t, exitConflict, "bu alıcıya bu tutarda yapılmış son ödeme değil", tagged).unsigned(t)
+	third := w.pay(n, to, "3", miner, "-id", "fatura-2", "-repeat-of", tagged)
+	stopped("fatura-3", 1, third, line(plain, 1, "", 5), lastPaid+"\n"+line(third, 3, "fatura-2", 7))
+	// Etkileşimli kullanımda özetin ardından aynı ödemeler gösterilir ve "yinele" istenir.
+	r := w.ask(n, func() string { return "evet\n" }, to, "3", "-id", "fatura-3").want(t, exitError, "Gönderim özeti", "Nonce 4;", fmt.Sprintf(unreviewedWarning, 1),
+		line(plain, 1, "", 5), help, "Bu komut İKİNCİ bir ödeme gönderir. Bilerek yinelemek için yinele yazın: ", "Vazgeçildi; hiçbir şey imzalanmadı.").unsigned(t)
+	if strings.Contains(r.out, plain) || strings.Contains(r.err, "Göndermek için evet yazın") {
+		t.Fatalf("ödemeler sorunun yazıldığı yere yazılmadı ya da olağan onay soruldu:\n%v", r)
+	}
+	// Başka alıcıya ya da başka tutarda kimlikli istek bundan etkilenmez.
+	w.pay(n, other, "3", miner, "-id", "fatura-o")
+
+	// review: gözden geçirilmemiş kimliksiz ödemeleri (kimlikli olanları değil) ve işaretin sonucunu sorunun
+	// yazıldığı yere yazar; "incelendi" dışındaki yanıtla hiçbir şey yazılmaz.
+	before := w.records()
+	for _, answer := range []string{"evet\n", "\n", "", "yinele\n", "incelendi evet\n"} {
+		r := review(answer).want(t, exitError, to+" adresine 3.00000000 KUANTBTC tutarında, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödemeler: 1.\n"+line(plain, 1, "", 5),
+			"İşaretlenirse bu alıcıya bu tutardaki istek kimlikli istekler (send -id) yukarıdaki ödemeler yüzünden durdurulmaz ve sorulmadan imzalanır.",
+			"önce o isteği betiğin kendi kaydında kapatın: yoksa o istek ikinci kez ödenir.", reviewPrompt, "Vazgeçildi; hiçbir şey değişmedi.").
+			lacks(t, tagged, third, "İşaretlendi", "denemeleri sonuçsuz kalmış", "Uzlaştırmayla öğrenilen", "imzalamadı", "Daha önce gözden geçirildi",
+				"kapatılmamış kaydındaki")
+		if strings.Contains(r.out, plain) || !strings.Contains(r.err, plain) || !strings.HasSuffix(r.err, reviewPrompt) {
+			t.Fatalf("liste ya da soru yerinde değil:\n%v", r)
+		}
+	}
+	if !w.same(before) {
+		t.Fatal("onaylanmayan review kayıtları değiştirdi")
+	}
+	review("incelendi\n").want(t, exitOK, line(plain, 1, "", 5), reviewPrompt, "İşaretlendi: 1 ödeme gözden geçirildi sayılır.")
+	if w.same(before) || fileExists(t, pendingPath) {
+		t.Fatal("işaret geçmişe yazılmadı ya da bekleyen işlem kaydı oluştu")
+	}
+	if err := wallet.CheckPrivate(historyPath); err != nil {
+		t.Fatal(err)
+	}
+	// Yinelenen review soru sormaz: gözden geçirilmemiş ödeme yoktur; işaretlenmiş olanı gösterir.
+	before = w.records()
+	if r := review("").want(t, exitOK, "gözden geçirilmemiş ödeme yok.", "Daha önce gözden geçirildi diye işaretlenmiş ödemeler: 1.\n"+line(plain, 1, "", 5)).
+		lacks(t, reviewPrompt, "İşaretlendi"); r.err != "" || !w.same(before) {
+		t.Fatalf("yinelenen review:\n%v", r)
+	}
+
+	// İşaretten sonra kimlikli istek sorulmadan imzalanır (son ödeme başka bir kimliğin ödemesidir: not
+	// yazılır). Kimliksiz istek yine sorulur.
+	fourth := txidOf(t, w.send(n, to, "3", "-id", "fatura-3").want(t, exitOK, "Nonce 5;", otherID, third, "Düğüm işlemi havuza aldı").lacks(t, "DİKKAT", "qbtc-wallet review"))
+	n.mine(1, miner)
+	w.pending(n, "-close").want(t, exitConfirmed)
+	w.send(n, to, "3").want(t, exitConflict, plainDup, repeatHint+fourth).lacks(t, "qbtc-wallet review").unsigned(t)
+
+	// Sonradan elle yapılan ödeme işaretin dışındadır: kimlikli istek yeniden durur ve yalnızca yeni ödeme
+	// gösterilir. review yenisini sorar, işaretlenmiş olanı ayrıca yazar.
+	manual := w.pay(n, to, "3", miner, "-repeat-of", fourth)
+	stopped("fatura-4", 1, manual, line(manual, 6, "", 10)).lacks(t, plain, lastPaid)
+	review("hayır\n").want(t, exitError, "gözden geçirilmemiş ödemeler: 1.\n"+line(manual, 6, "", 10),
+		"Daha önce gözden geçirildi diye işaretlenmiş ödemeler: 1.\n"+line(plain, 1, "", 5), "Vazgeçildi; hiçbir şey değişmedi.")
+	stopped("fatura-4", 1, manual)
+	review("incelendi\n").want(t, exitOK, "İşaretlendi: 1 ödeme gözden geçirildi sayılır.")
+	// Son ödeme kimliksiz ve işaretli: istek imzalanır, özet bunu söyler.
+	w.send(n, to, "3", "-id", "fatura-4").want(t, exitOK, "Nonce 7;", marked+":\n"+line(manual, 6, "", 10)+"İşaret nedeniyle bu istek ayrı bir ödeme sayılır.").
+		lacks(t, otherID, "DİKKAT")
+	n.mine(1, miner)
+	w.pending(n, "-id", "fatura-4", "-close").want(t, exitConfirmed)
+	if got := n.balance(to); got != 6*3*core.Coin || n.balance(other) != 3*core.Coin {
+		t.Fatalf("alıcıların bakiyeleri %d ve %d", got, n.balance(other))
+	}
+	w.info(n).want(t, exitOK, "Cüzdanın sayacı: sıradaki nonce 8 (geçmişte 7 kayıt).")
+}
+
+// Yedekten geri getirilen cüzdan dosyası, ilk dosyanın istek kimliğiyle yaptığı ödemeleri kimliksiz
+// öğrenir (istek kimliği zincirde yazmaz). Gözden geçirilene kadar o alıcıya o tutardaki kimlikli
+// istekler durur: betik eski isteği aynı kimlikle yeniden gönderse de imzalanmaz. İşaret bunu açar; o
+// yüzden review, uzlaştırmayla öğrenilen ödemelerin kimlikli ödemeler olabileceğini söyler.
+func TestReviewImported(t *testing.T) {
+	n := newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	first := w.pay(n, to, "3", miner, "-id", "fatura-1")
+	second := w.pay(n, to, "3", miner, "-id", "fatura-2")
+	c := w.copy()
+	c.reconcile(n, "evet\n").want(t, exitOK, "Geçmişe aktarılacak işlemler: 2.")
+	review := func(answer string) result {
+		t.Helper()
+		return cliTTY(t, answer, "review", "-wallet", c.path, "-to", to, "-amount", "3")
+	}
+	const imported = "    Bu ödemeyi bu cüzdan dosyası imzalamadı (uzlaştırmayla öğrenildi): cüzdanın başka bir kopyası yapmış olabilir.\n"
+	line := func(txid string, nonce, height int) string {
+		return "  " + paidLine(txid, nonce, to, "3.00000000", "", height) + "\n" + imported
+	}
+
+	// Betik, ilk dosyayla ödenmiş isteği kopyayla aynı kimlikle yeniden gönderir: kopya kimliği tanımaz,
+	// ama aynı alıcıya aynı tutarda gözden geçirilmemiş ödemeler olduğu için imzalamaz.
+	before := c.records()
+	for _, id := range []string{"fatura-1", "fatura-2", "fatura-3"} {
+		c.pending(n, "-id", id).want(t, exitOK, "bu cüzdan dosyası bu kimlikle işlem imzalamadı")
+		r := c.send(n, to, "3", "-id", id).want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 2)+"\n"+line(second, 2, 6)+line(first, 1, 5)+repeatHint+second+"\n",
+			"qbtc-wallet review -wallet "+c.path+" -to "+to+" -amount 3.00000000").unsigned(t)
+		if strings.Contains(r.out, "yapılmış son ödeme:") {
+			t.Fatalf("son ödeme gözden geçirilmemişlerin ilkiyken ayrıca yazıldı:\n%v", r)
+		}
+	}
+	if !c.same(before) || n.pooled() != 0 {
+		t.Fatalf("durdurulan isteklerden sonra kayıtlar değişti ya da havuzda %d işlem var", n.pooled())
+	}
+	// review ödemelerin bu dosyayla imzalanmadığını ve kimlikli ödemeler olabileceğini söyler.
+	const mayBeTagged = "Uzlaştırmayla öğrenilen ödemeler, cüzdanın başka bir dosyasının istek kimliğiyle yaptığı ödemeler olabilir: istek kimliği zincirde yazmaz."
+	review("hayır\n").want(t, exitError, "gözden geçirilmemiş ödemeler: 2.\n"+line(second, 2, 6)+line(first, 1, 5), mayBeTagged, "Vazgeçildi; hiçbir şey değişmedi.")
+	review("incelendi\n").want(t, exitOK, mayBeTagged, "İşaretlendi: 2 ödeme gözden geçirildi sayılır.")
+	// İşaretten sonra yeni kimlikli istek sorulmadan imzalanır.
+	c.pay(n, to, "3", miner, "-id", "fatura-3")
+	// Belgelenen bedel: işaret, kullanıcının "bu ödemeler betiğin göndereceği bir isteğin ödemesi değil"
+	// demesidir. Yanlışsa (burada ilk dosyanın fatura-1 ödemesi işaretlendi) kopya o kimliği tanımadığı
+	// için aynı istek ikinci kez ödenir.
+	again := txidOf(t, c.send(n, to, "3", "-id", "fatura-1").want(t, exitOK, "Nonce 4;", "Düğüm işlemi havuza aldı"))
+	n.mine(1, miner)
+	c.pending(n, "-id", "fatura-1", "-close").want(t, exitConfirmed)
+	if got := n.balance(to); got != 4*3*core.Coin {
+		t.Fatalf("alıcının bakiyesi %d", got)
+	}
+
+	// İşaret konduğu andaki ödemeleri kapsar. İlk dosya bir ödeme daha yapar (önce kopyanın ödemelerini
+	// öğrenir: onlar da orada kimliksizdir ve kimlikli isteği durdurur); kopya o ödemeyi uzlaştırmayla
+	// öğrenince kimlikli istek yeniden durur ve yalnızca yeni ödeme gösterilir.
+	w.reconcile(n, "evet\n").want(t, exitOK, "Geçmişe aktarılacak işlemler: 2.")
+	w.send(n, to, "3", "-id", "fatura-5").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 2), repeatHint+again).unsigned(t)
+	fifth := w.pay(n, to, "3", miner, "-id", "fatura-5", "-repeat-of", again)
+	c.send(n, to, "3", "-id", "fatura-6").want(t, exitError, "cüzdanın sayacı 5, düğümün bildirdiği sıradaki nonce 6").unsigned(t)
+	c.reconcile(n, "evet\n").want(t, exitOK, "Geçmişe aktarılacak işlemler: 1.")
+	r := c.send(n, to, "3", "-id", "fatura-6").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1)+"\n"+line(fifth, 5, 9)+repeatHint+fifth+"\n").unsigned(t)
+	if strings.Contains(r.out, first) || strings.Contains(r.out, second) {
+		t.Fatalf("işaretlenmiş ödemeler yeniden gösterildi:\n%v", r)
+	}
+	review("incelendi\n").want(t, exitOK, "gözden geçirilmemiş ödemeler: 1.\n"+line(fifth, 5, 9),
+		"Daha önce gözden geçirildi diye işaretlenmiş ödemeler: 2.\n"+line(second, 2, 6)+line(first, 1, 5), "İşaretlendi: 1 ödeme gözden geçirildi sayılır.")
+	c.send(n, to, "3", "-id", "fatura-6").want(t, exitOK, "Nonce 6;", "Düğüm işlemi havuza aldı")
+	if n.pooled() != 1 || n.balance(to) != 5*3*core.Coin {
+		t.Fatalf("havuzda %d işlem, alıcının bakiyesi %d", n.pooled(), n.balance(to))
+	}
+}
+
+// pending -id "ödenmedi" (5) derse betik aynı kimlikle yeniden gönderir. O alıcıya o tutarda gözden
+// geçirilmemiş kimliksiz bir ödeme varken, araya kimlikli bir ödeme girmiş olsa da, 5 denmez; ileti o
+// ödemeyi ve review komutunu gösterir. İşaretten sonra 5 denir ve send gerçekten imzalar.
+func TestReviewPendingID(t *testing.T) {
+	n := newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	const unsure = `ama cüzdan bu istek için "ödenmedi" diyemiyor: aynı alıcıya aynı tutarda bir ödeme yapılmış görünüyor (`
+	plain := w.pay(n, to, "2", miner)
+	tagged := w.pay(n, to, "2", miner, "-id", "fatura-a", "-repeat-of", plain)
+	w.send(n, to, "2", "-id", "fatura-b", "-repeat-of", tagged, "-lifetime", "120").want(t, exitOK, "Nonce 3;")
+	n.idle(127, miner)
+	// Gösterilen ödeme kimliksiz olandır; yapılmış son ödeme (fatura-a'nın ödemesi) ayrı bir ödemedir.
+	shown := unsure + paidLine(plain, 1, to, "2.00000000", "", 5) + ")"
+	hint := "O alıcıya o tutarda istek kimliği verilmeden yapılmış, gözden geçirilmemiş 1 ödeme var; görmek ve gözden geçirildi diye işaretlemek için: " +
+		"qbtc-wallet review -wallet " + w.path + " -to " + to + " -amount 2.00000000"
+	w.pending(n, "-id", "fatura-b").want(t, exitError, "Durum: SÜRESİ DOLDU.", shown, hint, "Kayıt duruyor").lacks(t, "ÖDENMEDİ", tagged)
+	// Kaydı duran kimlikli işlem: review onun kimliğini de söyler (kapatılmış kayıtların listesinde yoktur).
+	const openID = "Cüzdanın kapatılmamış kaydındaki işlem de bu alıcıya bu tutarda, fatura-b istek kimliğiyle gönderildi: sonuçsuz kalırsa işaretten sonra " +
+		"aynı kimlikle yeniden gönderilebilir.\n"
+	cliTTY(t, "hayır\n", "review", "-wallet", w.path, "-to", to, "-amount", "2").want(t, exitError, "gözden geçirilmemiş ödemeler: 1.", openID, "Vazgeçildi; hiçbir şey değişmedi.").
+		lacks(t, "denemeleri sonuçsuz kalmış", "kapatılmamış kaydındaki işlem (", "fatura-a")
+	w.pending(n, "-id", "fatura-b", "-close").want(t, exitError, shown, hint, "Kayıt kapatılıyor").lacks(t, "ÖDENMEDİ", tagged)
+	if fileExists(t, wallet.PendingPath(w.path)) {
+		t.Fatal("süresi dolan işlemin kaydı kapatılmadı")
+	}
+	w.pending(n, "-id", "fatura-b").want(t, exitError, shown, hint).lacks(t, "ÖDENMEDİ", tagged)
+	w.send(n, to, "2", "-id", "fatura-b").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1), repeatHint+tagged).unsigned(t)
+
+	// review, işaretten sonra yeniden gönderilebilecek isteği adıyla söyler.
+	cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "2").want(t, exitOK, "gözden geçirilmemiş ödemeler: 1.",
+		"Bu alıcıya bu tutarda, bu cüzdan dosyasında denemeleri sonuçsuz kalmış istek kimlikleri: 1. İşaretten sonra pending -id bunlar için \"ödenmedi\" (5) diyebilir "+
+			"ve betik aynı kimlikle yeniden gönderir.\n  fatura-b\n", "İşaretlendi: 1 ödeme gözden geçirildi sayılır.").lacks(t, "fatura-a", "kapatılmamış kaydındaki")
+	// İşaretten sonra "ödenmedi" denir ve bu doğrudur: send aynı kimlikle yeni denemeyi imzalar.
+	w.pending(n, "-id", "fatura-b").want(t, exitExpired, "İstek kimliği fatura-b: ÖDENMEDİ. 1 deneme sonuçsuz kaldı")
+	w.send(n, to, "2", "-id", "fatura-b").want(t, exitOK, "önceki 1 deneme sonuçsuz kaldı (ödeme yapılmadı); yeni deneme hazırlanıyor", "Nonce 3;", "Düğüm işlemi havuza aldı")
+	n.mine(1, miner)
+	w.pending(n, "-id", "fatura-b", "-close").want(t, exitConfirmed)
+	if got := n.balance(to); got != 3*2*core.Coin {
+		t.Fatalf("alıcının bakiyesi %d", got)
+	}
+
+	// Kaydı duran kimlikli işlem başka bir alıcıya ya da başka bir tutardaysa anılmaz.
+	other := newAddress(t)
+	w.pay(n, to, "9", miner)
+	w.pay(n, other, "2", miner)
+	w.send(n, to, "2", "-id", "fatura-z").want(t, exitOK, "Nonce 6;")
+	for _, class := range [][2]string{{to, "9"}, {other, "2"}} {
+		cliTTY(t, "hayır\n", "review", "-wallet", w.path, "-to", class[0], "-amount", class[1]).want(t, exitError, "gözden geçirilmemiş ödemeler: 1.", "Vazgeçildi").
+			lacks(t, "fatura-z", "kapatılmamış kaydındaki")
+	}
+}
+
+// İşaret, kimliğin kendi denemesinin yerini alan ödemeyi açmaz: denemesinin nonce'unu aynı alıcıya aynı
+// tutarı ödeyen kimliksiz bir işlem harcamış istek, o ödeme gözden geçirildi diye işaretlense de
+// kendiliğinden imzalanmaz ve o istek için "ödenmedi" denmez. Başka kimlikler işaretten sonra akar.
+func TestReviewElsewhere(t *testing.T) {
+	n := newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	const elsewhere = "nonce'unu aynı alıcıya aynı tutarı ödeyen başka bir işlem"
+	w.send(n, to, "2", "-id", "fatura-c", "-lifetime", "120").want(t, exitOK, "Nonce 1;")
+	n.idle(127, miner)
+	w.pending(n, "-close").want(t, exitExpired)
+	plain := w.pay(n, to, "2", miner)
+	// stuck fatura-c isteğinin ne "ödenmedi" denip ne de kendiliğinden imzalandığını denetler; last o
+	// alıcıya o tutarda yapılmış son ödemedir (-repeat-of ile gösterilen).
+	stuck := func(last string) {
+		t.Helper()
+		before := w.records()
+		w.pending(n, "-id", "fatura-c").want(t, exitError, elsewhere, plain, "Alıcıyla doğrulayın").lacks(t, "ÖDENMEDİ")
+		w.send(n, to, "2", "-id", "fatura-c").want(t, exitConflict, "DİKKAT: istek kimliği fatura-c", elsewhere, "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı",
+			repeatHint+last).lacks(t, "qbtc-wallet review", "gözden geçirilmemiş").unsigned(t)
+		if !w.same(before) || n.pooled() != 0 {
+			t.Fatalf("reddedilen istekten sonra kayıtlar değişti ya da havuzda %d işlem var", n.pooled())
+		}
+	}
+	stuck(plain)
+	// Başka bir kimlik de durur (kimliksiz ödeme gözden geçirilmedi); onu işaret açar.
+	w.send(n, to, "2", "-id", "fatura-d").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1), "qbtc-wallet review -wallet "+w.path).unsigned(t)
+	cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "2").want(t, exitOK, "denemeleri sonuçsuz kalmış istek kimlikleri: 1.", "  fatura-c\n",
+		"İşaretlendi: 1 ödeme gözden geçirildi sayılır.")
+	stuck(plain)
+	stuck(w.pay(n, to, "2", miner, "-id", "fatura-d"))
+	if got := n.balance(to); got != 2*2*core.Coin {
+		t.Fatalf("alıcının bakiyesi %d", got)
+	}
+}
+
+// "Yapılmadı" diye kapatılmış kimliksiz bir ödeme sonradan onaylanmışsa işaret onu kapsayamaz: geçmişte
+// "onaylandı" yazmıyordur ve review onu göstermez. Kimlikli istek yine durur; denemesi sonuçsuz kalmış
+// kimlik için de "ödenmedi" denmez. Uzlaştırma ödemeyi geçmişe yazınca ödeme gözden geçirilmemiş sayılır
+// ve ancak o zaman işaretlenebilir.
+func TestReviewLate(t *testing.T) {
+	n, other := newNode(t), newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	sent := partition(t, w, n, other, to, miner)
+	w.pending(n, "-close").want(t, exitExpired)
+	// Ardından başka bir ödeme denenir; onun da süresi dolar (cüzdanın son kaydı artık o işlemdir).
+	w.send(n, to, "2", "-lifetime", "120").want(t, exitOK, "Nonce 1;")
+	n.idle(127, miner)
+	w.pending(n, "-close").want(t, exitExpired)
+	// Aynı alıcıya aynı tutarda kimlikli bir istek de denenir (cüzdanın düğümü ilk ödemeyi zincirinde
+	// görmüyor); onun da süresi dolar ve o düğüme göre istek "ödenmedi"dir.
+	w.send(n, to, "1", "-lifetime", "120", "-id", "fatura-8").want(t, exitOK, "Nonce 1;")
+	n.idle(127, miner)
+	w.pending(n, "-id", "fatura-8", "-close").want(t, exitExpired, "ÖDENMEDİ")
+	review := func(answer string) result {
+		t.Helper()
+		return cliTTY(t, answer, "review", "-wallet", w.path, "-to", to, "-amount", "1")
+	}
+	const late = "Geçmişte bu işlem için ödeme yapılmadı yazıyor, ama düğüm onu 5 yüksekliğindeki blokta gösteriyor: işlem sonradan onaylanmış."
+	const unsure = `ama cüzdan bu istek için "ödenmedi" diyemiyor: aynı alıcıya aynı tutarda bir ödeme yapılmış görünüyor (`
+
+	// İşlemin onaylandığı zinciri gösteren düğümle: kimlikli istek durur ve denemesi sonuçsuz kalmış kimlik
+	// için "ödenmedi" denmez; gözden geçirilecek ödeme yoktur (review düğüme sormaz) ve işaret konamaz.
+	for range 2 {
+		w.send(other, to, "1", "-id", "fatura-9").want(t, exitConflict, "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı", late, repeatHint+sent).
+			lacks(t, "qbtc-wallet review", "gözden geçirilmemiş").unsigned(t)
+		w.pending(other, "-id", "fatura-8").want(t, exitError, unsure+sent).lacks(t, "ÖDENMEDİ", "qbtc-wallet review")
+		w.send(other, to, "1", "-id", "fatura-8").want(t, exitConflict, late, repeatHint+sent).lacks(t, "qbtc-wallet review").unsigned(t)
+		if r := review("incelendi\n").want(t, exitOK, "gözden geçirilmemiş ödeme yok.").lacks(t, reviewPrompt, "İşaretlendi"); r.err != "" {
+			t.Fatalf("gözden geçirilecek ödeme yokken review:\n%v", r)
+		}
+	}
+	// Uzlaştırma ödemeyi geçmişe "onaylandı" diye yazar: ödeme şimdi öğrenilmiştir, gözden geçirilmemiştir.
+	w.reconcile(other, "evet\n").want(t, exitOK, "Sonucu değişecek kayıtlar: 1.", sent, "Cüzdanın sayacı: 1 yerine 2 olacak.")
+	w.send(other, to, "1", "-id", "fatura-9").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1), "  "+paidLine(sent, 1, to, "1.00000000", "", 5)+"\n",
+		repeatHint+sent, "qbtc-wallet review -wallet "+w.path).lacks(t, late).unsigned(t)
+	review("incelendi\n").want(t, exitOK, "denemeleri sonuçsuz kalmış istek kimlikleri: 1.", "  fatura-8\n", "İşaretlendi: 1 ödeme gözden geçirildi sayılır.")
+	// fatura-8'in denemesinin nonce'unu o ödeme harcamıştır (aynı alıcı, aynı tutar, kimliksiz): işaretten
+	// sonra da "ödenmedi" denmez ve istek kendiliğinden imzalanmaz.
+	const elsewhere = "nonce'unu aynı alıcıya aynı tutarı ödeyen başka bir işlem"
+	w.pending(other, "-id", "fatura-8").want(t, exitError, elsewhere, sent, "Alıcıyla doğrulayın").lacks(t, "ÖDENMEDİ")
+	w.send(other, to, "1", "-id", "fatura-8").want(t, exitConflict, "DİKKAT: istek kimliği fatura-8", elsewhere, repeatHint+sent).lacks(t, "qbtc-wallet review").unsigned(t)
+	w.send(other, to, "1", "-id", "fatura-9").want(t, exitOK, "Nonce 2;", "Düğüm işlemi havuza aldı")
+	if other.pooled() != 1 || other.balance(to) != core.Coin {
+		t.Fatalf("havuzda %d işlem, alıcının bakiyesi %d", other.pooled(), other.balance(to))
+	}
+}
+
+// Yapılmış son ödeme, geçmişte "yapılmadı" yazan ve sonradan onaylanmış kimlikli bir işlemken daha eski
+// kimliksiz bir ödeme gözden geçirilmemişse kimlikli istek durur ve ileti ikisini ayrı yazar. İşaretten
+// sonra istek yineleme sayılmaz (iki istek kimliği iki ayrı ödemedir); geçmiş düğümün zincirini
+// açıklamadığı için yine imzalanmaz, ama 7 ile değil. Kimliğin kendi denemesi iki sorgu arasında zincirde
+// görünürse pending -id o denemeyi gösterir, kimliksiz ödemeyi değil.
+func TestReviewLateTagged(t *testing.T) {
+	n, other := newNode(t), newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	first := w.pay(n, to, "1", miner)
+	other.follow(n, 1, n.tip())
+	// Kimlikli ödeme yalnızca öteki düğümün zincirinde onaylanır; cüzdanın düğümünde süresi dolar.
+	const id = "fatura-8"
+	late := txidOf(t, w.send(n, to, "1", "-id", id, "-repeat-of", first, "-lifetime", "120").want(t, exitOK, "Nonce 2;"))
+	n.relay(other)
+	other.mine(1, miner)
+	n.idle(127, miner)
+	w.pending(n, "-close").want(t, exitExpired)
+	// Ardından başka bir ödemenin de süresi dolar: cüzdanın son kaydı artık o işlemdir.
+	w.send(n, newAddress(t), "3", "-lifetime", "120").want(t, exitOK, "Nonce 2;")
+	n.idle(127, miner)
+	w.pending(n, "-close").want(t, exitExpired)
+	if n.balance(to) != core.Coin || other.balance(to) != 2*core.Coin {
+		t.Fatalf("bölünme kurulamadı: alıcının bakiyesi %d ve %d", n.balance(to), other.balance(to))
+	}
+
+	firstLine := "  " + paidLine(first, 1, to, "1.00000000", "", 5) + "\n"
+	lateLine := late + " (nonce 2, alıcı " + to + ", tutar 1.00000000 KUANTBTC, istek kimliği " + id + "): SÜRESİ DOLDU (ödeme yapılmadı)"
+	const lateAt6 = "  Geçmişte bu işlem için ödeme yapılmadı yazıyor, ama düğüm onu 6 yüksekliğindeki blokta gösteriyor: işlem sonradan onaylanmış.\n"
+	// İşlemin onaylandığı zinciri gösteren düğümle: başka kimlikli istek, gözden geçirilmemiş kimliksiz
+	// ödeme yüzünden durur; yapılmış son ödeme (sonradan onaylanan işlem) ayrıca yazılır.
+	w.send(other, to, "1", "-id", "fatura-9").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1)+"\n"+firstLine+
+		"Bu alıcıya bu tutarda yapılmış son ödeme:\n  "+lateLine+"\n"+lateAt6+repeatHint+late+"\n", "qbtc-wallet review -wallet "+w.path).unsigned(t)
+
+	// Kimliğin kendi denemesi: öteki düğüm işlemi ilk soruluşta göstermez (o an zincirinde değilmiş gibi),
+	// sonra gösterir. "Ödenmedi" denmez ve gösterilen ödeme o denemedir: engeli review kaldırmaz.
+	var asked atomic.Int32
+	hide := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if q := r.URL.Query(); r.URL.Path == "/transaction" && q.Get("id") == late && asked.Add(1) == 1 {
+				q.Set("id", strings.Repeat("ab", 32))
+				r = r.Clone(r.Context())
+				r.URL.RawQuery = q.Encode()
+			}
+			next.ServeHTTP(rw, r)
+		})
+	}
+	cli(t, "", "pending", "-wallet", w.path, "-node", other.url(hide), "-id", id).
+		want(t, exitError, `ama cüzdan bu istek için "ödenmedi" diyemiyor: aynı alıcıya aynı tutarda bir ödeme yapılmış görünüyor (`+lateLine+")").
+		lacks(t, "ÖDENMEDİ", "qbtc-wallet review", first)
+	if asked.Load() != 2 {
+		t.Fatalf("kimliğin denemesi düğüme %d kez soruldu, 2 bekleniyordu", asked.Load())
+	}
+	w.pending(other, "-id", id).want(t, exitConfirmed, "ÖDENDİ. İşlem "+late)
+
+	// İşaret kimliksiz ödemeyi kapsar; review, denemesi bu dosyada sonuçsuz yazan kimliği de söyler.
+	cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "1").want(t, exitOK, "gözden geçirilmemiş ödemeler: 1.\n"+firstLine,
+		"denemeleri sonuçsuz kalmış istek kimlikleri: 1.", "  "+id+"\n", "İşaretlendi: 1 ödeme gözden geçirildi sayılır.").lacks(t, late)
+	// Artık yineleme sorulmaz (son ödeme kimlikli, istek başka kimlikli); sayaç düğümün sıradaki nonce'unu
+	// tutmadığı için yine imzalanmaz.
+	w.send(other, to, "1", "-id", "fatura-9").want(t, exitError, "hiçbir şey imzalanmadı", "cüzdanın sayacı 2, düğümün bildirdiği sıradaki nonce 3").
+		lacks(t, "DİKKAT", "-repeat-of").unsigned(t)
+	// Uzlaştırmadan sonra istek ayrı bir ödeme olarak imzalanır.
+	w.reconcile(other, "evet\n").want(t, exitOK, "Sonucu değişecek kayıtlar: 1.", late, "Cüzdanın sayacı: 2 yerine 3 olacak.")
+	w.send(other, to, "1", "-id", "fatura-9").want(t, exitOK, "Nonce 3;", "Not: bu alıcıya bu tutarda bir ödeme yakın zamanda başka bir istek kimliğiyle yapıldı",
+		"Düğüm işlemi havuza aldı").lacks(t, "DİKKAT")
+	if other.pooled() != 1 || other.balance(to) != 2*core.Coin {
+		t.Fatalf("havuzda %d işlem, alıcının bakiyesi %d", other.pooled(), other.balance(to))
+	}
+}
+
+// review onay beklerken cüzdanın kilidini tutmaz; o sırada geçmiş değişirse (yeni bir ödeme kapatılmış)
+// gösterilen liste bayattır ve işaret yazılmaz. Açık işlemin kaydı işaretlemeye engel değildir, ama
+// işaret o işlemi kapsamaz. Onay bekleyen send, o sırada işaret yazılırsa imzalamaz.
+func TestReviewRace(t *testing.T) {
+	n := newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	review := func(reply func() string) result {
+		t.Helper()
+		return cliOn(t, fakeTTY, func(string) string { return reply() }, "review", "-wallet", w.path, "-to", to, "-amount", "3")
+	}
+	yes := func() string { return "incelendi\n" }
+	first := w.pay(n, to, "3", miner)
+
+	// Onay beklenirken aynı dosyayla ikinci bir kimliksiz ödeme yapılıp kaydı kapatılır.
+	var second string
+	review(func() string {
+		second = w.pay(n, to, "3", miner, "-repeat-of", first)
+		return "incelendi\n"
+	}).want(t, exitError, "gözden geçirilmemiş ödemeler: 1.", "cüzdanın geçmişi onay beklenirken değişti", "hiçbir şey yazılmadı, komutu yeniden verin").lacks(t, "İşaretlendi")
+	// İşaret yazılmadı: iki ödeme de gözden geçirilmemiş.
+	w.send(n, to, "3", "-id", "fatura-1").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 2), first, repeatHint+second).unsigned(t)
+	// Yanıt yazıldıktan sonra kilit alınamazsa (o sırada başka bir komut çalışıyor) işaret yine yazılmaz.
+	kept := w.records()
+	var held *wallet.FileLock
+	review(func() string {
+		var err error
+		if held, err = wallet.Lock(w.path, 0); err != nil {
+			t.Fatal(err)
+		}
+		return "incelendi\n"
+	}).want(t, exitError, reviewPrompt, "hiçbir şey yazılmadı", "cüzdan dosyasını şu anda başka bir qbtc-wallet komutu kullanıyor").lacks(t, "İşaretlendi")
+	held.Unlock()
+	if !w.same(kept) {
+		t.Fatal("kilit alınamadığı hâlde kayıtlar değişti")
+	}
+
+	// Açık işlem (aynı alıcıya aynı tutarda, kimliksiz) dururken işaret konur; kayıt yerinde kalır ve işaret
+	// o işlemi kapsamaz: kaydı kapatılınca kimlikli istek yeniden durur.
+	open := txidOf(t, w.send(n, to, "3", "-repeat-of", second).want(t, exitOK, "Nonce 3;"))
+	// Açık işlemin notu yalnızca işlem sorulan alıcıya sorulan tutardaysa yazılır.
+	const openNote = "kapatılmamış kaydındaki"
+	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "4").want(t, exitOK, "gözden geçirilmemiş ödeme yok.").lacks(t, openNote)
+	cli(t, "", "review", "-wallet", w.path, "-to", miner, "-amount", "3").want(t, exitOK, "gözden geçirilmemiş ödeme yok.").lacks(t, openNote)
+	review(yes).want(t, exitOK, "gözden geçirilmemiş ödemeler: 2.", "Not: cüzdanın kapatılmamış kaydındaki işlem ("+open+") de bu alıcıya bu tutarda ve istek kimliği taşımıyor. "+
+		"İşaret onu kapsamaz: kaydı kapatılıp ödeme geçmişe yazılınca yeniden gözden geçirilir.", "İşaretlendi: 2 ödeme gözden geçirildi sayılır.")
+	if !fileExists(t, wallet.PendingPath(w.path)) || n.pooled() != 1 {
+		t.Fatalf("review bekleyen işlem kaydına dokundu ya da havuzda %d işlem var", n.pooled())
+	}
+	n.mine(1, miner)
+	w.pending(n, "-close").want(t, exitConfirmed)
+	w.send(n, to, "3", "-id", "fatura-1").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1), repeatHint+open).lacks(t, first, second).unsigned(t)
+
+	// Onay bekleyen send, o sırada işaret yazılırsa imzalamaz: kayıtlar özetin dayandığı gibi değildir.
+	// Yinelenen komut işareti görür ve sorulmadan imzalar.
+	w.ask(n, func() string {
+		review(yes).want(t, exitOK, "İşaretlendi: 1 ödeme gözden geçirildi sayılır.")
+		return "yinele\n"
+	}, to, "3", "-id", "fatura-1").want(t, exitError, "Bilerek yinelemek için yinele yazın", "cüzdanın kayıtları özet gösterildikten sonra değişti", "hiçbir şey imzalanmadı").unsigned(t)
+	w.send(n, to, "3", "-id", "fatura-1").want(t, exitOK, "Nonce 4;", "Düğüm işlemi havuza aldı")
+	if n.pooled() != 1 || n.balance(to) != 3*3*core.Coin {
+		t.Fatalf("havuzda %d işlem, alıcının bakiyesi %d", n.pooled(), n.balance(to))
+	}
+	// Açık işlem istek kimliği taşıyorsa not yazılmaz: kimlikli ödeme gözden geçirilecek ödeme değildir.
+	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "3").want(t, exitOK, "gözden geçirilmemiş ödeme yok.",
+		"Daha önce gözden geçirildi diye işaretlenmiş ödemeler: 3.").lacks(t, openNote, reviewPrompt)
+}
+
+// Kaydı duran (yeniden açılmış) kimliksiz işlem ve işaret. Geçmişte "onaylandı" yazıp zincirden düşen
+// ödemenin kaydı yeniden açılmışsa ödeme listelenir ve işaret onu kapsar: işlem başka bir blokta yeniden
+// onaylanınca aynı ödemedir ve gözden geçirilmiş kalır; komut "işaret onu kapsamaz" demez. Geçmişte
+// "yapılmadı" yazıp zincirde görünen işlemin kaydı yeniden açılmışsa ödeme listelenmez ve işaret onu
+// kapsamaz: kaydı "onaylandı" diye kapatılınca kimlikli istek durur.
+func TestReviewReopened(t *testing.T) {
+	const (
+		covers = " işleminin kaydı kapatılmamış (zincirden düşüp yeniden açılmış olabilir). Geçmişte onaylandı yazdığı için işaret onu da kapsar: " +
+			"yeniden onaylanırsa gözden geçirilmiş kalır."
+		notCovers = "İşaret onu kapsamaz: kaydı kapatılıp ödeme geçmişe yazılınca yeniden gözden geçirilir."
+	)
+	t.Run("onaylandı yazan ödeme zincirden düşmüş", func(t *testing.T) {
+		n, other := newNode(t), newNode(t)
+		w := newPurse(t)
+		to, miner := newAddress(t), newAddress(t)
+		n.fund(w.address)
+		other.follow(n, 1, n.tip())
+		review := func(answer string) result {
+			t.Helper()
+			return cliTTY(t, answer, "review", "-wallet", w.path, "-to", to, "-amount", "7")
+		}
+		paid := w.pay(n, to, "7", miner)
+		// Öteki düğüm ödemenin bloğunun yüksekliğini, ödemeyi taşımayan bloklarla geçmiştir: kayıt yeniden
+		// açılır ve aynı işlem o düğüme yeniden gönderilir.
+		other.idle(3, miner)
+		w.send(other, to, "3").want(t, exitOpen, "kaydı yeniden açıldı: geçmişte onaylandı yazıyor, düğüm ise işlemi zincirinde göstermiyor").unsigned(t)
+		note := "Not: yukarıdaki ödemelerden " + paid + covers
+		listed := "gözden geçirilmemiş ödemeler: 1.\n  " + paidLine(paid, 1, to, "7.00000000", "", 5) + "\n"
+		review("hayır\n").want(t, exitError, listed, note, "Vazgeçildi; hiçbir şey değişmedi.").lacks(t, notCovers, "istek kimliğiyle gönderildi")
+		review("incelendi\n").want(t, exitOK, listed, note, "İşaretlendi: 1 ödeme gözden geçirildi sayılır.").lacks(t, notCovers)
+		// İşaretlenmiş ödemenin kaydı dururken de not aynıdır; soru sorulmaz.
+		if r := review("").want(t, exitOK, "gözden geçirilmemiş ödeme yok.", "Daha önce gözden geçirildi diye işaretlenmiş ödemeler: 1.", note).
+			lacks(t, notCovers, reviewPrompt); r.err != "" {
+			t.Fatalf("işaretlenmiş ödemenin kaydı dururken review:\n%v", r)
+		}
+		if !fileExists(t, wallet.PendingPath(w.path)) || other.pooled() != 1 {
+			t.Fatalf("review bekleyen işlem kaydına dokundu ya da öteki düğümün havuzunda %d işlem var", other.pooled())
+		}
+		// İşlem başka bir blokta yeniden onaylanır: aynı ödemedir, gözden geçirilmiş kalır ve kimlikli istek
+		// sorulmadan imzalanır.
+		other.mine(1, miner)
+		w.pending(other, "-close").want(t, exitConfirmed, "Durum: ONAYLANDI. 8 yüksekliğindeki blokta")
+		review("").want(t, exitOK, "gözden geçirilmemiş ödeme yok.", "Daha önce gözden geçirildi diye işaretlenmiş ödemeler: 1.\n  "+
+			paidLine(paid, 1, to, "7.00000000", "", 8)+"\n").lacks(t, "kapatılmamış", reviewPrompt)
+		w.send(other, to, "7", "-id", "fatura-1").want(t, exitOK, "Nonce 2;", "gözden geçirildi diye işaretlendi", "Düğüm işlemi havuza aldı").lacks(t, "DİKKAT")
+		if other.pooled() != 1 || other.balance(to) != 7*core.Coin {
+			t.Fatalf("öteki düğümün havuzunda %d işlem, alıcının bakiyesi %d", other.pooled(), other.balance(to))
+		}
+	})
+	t.Run("yapılmadı yazan işlem zincirde", func(t *testing.T) {
+		n, other := newNode(t), newNode(t)
+		w := newPurse(t)
+		to, miner := newAddress(t), newAddress(t)
+		n.fund(w.address)
+		review := func(answer string) result {
+			t.Helper()
+			return cliTTY(t, answer, "review", "-wallet", w.path, "-to", to, "-amount", "1")
+		}
+		sent := partition(t, w, n, other, to, miner)
+		w.pending(n, "-close").want(t, exitExpired)
+		w.send(other, to, "3").want(t, exitOpen, "kaydı yeniden açıldı: geçmişte ödeme yapılmadı yazıyor, düğüm ise işlemi zincirinde gösteriyor").unsigned(t)
+		// Ödeme geçmişte "onaylandı" yazmıyor: listelenmez, işaret konamaz ve not işaretin onu kapsamadığını
+		// söyler.
+		if r := review("incelendi\n").want(t, exitOK, "gözden geçirilmemiş ödeme yok.",
+			"Not: cüzdanın kapatılmamış kaydındaki işlem ("+sent+") de bu alıcıya bu tutarda ve istek kimliği taşımıyor. "+notCovers).
+			lacks(t, covers, reviewPrompt, "İşaretlendi"); r.err != "" {
+			t.Fatalf("yapılmadı yazan işlemin kaydı dururken review:\n%v", r)
+		}
+		// Kayıt "onaylandı" diye kapatılınca ödeme öğrenilmiştir: kimlikli istek durur, review onu sorar.
+		w.pending(other, "-close").want(t, exitConfirmed)
+		w.send(other, to, "1", "-id", "fatura-1").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1), repeatHint+sent).unsigned(t)
+		review("incelendi\n").want(t, exitOK, "gözden geçirilmemiş ödemeler: 1.", "İşaretlendi: 1 ödeme gözden geçirildi sayılır.").lacks(t, "kapatılmamış")
+		w.send(other, to, "1", "-id", "fatura-1").want(t, exitOK, "Nonce 2;", "Düğüm işlemi havuza aldı")
+		if other.pooled() != 1 || other.balance(to) != core.Coin {
+			t.Fatalf("öteki düğümün havuzunda %d işlem, alıcının bakiyesi %d", other.pooled(), other.balance(to))
+		}
+	})
+}
+
+// review'ün yanıtı yalnızca terminalden okunur (işaret insanın beyanıdır): standart girdisi terminal olmayan
+// komut (boru, dosya, betik) ödemeleri listeler, soruyu sormaz, işaretlemez ve 1 ile biter. Gözden
+// geçirilecek ödeme yoksa soru da sorulmaz ve terminal aranmaz.
+func TestReviewNeedsTerminal(t *testing.T) {
+	n := newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	const refused = "yanıt yalnızca terminalden okunur ve standart girdi bir terminal değil"
+	piped := func(answer string) result {
+		t.Helper()
+		return cli(t, answer, "review", "-wallet", w.path, "-to", to, "-amount", "3")
+	}
+	if r := piped("incelendi\n").want(t, exitOK, "gözden geçirilmemiş ödeme yok.").lacks(t, refused); r.err != "" {
+		t.Fatalf("gözden geçirilecek ödeme yokken terminalsiz review:\n%v", r)
+	}
+	plain := w.pay(n, to, "3", miner)
+	before := w.records()
+	for _, answer := range []string{"incelendi\n", "", "evet\n"} {
+		r := piped(answer).want(t, exitError, "gözden geçirilmemiş ödemeler: 1.\n  "+paidLine(plain, 1, to, "3.00000000", "", 5)+"\n",
+			"önce o isteği betiğin kendi kaydında kapatın", refused, "Hiçbir şey değişmedi").lacks(t, reviewPrompt, "İşaretlendi", "Vazgeçildi")
+		if r.out != "" {
+			t.Fatalf("terminalsiz review standart çıktıya yazdı:\n%v", r)
+		}
+	}
+	// Komutun gerçek girişi (run) de aynı şartı uygular: standart girdisi bir boru olan komut, yanıt
+	// boruda hazır beklese de işaretlemez.
+	stdin, feed, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	if _, err := feed.WriteString("incelendi\n"); err != nil {
+		t.Fatal(err)
+	}
+	feed.Close()
+	var out, errb bytes.Buffer
+	if code := run([]string{"review", "-wallet", w.path, "-to", to, "-amount", "3"}, stdin, &out, &errb); code != exitError ||
+		!strings.Contains(errb.String(), refused) || strings.Contains(out.String()+errb.String(), "İşaretlendi") {
+		t.Fatalf("borudan yanıtlanan review: çıkış kodu %d\n--- stdout\n%s--- stderr\n%s", code, out.String(), errb.String())
+	}
+	if !w.same(before) {
+		t.Fatal("terminalsiz review kayıtları değiştirdi")
+	}
+	w.send(n, to, "3", "-id", "fatura-1").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1)).unsigned(t)
+	// Aynı yanıt terminalden yazılınca işaret konur.
+	cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "3").want(t, exitOK, reviewPrompt, "İşaretlendi: 1 ödeme gözden geçirildi sayılır.").
+		lacks(t, refused)
+	w.send(n, to, "3", "-id", "fatura-1").want(t, exitOK, "Nonce 2;", "Düğüm işlemi havuza aldı")
+}
+
+// Etkileşimli kullanımda yazılan "yinele" yalnızca o isteği geçirir (-repeat-of gibi): işaret konmaz ve o
+// alıcıya o tutardaki sonraki kimlikli istek aynı ödeme yüzünden yine durur. İşaretten sonra aynı komut
+// aynı kimlikle imzalanır.
+func TestReviewRepeatWord(t *testing.T) {
+	n := newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	plain := w.pay(n, to, "3", miner)
+	listed := "  " + paidLine(plain, 1, to, "3.00000000", "", 5) + "\n"
+	tagged := txidOf(t, w.ask(n, func() string { return "yinele\n" }, to, "3", "-id", "fatura-1").want(t, exitOK, fmt.Sprintf(unreviewedWarning, 1), listed,
+		"Bilerek yinelemek için yinele yazın: ", "Nonce 2;", "Düğüm işlemi havuza aldı"))
+	n.mine(1, miner)
+	w.pending(n, "-id", "fatura-1", "-close").want(t, exitConfirmed)
+	for range 2 {
+		w.send(n, to, "3", "-id", "fatura-2").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 1), listed, repeatHint+tagged).unsigned(t)
+	}
+	cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "3").want(t, exitOK, "gözden geçirilmemiş ödemeler: 1.\n"+listed,
+		"İşaretlendi: 1 ödeme gözden geçirildi sayılır.").lacks(t, tagged, "Daha önce gözden geçirildi")
+	w.send(n, to, "3", "-id", "fatura-2").want(t, exitOK, "Nonce 3;", "Düğüm işlemi havuza aldı")
+}
+
+// Gözden geçirilmemiş ödeme çoksa send en yenilerini yazar ve kalanların sayısını söyler; review hepsini
+// gösterir ve hepsini işaretler.
+func TestReviewMany(t *testing.T) {
+	n := newNode(t)
+	w := newPurse(t)
+	to, miner := newAddress(t), newAddress(t)
+	n.fund(w.address)
+	// Altı kimliksiz ödeme (her biri bir öncekini bilerek yineler); en yenisi sonda.
+	var paid []string
+	for i := range 6 {
+		var extra []string
+		if i > 0 {
+			extra = []string{"-repeat-of", paid[i-1]}
+		}
+		paid = append(paid, w.pay(n, to, "1", miner, extra...))
+	}
+	// lines newest ile oldest arasındaki ödemelerin satırlarını yeniden eskiye verir (paid[i]: nonce i+1,
+	// blok 5+i).
+	lines := func(newest, oldest int) string {
+		var b strings.Builder
+		for i := newest; i >= oldest; i-- {
+			b.WriteString("  " + paidLine(paid[i], i+1, to, "1.00000000", "", 5+i) + "\n")
+		}
+		return b.String()
+	}
+	w.send(n, to, "1", "-id", "fatura-1").want(t, exitConflict, fmt.Sprintf(unreviewedWarning, 6)+"\n"+lines(5, 1)+
+		"  ... ve 1 ödeme daha (hepsini qbtc-wallet review gösterir)\n"+repeatHint+paid[5]+"\n").lacks(t, paid[0]).unsigned(t)
+	cliTTY(t, "incelendi\n", "review", "-wallet", w.path, "-to", to, "-amount", "1").want(t, exitOK, "gözden geçirilmemiş ödemeler: 6.\n"+lines(5, 0),
+		"İşaretlendi: 6 ödeme gözden geçirildi sayılır.")
+	w.send(n, to, "1", "-id", "fatura-1").want(t, exitOK, "Nonce 7;", "Düğüm işlemi havuza aldı")
+	if n.pooled() != 1 || n.balance(to) != 6*core.Coin {
 		t.Fatalf("havuzda %d işlem, alıcının bakiyesi %d", n.pooled(), n.balance(to))
 	}
 }
