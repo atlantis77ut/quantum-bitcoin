@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"quantum-bitcoin/core"
 )
@@ -56,6 +58,15 @@ func settle(t *testing.T, path string, h Header, id string, tx core.Transaction,
 	if exists(t, path) {
 		t.Fatal("kapatılan kayıt yerinde duruyor")
 	}
+}
+
+// txids kayıtların işlem kimlikleridir, sırasıyla.
+func txids(recs []Record) []string {
+	out := make([]string, len(recs))
+	for i := range recs {
+		out[i] = recs[i].TxID
+	}
+	return out
 }
 
 // leftovers dizinde yarıda kalmış bir yazımdan kalan geçici dosya olup olmadığını söyler.
@@ -348,6 +359,185 @@ func TestHistoryFollows(t *testing.T) {
 	}
 }
 
+// Gözden geçirme işareti (History.Review) bir alıcıya bir tutarda yapılmış kimliksiz ödemeleri kapsar:
+// o ana kadar öğrenilenleri, sonradan öğrenileni değil. Başka alıcıya ya da tutara taşmaz, kayıt
+// eklemez; yazılamazsa dosya da bellekteki geçmiş de olduğu gibi kalır.
+func TestHistoryReview(t *testing.T) {
+	origRename := renameFile
+	t.Cleanup(func() { renameFile = origRename })
+	k := testKey(t, "regtest")
+	h, p := testHeader(k), core.RegtestParams
+	path := newPendingPath(t)
+	file := historyFor(path)
+	to, other := testKey(t, "regtest").AccountID(), testKey(t, "regtest").AccountID()
+	// check diskteki geçmişin receiver'a amount tutarındaki kimliksiz ödemelerini denetler: gözden
+	// geçirilmemişler (fresh) ve işaretin kapsadıkları (seen), yeniden eskiye.
+	check := func(when, receiver string, amount int64, fresh, seen []string) {
+		t.Helper()
+		f, s := loadHistory(t, path, h, p).Unidentified(receiver, amount)
+		if !slices.Equal(txids(f), fresh) || !slices.Equal(txids(s), seen) {
+			t.Fatalf("%s: gözden geçirilmemiş %v, gözden geçirilmiş %v; beklenen %v ve %v", when, txids(f), txids(s), fresh, seen)
+		}
+	}
+	read := func() []byte {
+		t.Helper()
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	marks := func() []reviewMark {
+		t.Helper()
+		return loadHistory(t, path, h, p).f.Reviewed
+	}
+
+	// Boş geçmişte gözden geçirilecek ödeme yoktur; Review dosya oluşturmaz.
+	if err := loadHistory(t, path, h, p).Review(to, core.Coin, testNow); err != nil || exists(t, file) {
+		t.Fatalf("boş geçmişte işaret: %v", err)
+	}
+
+	// Kayıtlar: 0 kimliksiz ödeme; 1 aynı alıcıya aynı tutarda kimlikli ödeme; 2 başka alıcıya, 3 başka
+	// tutarda kimliksiz ödemeler; 4 süresi dolmuş kimliksiz deneme.
+	plain := payment(t, k, to, core.Coin, 1, 900)
+	settle(t, path, h, "", plain, PendingConfirmed, 10, 11)
+	settle(t, path, h, "fatura-1", payment(t, k, to, core.Coin, 2, 900), PendingConfirmed, 12, 13)
+	elsewhere, larger := payment(t, k, other, core.Coin, 3, 900), payment(t, k, to, 2*core.Coin, 4, 900)
+	settle(t, path, h, "", elsewhere, PendingConfirmed, 14, 15)
+	settle(t, path, h, "", larger, PendingConfirmed, 16, 17)
+	settle(t, path, h, "", payment(t, k, to, core.Coin, 5, 20), PendingExpired, 0, 27)
+	check("işaretsiz geçmiş", to, core.Coin, []string{plain.ID()}, nil)
+	// İşaret konmamış geçmiş dosyası reviewed alanını taşımaz (işaretsiz dosyanın biçimi değişmedi).
+	if bytes.Contains(read(), []byte("reviewed")) {
+		t.Fatal("işaretsiz geçmiş dosyasında reviewed alanı var")
+	}
+
+	hist := loadHistory(t, path, h, p)
+	if err := hist.Review(to, core.Coin, testNow); err != nil {
+		t.Fatal(err)
+	}
+	// Bellekteki geçmiş de diskteki de yeni durumu taşır; kayıt eklenmemiştir.
+	if f, s := hist.Unidentified(to, core.Coin); len(f) != 0 || !slices.Equal(txids(s), []string{plain.ID()}) || hist.Len() != 5 {
+		t.Fatalf("işaretten sonra bellekteki geçmiş: %v, %v (%d kayıt)", txids(f), txids(s), hist.Len())
+	}
+	check("işaretten sonra", to, core.Coin, nil, []string{plain.ID()})
+	if want := []reviewMark{{Receiver: to, Amount: core.Coin, Records: 5, Marked: stamp(testNow)}}; !slices.Equal(marks(), want) {
+		t.Fatalf("dosyadaki işaretler %+v", marks())
+	}
+	// İşaret başka alıcıya ya da başka tutara taşmaz.
+	check("başka alıcı", other, core.Coin, []string{elsewhere.ID()}, nil)
+	check("başka tutar", to, 2*core.Coin, []string{larger.ID()}, nil)
+	// Gözden geçirilecek ödeme kalmadıysa Review dosyaya dokunmaz (işaretin zamanı da değişmez).
+	marked := read()
+	if err := hist.Review(to, core.Coin, testNow.Add(time.Hour)); err != nil || !bytes.Equal(read(), marked) {
+		t.Fatalf("yinelenen işaret dosyayı değiştirdi: %v", err)
+	}
+	if err := hist.Review(to, 3*core.Coin, testNow); err != nil || !bytes.Equal(read(), marked) {
+		t.Fatalf("ödemesi olmayan tutarın işareti dosyayı değiştirdi: %v", err)
+	}
+
+	// İşaretten sonra öğrenilen ödemeler kapsanmaz: cüzdanın kapattığı kendi ödemesi (süresi dolan
+	// denemenin nonce'uyla) ve içe aktarılan ödeme.
+	later, imported := payment(t, k, to, core.Coin, 5, 900), payment(t, k, to, core.Coin, 6, 900)
+	settle(t, path, h, "", later, PendingConfirmed, 30, 31)
+	hist = loadHistory(t, path, h, p)
+	if err := hist.update(func(w *History) bool {
+		w.add(Record{TxID: imported.ID(), Receiver: to, Amount: core.Coin, Fee: core.MempoolMinFee, Nonce: 6, ExpiryHeight: 900,
+			Outcome: OutcomeConfirmed, Height: 32, TipHeight: 40, Closed: stamp(testNow), Source: SourceImport})
+		w.f.NextNonce = 7
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check("sonradan öğrenilen ödemeler", to, core.Coin, []string{imported.ID(), later.ID()}, []string{plain.ID()})
+
+	// İşaret yazılamazsa (yeni içerik yerine konamıyor) dosya da bellekteki geçmiş de olduğu gibi kalır:
+	// yazılamayan işaret ödemeleri gözden geçirilmiş göstermez.
+	failed := errors.New("disk hatası")
+	before := read()
+	renameFile = func(string, string) error { return failed }
+	if err := hist.Review(to, core.Coin, testNow); !errors.Is(err, failed) {
+		t.Fatalf("yazılamayan işaret: %v", err)
+	}
+	if f, s := hist.Unidentified(to, core.Coin); len(f) != 2 || len(s) != 1 || !bytes.Equal(read(), before) || leftovers(t, filepath.Dir(path)) {
+		t.Fatalf("yazılamayan işaretten sonra: gözden geçirilmemiş %v, gözden geçirilmiş %v", txids(f), txids(s))
+	}
+	renameFile = origRename
+
+	// Yeni işaret öncekinin yerini alır: alıcı ve tutar başına tek işaret, o ana kadarki kayıtları kapsar.
+	if err := hist.Review(to, core.Coin, testNow.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []reviewMark{{Receiver: to, Amount: core.Coin, Records: 7, Marked: stamp(testNow.Add(time.Hour))}}; !slices.Equal(marks(), want) {
+		t.Fatalf("yenilenen işaret %+v", marks())
+	}
+	check("ikinci işaret", to, core.Coin, nil, []string{imported.ID(), later.ID(), plain.ID()})
+	// Başka bir alıcının işareti ayrı durur.
+	if err := hist.Review(other, core.Coin, testNow); err != nil || len(marks()) != 2 {
+		t.Fatalf("ikinci alıcının işareti: %v (%d işaret)", err, len(marks()))
+	}
+	check("ikinci alıcı", other, core.Coin, nil, []string{elsewhere.ID()})
+	check("ilk alıcı", to, core.Coin, nil, []string{imported.ID(), later.ID(), plain.ID()})
+
+	// Yalnızca bloğu değişen ödeme aynı ödemedir: yeni kaydı dosyanın sonuna yazılır, ödeme gözden
+	// geçirilmiş kalır.
+	settle(t, path, h, "", plain, PendingConfirmed, 9, 41)
+	check("bloğu değişen ödeme", to, core.Coin, nil, []string{imported.ID(), later.ID(), plain.ID()})
+	// "Yapılmadı" yazılan ödeme hiçbir öbekte yer almaz; yeniden "onaylandı" yazılırsa yeniden
+	// öğrenilmiştir ve işaret onu kapsamaz.
+	settle(t, path, h, "", later, PendingExpired, 0, 901)
+	check("zincirden düşen ödeme", to, core.Coin, nil, []string{imported.ID(), plain.ID()})
+	settle(t, path, h, "", later, PendingConfirmed, 30, 902)
+	check("yeniden onaylanan ödeme", to, core.Coin, []string{later.ID()}, []string{imported.ID(), plain.ID()})
+	// İçe aktarılmış ödemenin kendi kaydı sonradan istek kimliğiyle kapatılırsa ödeme kimliklidir: hiçbir
+	// öbekte yer almaz. İşaret geçerli kalır (geçmiş okunur).
+	settle(t, path, h, "fatura-7", imported, PendingConfirmed, 32, 903)
+	check("kimlik kazanan ödeme", to, core.Coin, []string{later.ID()}, []string{plain.ID()})
+
+	// Okunduktan sonra değişen dosyaya işaret yazılmaz.
+	stale := loadHistory(t, path, h, p)
+	newest := payment(t, k, to, core.Coin, 7, 900)
+	settle(t, path, h, "", newest, PendingConfirmed, 50, 904)
+	if err := stale.Review(to, core.Coin, testNow); !errors.Is(err, ErrHistoryChanged) {
+		t.Fatalf("bayat okumayla işaret: %v", err)
+	}
+	check("bayat okumayla işaretten sonra", to, core.Coin, []string{newest.ID(), later.ID()}, []string{plain.ID()})
+
+	// Denemeleri sonuçsuz kalmış istek kimlikleri (UnpaidRequests) geçmişteki sırayla döner; bir denemesi
+	// onaylanmış kimlik ve başka alıcının ya da tutarın kimlikleri sayılmaz.
+	settle(t, path, h, "fatura-x", payment(t, k, to, core.Coin, 8, 20), PendingExpired, 0, 905)
+	settle(t, path, h, "fatura-a", payment(t, k, to, core.Coin, 8, 21), PendingExpired, 0, 906)
+	settle(t, path, h, "fatura-y", payment(t, k, to, core.Coin, 8, 22), PendingExpired, 0, 907)
+	settle(t, path, h, "fatura-x", payment(t, k, to, core.Coin, 8, 23), PendingExpired, 0, 908)
+	settle(t, path, h, "fatura-y", payment(t, k, to, core.Coin, 8, 900), PendingConfirmed, 60, 909)
+	settle(t, path, h, "fatura-o", payment(t, k, other, core.Coin, 9, 24), PendingExpired, 0, 910)
+	settle(t, path, h, "fatura-b", payment(t, k, to, 2*core.Coin, 9, 25), PendingExpired, 0, 911)
+	// Onaylanıp zincirden düşen deneme: etkin kaydı "süresi doldu" yazar, istek sonuçsuzdur.
+	dropped := payment(t, k, to, core.Coin, 9, 950)
+	settle(t, path, h, "fatura-z", dropped, PendingConfirmed, 70, 912)
+	settle(t, path, h, "fatura-z", dropped, PendingExpired, 0, 957)
+	hist = loadHistory(t, path, h, p)
+	for _, c := range []struct {
+		receiver string
+		amount   int64
+		want     []string
+	}{
+		{to, core.Coin, []string{"fatura-x", "fatura-a", "fatura-z"}},
+		{other, core.Coin, []string{"fatura-o"}},
+		{to, 2 * core.Coin, []string{"fatura-b"}},
+		{to, 3 * core.Coin, nil},
+	} {
+		if got := hist.UnpaidRequests(c.receiver, c.amount); !slices.Equal(got, c.want) {
+			t.Errorf("sonuçsuz kalmış istek kimlikleri %v, beklenen %v", got, c.want)
+		}
+	}
+	// Kimlikli denemeler kimliksiz ödemelerin durumunu değiştirmez.
+	check("kimlikli denemelerden sonra", to, core.Coin, []string{newest.ID(), later.ID()}, []string{plain.ID()})
+	if leftovers(t, filepath.Dir(path)) {
+		t.Fatal("geride geçici dosya kaldı")
+	}
+}
+
 // Doğrulanamayan geçmiş okunmaz ve kendiliğinden silinmez ya da değiştirilmez: cüzdan hangi
 // ödemeleri yaptığını bilemez.
 func TestHistoryRejects(t *testing.T) {
@@ -424,6 +614,22 @@ func TestHistoryRejects(t *testing.T) {
 		}
 		return m
 	}
+	// mark bir gözden geçirme işaretidir; reviewed geçmişin işaretlerini verilenlerle değiştirir.
+	mark := func(receiver string, amount int64, records int) map[string]any {
+		return map[string]any{"receiver": receiver, "amount": amount, "records": records, "marked": stamp(testNow)}
+	}
+	reviewed := func(marks ...any) func(m map[string]any) { return set("reviewed", marks) }
+	// with işaretin bir alanını değiştirir (value nil ise alanı siler).
+	with := func(m map[string]any, name string, value any) map[string]any {
+		if value == nil {
+			delete(m, name)
+		} else {
+			m[name] = value
+		}
+		return m
+	}
+	// another içe aktarılan kaydın başka tutardaki bir kopyasını geçmişin sonuna (3. kayıt) ekler.
+	another := again(2, map[string]any{"txid": strings.Repeat("ef", 32), "amount": 2 * core.Coin, "nonce": 3})
 
 	// Yeniden yazılmış ama değişmemiş geçmiş okunur: aşağıdaki retler değişiklikten gelir.
 	if got, err := load(edit(t, data, func(m map[string]any) {}), h, p); err != nil || got.Len() != 3 || got.NextNonce() != 3 {
@@ -459,6 +665,26 @@ func TestHistoryRejects(t *testing.T) {
 	ahead := again(0, map[string]any{"txid": strings.Repeat("cd", 32), "nonce": 3})
 	if got, err := load(edit(t, data, ahead), h, p); err != nil || got.Len() != 4 {
 		t.Fatalf("sayacın üstünde onaylı kaydı olan geçmiş: %v", err)
+	}
+	// Gözden geçirme işareti: kapsadığı kayıtların içinde o alıcıya o tutarda, istek kimliği taşımayan,
+	// onaylanmış bir ödeme varsa okunur. O ödeme burada içe aktarılan kayıttır (2): ilk üç kaydı kapsayan
+	// işaret geçerlidir ve ödeme gözden geçirilmiş sayılır.
+	got, err = load(edit(t, data, reviewed(mark(to, core.Coin, 3))), h, p)
+	if err != nil {
+		t.Fatalf("işaretli geçmiş: %v", err)
+	}
+	if fresh, seen := got.Unidentified(to, core.Coin); len(fresh) != 0 || !slices.Equal(txids(seen), []string{strings.Repeat("ab", 32)}) {
+		t.Fatalf("işaretli geçmişin kimliksiz ödemeleri: yeni %v, gözden geçirilmiş %v", txids(fresh), txids(seen))
+	}
+	// Ayrı alıcı ya da tutarların işaretleri yan yana durur; boş işaret listesi işaretsiz geçmiştir.
+	if _, err := load(edit(t, data, func(m map[string]any) {
+		another(m)
+		reviewed(mark(to, core.Coin, 3), mark(to, 2*core.Coin, 4))(m)
+	}), h, p); err != nil {
+		t.Fatalf("iki işaretli geçmiş: %v", err)
+	}
+	if got, err := load(edit(t, data, set("reviewed", []any{})), h, p); err != nil || len(got.f.Reviewed) != 0 {
+		t.Fatalf("boş işaret listesi: %v", err)
 	}
 
 	flipped := bytes.Clone(first.Signature)
@@ -543,6 +769,26 @@ func TestHistoryRejects(t *testing.T) {
 		"recent: değişmiş nonce":               edit(t, data, recentTx(0, "nonce", 7)),
 		"recent: başka cüzdanın imzaladığı işlem": edit(t, data, func(m map[string]any) {
 			m["recent"].([]any)[0] = map[string]any{"txid": foreign.ID(), "created": stamp(testNow), "transaction": asMap(foreign)}
+		}),
+
+		// İşaret hiçbir ödemeyi kapsamıyorsa ya da kayıtların ötesini gösteriyorsa reddedilir: ilk iki kayıt
+		// yalnızca kimlikli ödemeyi ve süresi dolmuş kimliksiz denemeyi taşır.
+		"işaret: kimliksiz ödemeyi kapsamıyor": edit(t, data, reviewed(mark(to, core.Coin, 2))),
+		"işaret: kayıt sayısından büyük":       edit(t, data, reviewed(mark(to, core.Coin, 4))),
+		"işaret: sıfır kayıt":                  edit(t, data, reviewed(mark(to, core.Coin, 0))),
+		"işaret: negatif kayıt":                edit(t, data, reviewed(mark(to, core.Coin, -1))),
+		"işaret: kayıt sayısı yok":             edit(t, data, reviewed(with(mark(to, core.Coin, 3), "records", nil))),
+		"işaret: o tutardaki ödeme kimlikli":   edit(t, data, reviewed(mark(to, 3*core.Coin, 3))),
+		"işaret: o alıcıya ödeme yok":          edit(t, data, reviewed(mark(other.AccountID(), core.Coin, 3))),
+		"işaret: alıcı adres metni":            edit(t, data, reviewed(mark(AddressText("regtest", to), core.Coin, 3))),
+		"işaret: aynı alıcı ve tutar iki kez":  edit(t, data, reviewed(mark(to, core.Coin, 3), mark(to, core.Coin, 3))),
+		"işaret: bozuk zaman":                  edit(t, data, reviewed(with(mark(to, core.Coin, 3), "marked", "dün"))),
+		"işaret: zaman yok":                    edit(t, data, reviewed(with(mark(to, core.Coin, 3), "marked", nil))),
+		"işaret: bilinmeyen alan":              edit(t, data, reviewed(with(mark(to, core.Coin, 3), "note", "x"))),
+		"işaret: liste değil":                  edit(t, data, set("reviewed", "x")),
+		"işaret: ikinci işaret kendi ödemesini kapsamıyor": edit(t, data, func(m map[string]any) {
+			another(m)
+			reviewed(mark(to, core.Coin, 3), mark(to, 2*core.Coin, 3))(m)
 		}),
 	}
 	for name, bad := range cases {
@@ -770,6 +1016,16 @@ func TestHistoryFull(t *testing.T) {
 	hist = loadHistory(t, path, h, p)
 	if err := hist.CheckRoom(0); !errors.Is(err, ErrHistoryFull) || hist.Len() != HistoryLimit+1 || hist.NextNonce() != HistoryLimit+2 {
 		t.Fatalf("sınırın üstünde: %v (%d kayıt, sayaç %d)", err, hist.Len(), hist.NextNonce())
+	}
+	// Dolu geçmişte de gözden geçirme işareti konur: işaret kayıt eklemez, send'in sınırına takılmaz.
+	if fresh, _ := hist.Unidentified(to, 1); len(fresh) != HistoryLimit-1 {
+		t.Fatalf("gözden geçirilmemiş %d ödeme", len(fresh))
+	}
+	if err := hist.Review(to, 1, testNow); err != nil || hist.Len() != HistoryLimit+1 {
+		t.Fatalf("dolu geçmişte işaret: %v (%d kayıt)", err, hist.Len())
+	}
+	if fresh, seen := loadHistory(t, path, h, p).Unidentified(to, 1); len(fresh) != 0 || len(seen) != HistoryLimit-1 {
+		t.Fatalf("işaretten sonra: gözden geçirilmemiş %d, gözden geçirilmiş %d ödeme", len(fresh), len(seen))
 	}
 	if fi, err := os.Stat(historyFor(path)); err != nil || fi.Size() > maxHistoryBytes/4 {
 		t.Fatalf("sınırdaki geçmiş dosyası okuma sınırına yakın: %v", err)

@@ -35,6 +35,13 @@ import (
 // ResolveRequest) ve aynı alıcıya aynı tutarda onaylanmış bir ödeme varken aynısı istenirse cüzdan
 // bunu görür (FindDuplicate).
 //
+// Gözden geçirme işaretleri (reviewed): istek kimliği taşımayan bir ödeme, aynı alıcıya aynı tutardaki
+// kimlikli isteklerden birinin ödemesi olabilir (elle ya da cüzdanın başka bir kopyasından yapılmış)
+// ve cüzdan hangisi olduğunu bilemez; öyle bir ödeme varken o alıcıya o tutardaki kimlikli istek
+// sorulmadan imzalanmaz. Kullanıcı o ödemelere bakıp işaretlerse (Review) o alıcı ve tutar için bir
+// işaret yazılır: işaret, o ana kadar öğrenilmiş kimliksiz ödemeleri kapsar, sonradan öğrenileni
+// kapsamaz (Unidentified).
+//
 // Kapatılmış kayıtların izlenmesi: bir onay kesinlik değildir. Son kapatılan kayıtların imzalı
 // işlemleri (recent) saklanır; kapatılmış bir kayıt düğümün söylediğiyle çelişirse (onaylandı denen
 // işlem reorg ile zincirden düşmüş ve nonce'u boşta kalmış ya da yapılmadı denen son işlem sonradan
@@ -50,8 +57,10 @@ import (
 //
 // Kayıtlar yalnızca eklenir, hiçbiri değiştirilmez ya da sessizce atılmaz: bir işlemin sonucu
 // değişirse aynı işlem kimliğiyle yeni bir kayıt eklenir ve o işlem için en yeni kayıt geçerlidir
-// (etkin kayıt). Geçmiş gizli veri taşımaz, ama alıcıları, tutarları ve istek kimliklerini açık
-// taşır; parolayla doğrulanmaz ve cüzdan dosyasının yoluna bağlıdır (kopyayla taşınmaz).
+// (etkin kayıt). Gözden geçirme işaretleri kayıt değildir: bir alıcı ve tutarın işareti yenisiyle
+// değiştirilir. İşaret kayıtların sırasına dayanır; kayıtların yalnızca eklenmesi onun da dayanağıdır.
+// Geçmiş gizli veri taşımaz, ama alıcıları, tutarları ve istek kimliklerini açık taşır; parolayla
+// doğrulanmaz ve cüzdan dosyasının yoluna bağlıdır (kopyayla taşınmaz).
 const (
 	historyFormat   = "qbtc-wallet-history"
 	historyVersion  = 1
@@ -138,21 +147,32 @@ type recentTx struct {
 	Transaction core.Transaction `json:"transaction"`
 }
 
+// reviewMark bir alıcıya bir tutarda yapılmış kimliksiz ödemelerin gözden geçirildiğini söyler
+// (History.Review). Records işaretin konduğu andaki kayıt sayısıdır: işaret, "yapıldı" durumunu ilk
+// Records kayıt içinde öğrendiği ödemeleri kapsar, sonradan öğrenileni kapsamaz (History.Unidentified).
+type reviewMark struct {
+	Receiver string `json:"receiver"`
+	Amount   int64  `json:"amount"`
+	Records  int    `json:"records"`
+	Marked   string `json:"marked"` // işaretin konduğu zaman
+}
+
 type historyFile struct {
-	Format       string     `json:"format"`
-	Version      int        `json:"version"`
-	Network      string     `json:"network"`
-	Genesis      string     `json:"genesis"`
-	Account      string     `json:"account"`
-	NextNonce    uint64     `json:"next_nonce"`
-	SettledNonce uint64     `json:"settled_nonce"`
-	Records      []Record   `json:"records"`
-	Recent       []recentTx `json:"recent"`
+	Format       string       `json:"format"`
+	Version      int          `json:"version"`
+	Network      string       `json:"network"`
+	Genesis      string       `json:"genesis"`
+	Account      string       `json:"account"`
+	NextNonce    uint64       `json:"next_nonce"`
+	SettledNonce uint64       `json:"settled_nonce"`
+	Records      []Record     `json:"records"`
+	Recent       []recentTx   `json:"recent"`
+	Reviewed     []reviewMark `json:"reviewed,omitempty"` // işaret yoksa alan yazılmaz
 }
 
 // History cüzdanın geçmişidir (dosya belgesi yukarıda). LoadHistory ile okunur; değişiklikler
-// yalnızca bu paketin kapatma ve uzlaştırma işlevleriyle yapılır ve her biri dosyayı atomik olarak
-// yeniden yazar.
+// yalnızca bu paketin kapatma, uzlaştırma ve gözden geçirme (Review) işlevleriyle yapılır ve her
+// biri dosyayı atomik olarak yeniden yazar.
 type History struct {
 	path string
 	h    Header
@@ -289,6 +309,43 @@ func parseHistory(data []byte, h Header, p *core.Params) (historyFile, map[strin
 		if r := &f.Records[j]; r.RequestID != t.RequestID || r.Signed != t.Created || r.Receiver != tx.Receiver || r.Amount != tx.Amount ||
 			r.Fee != tx.Fee || r.Nonce != tx.Nonce || r.ExpiryHeight != tx.ExpiryHeight {
 			return bad("recent %d: işlem (%s) kaydıyla uyuşmuyor", i+1, t.TxID)
+		}
+	}
+	// Gözden geçirme işaretleri: bir alıcı ve tutar için en çok bir işaret. İşaret, kapsadığı kayıtların
+	// (ilk Records kayıt) içinde o alıcıya o tutarda, istek kimliği taşımayan, "onaylandı" yazan bir
+	// kayıt bulunmasını ister: Review başka türlüsünü yazmaz ve kayıtlar yalnızca eklendiği için bu
+	// sonradan bozulmaz. Hiçbir ödemeyi kapsamayan ya da kayıt sayısını aşan işaret reddedilir.
+	if len(f.Reviewed) > 0 {
+		type class struct {
+			receiver string
+			amount   int64
+		}
+		first := map[class]int{}
+		for i := range f.Records {
+			r := &f.Records[i]
+			if r.Outcome != OutcomeConfirmed || r.RequestID != "" {
+				continue
+			}
+			k := class{r.Receiver, r.Amount}
+			if _, ok := first[k]; !ok {
+				first[k] = i
+			}
+		}
+		marked := map[class]bool{}
+		for i := range f.Reviewed {
+			m := &f.Reviewed[i]
+			k := class{m.Receiver, m.Amount}
+			if _, err := time.Parse(time.RFC3339, m.Marked); err != nil {
+				return bad("reviewed %d: marked alanı okunamadı", i+1)
+			}
+			if marked[k] {
+				return bad("reviewed %d: aynı alıcı ve tutar iki kez işaretlenmiş", i+1)
+			}
+			marked[k] = true
+			if j, ok := first[k]; !ok || m.Records <= j || m.Records > len(f.Records) {
+				return bad("reviewed %d: işaret, kayıtların içinde o alıcıya o tutarda yapılmış kimliksiz bir ödemeyi kapsamıyor "+
+					"(records %d, geçmişte %d kayıt)", i+1, m.Records, len(f.Records))
+			}
 		}
 	}
 	return f, eff, nil
@@ -488,9 +545,9 @@ func (hs *History) RequestMismatch(id, receiver string, amount int64) *Record {
 // like aynı alıcıya aynı tutardaki etkin kayıtları yeniden eskiye döndürür (her sonuçtan; içe
 // aktarılanlar dahil). "Yeni", bu dosyanın işlemin şimdiki durumunu (ödeme yapıldı / yapılmadı)
 // öğrendiği sıradır: işlemin, o durumu kesintisiz taşıyan son kayıtlarının ilkinin yeri. Yineleme
-// denetimi yalnızca en yeni ödemeye bakar (FindDuplicate); ondan eskiler, o ödeme imzalanırken ya
-// da öğrenilirken zaten bilindiği için sorulmaz. Bu yüzden sıra, neyin neden sonra öğrenildiğini
-// vermelidir.
+// denetiminde -repeat-of ve kimliksiz istek yalnızca en yeni ödemeye bakar (FindDuplicate): ondan
+// eskiler, o ödeme imzalanırken ya da öğrenilirken zaten biliniyordu. Gözden geçirme işareti de bu
+// sıraya dayanır (Unidentified). Bu yüzden sıra, neyin neden sonra öğrenildiğini vermelidir.
 //
 // Nonce sırası bunu vermez: sonradan içe aktarılan kimliksiz bir ödeme (cüzdanın başka bir kopyası
 // yapmış), ondan önce imzalanmış daha büyük nonce'lu kimlikli bir ödemenin arkasında kalır ve hiç
@@ -499,27 +556,105 @@ func (hs *History) RequestMismatch(id, receiver string, amount int64) *Record {
 // aktarılan ödemenin önüne geçerdi. İşlemin ilk kaydının yeri de yetmez: "yapılmadı" diye kapatılıp
 // sonradan onaylandığı öğrenilen ödeme, arada imzalanmış ödemelerin arkasında kalırdı.
 func (hs *History) like(receiver string, amount int64) []*Record {
-	type state struct {
-		since int  // işlemin şimdiki durumunu taşıyan kesintisiz son kayıtlarının ilki
-		made  bool // o durum: ödeme yapıldı (onaylandı)
-	}
-	learned := map[string]state{}
+	out, _ := hs.learned(receiver, amount)
+	return out
+}
+
+// learned like'ın kayıtlarını ve, işlem kimliğine göre, her işlemin şimdiki durumunu öğrendiği
+// kaydın sırasını (since) verir.
+func (hs *History) learned(receiver string, amount int64) ([]*Record, map[string]int) {
+	// since: işlemin şimdiki durumunu taşıyan kesintisiz son kayıtlarının ilki; made: o durum (ödeme
+	// yapıldı, yani onaylandı).
+	since, made := map[string]int{}, map[string]bool{}
 	var out []*Record
 	for i := range hs.f.Records {
 		r := &hs.f.Records[i]
 		if r.Receiver != receiver || r.Amount != amount {
 			continue
 		}
-		made := r.Outcome == OutcomeConfirmed
-		if s, ok := learned[r.TxID]; !ok || s.made != made {
-			learned[r.TxID] = state{since: i, made: made}
+		now := r.Outcome == OutcomeConfirmed
+		if _, ok := since[r.TxID]; !ok || made[r.TxID] != now {
+			since[r.TxID], made[r.TxID] = i, now
 		}
 		if hs.eff[r.TxID] == i {
 			out = append(out, r)
 		}
 	}
-	slices.SortFunc(out, func(a, b *Record) int { return cmp.Compare(learned[b.TxID].since, learned[a.TxID].since) })
-	return out
+	slices.SortFunc(out, func(a, b *Record) int { return cmp.Compare(since[b.TxID], since[a.TxID]) })
+	return out, since
+}
+
+// Unidentified receiver'a amount tutarında yapılmış (etkin kaydı "onaylandı" yazan) ve istek kimliği
+// taşımayan ödemeleri, yeniden eskiye (like sırası), iki öbekte döndürür: gözden geçirilmemişler
+// (fresh) ve o alıcı ile tutarın işaretinin kapsadıkları (reviewed).
+//
+// İşaret, ödemenin "yapıldı" durumunu öğrendiği kaydın sırasına bakar (learned): işaret konduktan
+// sonra kapatılan, içe aktarılan ya da onaylandığı sonradan öğrenilen ödeme kapsanmaz; "yapılmadı"
+// yazılıp yeniden "onaylandı" yazılan ödeme de yeniden öğrenilmiş sayılır. Yalnızca bloğu değişen
+// ödeme aynı ödemedir ve kapsanmış kalır. Kapsanan her ödeme, işaret konurken kullanıcıya gösterilen
+// ödemelerden biridir: o an "onaylandı" yazıyordu ve kimliksizdi (bir kayda yazılan istek kimliği
+// sonradan silinemez, Record.follows).
+//
+// Düğüme sorulmaz: geçmişte "yapılmadı" yazan ödeme, zincire sonradan girmiş olsa da burada yoktur
+// (onu FindDuplicate'in sorgusu ve imzadan önceki sayaç denetimleri görür).
+func (hs *History) Unidentified(receiver string, amount int64) (fresh, reviewed []Record) {
+	covered := 0
+	for i := range hs.f.Reviewed {
+		if m := &hs.f.Reviewed[i]; m.Receiver == receiver && m.Amount == amount {
+			covered = m.Records
+		}
+	}
+	recs, since := hs.learned(receiver, amount)
+	for _, r := range recs {
+		switch {
+		case r.Outcome != OutcomeConfirmed || r.RequestID != "":
+		case since[r.TxID] < covered:
+			reviewed = append(reviewed, *r)
+		default:
+			fresh = append(fresh, *r)
+		}
+	}
+	return fresh, reviewed
+}
+
+// Review receiver'a amount tutarında yapılmış kimliksiz ödemeleri gözden geçirildi diye işaretler:
+// işaret geçmişin şimdiki kayıtlarını kapsar ve o alıcı ile tutarın önceki işaretinin yerini alır.
+// Gözden geçirilmemiş ödeme yoksa hiçbir şey yazılmaz. Kullanıcıya gösterilen ödemelerin bu geçmişin
+// ödemeleri olduğunu çağıran sağlar: geçmişi, gösterdiği içerikle karşılaştırarak yeniden okur.
+// Kayıt eklemez; dolu geçmişte de çalışır.
+func (hs *History) Review(receiver string, amount int64, now time.Time) error {
+	if fresh, _ := hs.Unidentified(receiver, amount); len(fresh) == 0 {
+		return nil
+	}
+	return hs.update(func(w *History) bool {
+		m := reviewMark{Receiver: receiver, Amount: amount, Records: len(w.f.Records), Marked: stamp(now)}
+		for i := range w.f.Reviewed {
+			if o := &w.f.Reviewed[i]; o.Receiver == receiver && o.Amount == amount {
+				*o = m
+				return true
+			}
+		}
+		w.f.Reviewed = append(w.f.Reviewed, m)
+		return true
+	})
+}
+
+// UnpaidRequests receiver'a amount tutarında denemesi olan ve hiçbir denemesi geçmişte "onaylandı"
+// yazmayan istek kimliklerini, geçmişteki sıralarıyla döndürür. Düğüme sorulmaz.
+func (hs *History) UnpaidRequests(receiver string, amount int64) []string {
+	var ids []string
+	paid := map[string]bool{}
+	for i := range hs.f.Records {
+		r := &hs.f.Records[i]
+		if r.RequestID == "" || r.Receiver != receiver || r.Amount != amount || hs.eff[r.TxID] != i {
+			continue
+		}
+		if _, ok := paid[r.RequestID]; !ok {
+			ids = append(ids, r.RequestID)
+		}
+		paid[r.RequestID] = paid[r.RequestID] || r.Outcome == OutcomeConfirmed
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return paid[id] })
 }
 
 // keptConfirmed imzalı işlemi saklanan, etkin sonucu "onaylandı" olan kayıtlardan en büyük
@@ -593,6 +728,7 @@ func (hs *History) clone() *History {
 	w := *hs
 	w.f.Records = append([]Record(nil), hs.f.Records...)
 	w.f.Recent = append([]recentTx(nil), hs.f.Recent...)
+	w.f.Reviewed = append([]reviewMark(nil), hs.f.Reviewed...)
 	w.eff = maps.Clone(hs.eff)
 	return &w
 }

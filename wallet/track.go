@@ -345,6 +345,10 @@ type Duplicate struct {
 	// gösteriyor (sonradan onaylanmış).
 	Late   bool
 	Height int64 // Late: işlemin bloğunun yüksekliği
+	// Unreviewed: o alıcıya o tutarda yapılmış, istek kimliği taşımayan ve gözden geçirildi diye
+	// işaretlenmemiş ödemeler, yeniden eskiye (History.Unidentified). Biri varken o alıcıya o tutardaki
+	// kimlikli istek sorulmadan imzalanmaz: o ödeme, isteğin kimlik verilmeden yapılmış ödemesi olabilir.
+	Unreviewed []Record
 }
 
 // FindDuplicate aynı alıcıya aynı tutarda yapılmış en yeni ödemeyi arar: geçmişte "onaylandı" yazan
@@ -355,11 +359,16 @@ type Duplicate struct {
 // İkinci tür kayıtlar düğüme sorulur (en yeni lateChecks kayıt): "yapılmadı" diye kapatılmış bir
 // ödeme sonradan zincire girdiyse aynısını uyarısız yeniden imzalamak iki ödeme olurdu. "Onaylandı"
 // yazan kayıtlar sorulmaz: bayatlamış bir "onaylandı" yalnızca gereksiz bir onay sorusuna yol açar.
+//
+// En yeni ödemenin ötesi: bulunan ödemeyle birlikte, o alıcıya o tutardaki gözden geçirilmemiş
+// kimliksiz ödemelerin hepsi döner (Duplicate.Unreviewed). Onlar yalnızca geçmişten okunur ve her
+// biri geçmişte "onaylandı" yazar: biri varsa bu işlev nil dönmez.
 func FindDuplicate(c *Client, hist *History, receiver string, amount int64) (*Duplicate, error) {
+	unreviewed, _ := hist.Unidentified(receiver, amount)
 	asked := 0
 	for _, r := range hist.like(receiver, amount) {
 		if r.Outcome == OutcomeConfirmed {
-			return &Duplicate{Record: *r}, nil
+			return &Duplicate{Record: *r, Unreviewed: unreviewed}, nil
 		}
 		if asked == lateChecks {
 			continue
@@ -370,7 +379,7 @@ func FindDuplicate(c *Client, hist *History, receiver string, amount int64) (*Du
 			return nil, err
 		}
 		if st.Found {
-			return &Duplicate{Record: *r, Late: true, Height: st.Height}, nil
+			return &Duplicate{Record: *r, Late: true, Height: st.Height, Unreviewed: unreviewed}, nil
 		}
 	}
 	return nil, nil

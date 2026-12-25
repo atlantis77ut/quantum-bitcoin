@@ -534,8 +534,9 @@ func ApplyReconcile(hist *History, pendingPath string, h Header, p *core.Params,
 	err := hist.update(func(w *History) bool {
 		changed := false
 		// Değişen sonuçlar içe aktarılanlardan önce yazılır: aynı uzlaştırmada öğrenilenlerden en yenisi
-		// içe aktarılan (kimliksiz) ödeme sayılır ve sonucu "onaylandı"ya dönen kimlikli bir ödeme onu
-		// yineleme denetiminden gizlemez (History.like).
+		// içe aktarılan (kimliksiz) ödeme sayılır; yineleme denetiminin "son ödeme" diye gösterdiği odur
+		// (History.like). Kimlikli isteğin durdurulması bu sıraya bağlı değildir: gözden geçirilmemiş
+		// kimliksiz ödeme, ardından kimlikli bir ödeme öğrenilmiş olsa da durdurur (History.Unidentified).
 		for _, ch := range plan.Changes {
 			w.add(ch.New)
 			changed = true
