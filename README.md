@@ -64,6 +64,17 @@ go build -o qbtc-wallet ./cmd/qbtc-wallet
 
 Cüzdan dosyasını deponun dışında tutun (örnekte ev dizini). Cüzdan kapattığı ödemeleri yanındaki geçmiş dosyasında saklar ve aynı ödemeyi kendiliğinden ikinci kez imzalamaz; betikler her ödemeye bir kimlik verir (`send -id`). Komutlar, çıkış kodları, yedek kodu, dosya biçimleri, çift ödemeye karşı koruma, düğüme güven ve sınırlar: [docs/CUZDAN.md](docs/CUZDAN.md).
 
+## Blok gezgini
+
+Salt-okunur blok gezgini de ayrı bir ikilidir: bir düğümün API'sini okur ve blokları, işlemleri, hesapları ve ağ durumunu tarayıcıda gösterir. Bağlı olduğu düğüme güvenir, zinciri kendisi doğrulamaz.
+
+```bash
+go build -o qbtc-explorer ./cmd/qbtc-explorer
+./qbtc-explorer -network testnet   # http://127.0.0.1:8080 (varsayılan düğüm http://127.0.0.1:9001)
+```
+
+Kararlar, sınırlar ve dışarıya açma: [docs/GEZGIN.md](docs/GEZGIN.md).
+
 ## Testler
 
 ```bash
@@ -76,7 +87,7 @@ python3 -I scripts/adres_vektor_test.py
 python3 -I scripts/odeme_baglantisi_vektor_test.py
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, düğüm ve cüzdan ikililerinin regtest'te birlikte uçtan uca sınaması (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, düğüm ve cüzdan ikililerinin regtest'te birlikte uçtan uca sınaması (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), düğüm ve blok gezgini ikililerinin aynı biçimde sınaması (`scripts/gezgin_uctan_uca.py`), GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
 
 ## Depo düzeni
 
@@ -86,6 +97,7 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biç
 | `crypto/` | ML-DSA-65 anahtarları ve açılış denetimi |
 | `wallet/`, `cmd/qbtc-wallet/` | Komut satırı cüzdanı: kitaplık ve ikili |
 | `address/` | Adres metni: Bech32m, ağ öneki, yazım denetimi |
+| `explorer/`, `cmd/qbtc-explorer/` | Salt-okunur blok gezgini: kitaplık ve ikili |
 | `payuri/` | Ödeme bağlantısı: ayrıştırıcı ve üretici (deneysel, uzlaşma dışı) |
 | `apitx/` | İşlemin HTTP API'sindeki görünümü (adresli) |
 | `network/` | HTTP API ve P2P |

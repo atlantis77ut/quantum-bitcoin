@@ -1,0 +1,17 @@
+{{define "content"}}{{with .Info}}<dl class="fields">
+<dt>Yükseklik</dt><dd>{{.TipHeight}}</dd>
+<dt>Son blok</dt><dd><a class="mono" href="/block/{{.TipHash}}">{{.TipHash}}</a></dd>
+<dt>Zorluk</dt><dd>{{number .Difficulty}} <span class="dim">(ağın en kolay hedefi 1 sayılır)</span></dd>
+<dt>Son bloğun hedefi (bits)</dt><dd class="mono">{{.TipBits}}</dd>
+<dt>Sonraki bloğun hedefi (bits)</dt><dd class="mono">{{.NextBits}}</dd>
+<dt>Hedeflenen blok süresi</dt><dd>{{.TargetSpacing}} sn</dd>
+<dt>Ortalama blok süresi</dt><dd>{{seconds .MeanBlockSeconds}}</dd>
+<dt>Tahmini hashrate</dt><dd>{{hashrate .Hashrate}}</dd>
+<dt>Ölçüm penceresi</dt><dd>son {{.WindowBlocks}} blok, {{.ElapsedSeconds}} sn</dd>
+<dt>Ana zincir dışı blok</dt><dd>{{.StaleBlocks}} <span class="dim">(düğümün bu pencerede sakladığı, yaklaşık)</span></dd>
+</dl>{{end}}
+<dl class="fields">
+<dt>Genesis özeti</dt><dd class="mono"><a href="/block/0">{{.GenesisHash}}</a></dd>
+</dl>
+<p class="note">Hashrate ve ortalama süre blokların zaman damgalarından tahmin edilir; blokların çoğunu bulan bir kazıcı bu tahmini iki yöne de oynatabilir.</p>
+{{end}}

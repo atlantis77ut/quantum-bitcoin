@@ -1,0 +1,9 @@
+{{define "content"}}<dl class="tiles">
+<div><dt>Yükseklik</dt><dd>{{.Info.TipHeight}}</dd></div>
+<div><dt>Ortalama blok süresi</dt><dd>{{seconds .Info.MeanBlockSeconds}}</dd></div>
+<div><dt>Zorluk</dt><dd>{{number .Info.Difficulty}}</dd></div>
+<div><dt>Tahmini hashrate</dt><dd>{{hashrate .Info.Hashrate}}</dd></div>
+</dl>
+{{template "blocktable" .Blocks}}
+<p class="pager"><a href="/blocks">Bütün bloklar</a></p>
+{{end}}

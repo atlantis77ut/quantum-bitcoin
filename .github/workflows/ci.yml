@@ -356,6 +356,13 @@ jobs:
           # rastgele üretilir ve çıktıda gizlenir, yedek kodları hiç okunmaz: günlüğe sır yazılmaz.
           python3 -I scripts/uctan_uca.py /tmp/qbtc-uctan-uca /tmp/qbtc-wallet-uctan-uca
 
+      - name: Düğüm ve blok gezgini ikilileri uçtan uca (regtest, gerçek TCP; sayfalar, arama, düğüm kapalıyken, yanlış ağ)
+        run: |
+          export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
+          # /tmp/qbtc-uctan-uca yukarıdaki adımda derlendi. Gezginin Go testleri "Derleme, vet, test" adımındadır.
+          go build -o /tmp/qbtc-explorer-uctan-uca ./cmd/qbtc-explorer
+          python3 -I scripts/gezgin_uctan_uca.py /tmp/qbtc-uctan-uca /tmp/qbtc-explorer-uctan-uca
+
       - name: OpenCL (pocl, CPU üzerinde)
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ocl-icd-opencl-dev opencl-headers pocl-opencl-icd clinfo

@@ -1,0 +1,15 @@
+{{define "content"}}<dl class="fields">
+<dt>İşlem kimliği</dt><dd class="mono">{{.Tx.ID}}</dd>
+<dt>Onay</dt><dd>{{.Confirmations}}</dd>
+<dt>Blok</dt><dd><a href="/block/{{.BlockHash}}">{{.Height}}</a> <span class="mono dim">{{.BlockHash}}</span></dd>
+<dt>Blok içi sıra</dt><dd>{{.Tx.Index}}</dd>
+<dt>Gönderen</dt><dd>{{if .Tx.Coinbase}}Kazım ödülü (yeni çıkarılan tutar ve bloğun ücretleri){{else}}<a class="mono" href="/address/{{.Tx.Sender}}">{{.Tx.Sender}}</a>{{end}}</dd>
+<dt>Alıcı</dt><dd><a class="mono" href="/address/{{.Tx.Receiver}}">{{.Tx.Receiver}}</a></dd>
+<dt>Tutar</dt><dd>{{amount .Tx.Amount}} KUANTBTC</dd>
+{{if not .Tx.Coinbase}}<dt>Ücret</dt><dd>{{amount .Tx.Fee}} KUANTBTC</dd>
+<dt>Son kullanma yüksekliği</dt><dd>{{.Tx.ExpiryHeight}}</dd>
+<dt>Nonce</dt><dd>{{.Tx.Nonce}}</dd>
+<dt>İmza</dt><dd>ML-DSA-65; açık anahtar {{.Tx.PublicKeyBytes}} bayt, imza {{.Tx.SignatureBytes}} bayt</dd>
+{{end}}</dl>
+<p class="note">Onay sayısı tek başına yeterli değildir: yatırım kabul eden hizmetler kendi düğümlerinin <code>/confirmations</code> yanıtındaki iş ve süre eşiklerini de kullanmalıdır.</p>
+{{end}}
