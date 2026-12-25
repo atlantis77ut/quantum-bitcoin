@@ -249,7 +249,7 @@ func (n *node) mine(count int, miner string) {
 	}
 }
 
-// fund addr'ye harcanabilir bir kazım ödülü (regtest'te 50 KUANT) kazandırır.
+// fund addr'ye harcanabilir bir kazım ödülü (regtest'te 50 KUANTBTC) kazandırır.
 func (n *node) fund(addr string) {
 	n.t.Helper()
 	n.mine(1, addr)
@@ -385,7 +385,7 @@ func TestPrintPending(t *testing.T) {
 
 	// Açık işlemde kalan süre: son geçerli yükseklik + ExpiryDepth + 1 − uç.
 	open := show(report(wallet.PendingOpen, 400))
-	check("açık", open, strings.Repeat("ab", 32), "Tutar: 7.00000000 KUANT, ücret: 0.00001000 KUANT, nonce: 3", "son geçerli yükseklik: 500",
+	check("açık", open, strings.Repeat("ab", 32), "Tutar: 7.00000000 KUANTBTC, ücret: 0.00001000 KUANTBTC, nonce: 3", "son geçerli yükseklik: 500",
 		"Durum: AÇIK. Henüz onaylanmadı (düğümün ucu 400)", "107 blok sonra (yaklaşık 107 dakika)", "  Alıcı: "+testReceiver+"\n")
 	// Kayıttaki işlem alıcıyı hesap kimliğiyle taşır; kullanıcıya adres gösterilir, kimlik değil.
 	if strings.Contains(open, testReceiverID) {
@@ -616,7 +616,7 @@ func TestSendFlow(t *testing.T) {
 		return cli(t, "", "info", "-wallet", path, "-node", n.url())
 	}
 
-	info().want(t, exitOK, "Ağ: regtest", "Adres: "+address, "(uç 4)", "Onaylı bakiye: 50.00000000 KUANT", "Harcanabilir: 50.00000000 KUANT", "Açık işlem yok.",
+	info().want(t, exitOK, "Ağ: regtest", "Adres: "+address, "(uç 4)", "Onaylı bakiye: 50.00000000 KUANTBTC", "Harcanabilir: 50.00000000 KUANTBTC", "Açık işlem yok.",
 		"Cüzdanın sayacı: sıradaki nonce 1 (geçmişte 0 kayıt).")
 	pending().want(t, exitOK, "Açık işlem yok.", "Cüzdanın sayacı: sıradaki nonce 1 (geçmişte 0 kayıt).")
 
@@ -630,7 +630,7 @@ func TestSendFlow(t *testing.T) {
 
 	asked := send("evet\n", "-amount", "7").want(t, exitOK,
 		"Gönderen: "+address, "Alıcı:    "+to, groupAddress(to),
-		"Tutar:    7.00000000 KUANT", "Ücret:    0.00001000 KUANT", "Toplam:   7.00001000 KUANT (gönderimden sonra harcanabilir: 42.99999000 KUANT)",
+		"Tutar:    7.00000000 KUANTBTC", "Ücret:    0.00001000 KUANTBTC", "Toplam:   7.00001000 KUANTBTC (gönderimden sonra harcanabilir: 42.99999000 KUANTBTC)",
 		"Nonce 1; 1444 yüksekliğine kadar geçerli (düğümün ucu 4)", "cüzdan yaklaşık 24 saat boyunca yeni işlem imzalamaz",
 		"Adresin yazım denetimi tuttu", "alıcı adresini kaynağıyla karşılaştırın", "İşlem imzalandı. Kimlik: ", "Düğüm işlemi havuza aldı")
 	// Özet ve çıktı hesapları adresle gösterir; zincirdeki ad olan hesap kimliği hiçbir yerde yazılmaz.
@@ -656,7 +656,7 @@ func TestSendFlow(t *testing.T) {
 	pending().want(t, exitOpen, "Durum: AÇIK.", "bu cüzdan yeni işlem imzalamaz")
 	// Açık işlemin kaydı -close ile de kapatılmaz.
 	pending("-close").want(t, exitOpen, "Durum: AÇIK.", "Kayıt kapatılmadı: sonucu belli olmayan işlemin kaydı kapatılmaz.")
-	info().want(t, exitOK, "Cüzdanın son işlemi: ", "Alıcı: "+to, "Havuzda bekleyen: giden 7.00001000 KUANT", "Harcanabilir: 42.99999000 KUANT", "Durum: AÇIK.")
+	info().want(t, exitOK, "Cüzdanın son işlemi: ", "Alıcı: "+to, "Havuzda bekleyen: giden 7.00001000 KUANTBTC", "Harcanabilir: 42.99999000 KUANTBTC", "Durum: AÇIK.")
 	if n.pooled() != 1 || !fileExists(t, pendingPath) {
 		t.Fatalf("havuzda %d işlem ya da açık işlemin kaydı kapanmış", n.pooled())
 	}
@@ -667,7 +667,7 @@ func TestSendFlow(t *testing.T) {
 	n.mine(1, miner)
 	info().want(t, exitOK, "Durum: ONAYLANDI. 5 yüksekliğindeki blokta, 1 onay (düğümün ucu 5).", "qbtc-wallet pending -close -wallet "+path)
 	for i := 0; i < 2; i++ {
-		// Başka bir ödeme (1.5 KUANT) istenirse aynı ödeme uyarısı yazılmaz; aynısı istenirse yazılır.
+		// Başka bir ödeme (1.5 KUANTBTC) istenirse aynı ödeme uyarısı yazılmaz; aynısı istenirse yazılır.
 		other := send("evet\n", "-amount", "1.5").want(t, exitOpen, "Durum: ONAYLANDI.", "Yeni işlem imzalanmadı: önceki ödeme yapıldı", "qbtc-wallet pending -close -wallet "+path)
 		if strings.Contains(other.out, "DİKKAT") {
 			t.Fatalf("başka bir ödemede aynı ödeme uyarısı:\n%v", other)
@@ -689,7 +689,7 @@ func TestSendFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []result{info(), pending()} {
-		r.want(t, exitOK, "Açık işlem yok.", "Cüzdanın sayacı: sıradaki nonce 2 (geçmişte 1 kayıt).", "Son kapatılan işlem: ", "(nonce 1, alıcı "+to+", tutar 7.00000000 KUANT): ONAYLANDI (5 yüksekliğindeki blokta)")
+		r.want(t, exitOK, "Açık işlem yok.", "Cüzdanın sayacı: sıradaki nonce 2 (geçmişte 1 kayıt).", "Son kapatılan işlem: ", "(nonce 1, alıcı "+to+", tutar 7.00000000 KUANTBTC): ONAYLANDI (5 yüksekliğindeki blokta)")
 		if strings.Contains(r.out, "DİKKAT") {
 			t.Fatalf("düğümle uyumlu cüzdanda uyarı:\n%v", r)
 		}
@@ -698,8 +698,8 @@ func TestSendFlow(t *testing.T) {
 	// İkinci ödeme: açık ücret ve süre, onay sorulmadan; özet standart çıktıya yazılır.
 	// Alıcı büyük harfle yazılmış: aynı adrestir, özette kanonik (küçük harf) yazımıyla görünür.
 	unasked := send("", "-to", strings.ToUpper(to), "-amount", "1.5", "-fee", "0.002", "-lifetime", "150", "-yes").want(t, exitOK,
-		"Alıcı:    "+to+"\n", "Tutar:    1.50000000 KUANT", "Ücret:    0.00200000 KUANT", "Nonce 2; 155 yüksekliğine kadar geçerli (düğümün ucu 5)",
-		"cüzdan yaklaşık 3 saat boyunca yeni işlem imzalamaz", "DİKKAT: ücret olağan en az ücretin (0.00001000 KUANT) çok üstünde.", "Düğüm işlemi havuza aldı")
+		"Alıcı:    "+to+"\n", "Tutar:    1.50000000 KUANTBTC", "Ücret:    0.00200000 KUANTBTC", "Nonce 2; 155 yüksekliğine kadar geçerli (düğümün ucu 5)",
+		"cüzdan yaklaşık 3 saat boyunca yeni işlem imzalamaz", "DİKKAT: ücret olağan en az ücretin (0.00001000 KUANTBTC) çok üstünde.", "Düğüm işlemi havuza aldı")
 	if !strings.Contains(unasked.out, "Gönderim özeti") || strings.Contains(unasked.err, "Gönderim özeti") {
 		t.Fatalf("-yes ile özet standart çıktıda değil:\n%v", unasked)
 	}
@@ -736,7 +736,7 @@ func TestSendRejects(t *testing.T) {
 	// İstek ya da bakiye uygun değil.
 	send("-password-file", pass, "-to", to, "-amount", "0").want(t, exitError, "tutar sıfırdan büyük olmalı")
 	send("-password-file", pass, "-to", to, "-amount", "50").want(t, exitError, "bakiye yetersiz")
-	send("-password-file", pass, "-to", to, "-amount", "1", "-fee", "0").want(t, exitError, "en az ücret 0.00001000 KUANT")
+	send("-password-file", pass, "-to", to, "-amount", "1", "-fee", "0").want(t, exitError, "en az ücret 0.00001000 KUANTBTC")
 	send("-password-file", pass, "-to", to, "-amount", "1", "-lifetime", "119").want(t, exitError, "120 ile 10080 arasında olmalı")
 	send("-password-file", pass, "-to", address, "-amount", "1").want(t, exitError, "alıcı cüzdanın kendi adresi")
 	send("-password-file", pass, "-to", strings.ToUpper(address), "-amount", "1").want(t, exitError, "alıcı cüzdanın kendi adresi")
@@ -929,7 +929,7 @@ func TestSendFromCopy(t *testing.T) {
 	// Bekleyen işlem kaydı ilk dosyanın yanında kalır; geri getirme bunu söyler.
 	second := filepath.Join(t.TempDir(), "kopya.json")
 	cli(t, code+"\n", "restore", "-wallet", second, "-password-file", pass).want(t, exitOK, "Cüzdan geri getirildi", "kaydı o dosyanın yanında kalır")
-	const busy = "düğümün havuzunda bu adresten giden bir işlem bekliyor (7.00001000 KUANT)"
+	const busy = "düğümün havuzunda bu adresten giden bir işlem bekliyor (7.00001000 KUANTBTC)"
 	run(second, "send", pay...).want(t, exitOpen, "Yeni işlem imzalanmadı: "+busy, "alıcıya ulaşıp ulaşmadığına bakmadan yeniden göndermeyin")
 	run(second, "pending").want(t, exitOpen, "Açık işlem: "+busy)
 	run(second, "info").want(t, exitOK, "Açık işlem: "+busy)
@@ -959,7 +959,7 @@ func TestSendFromCopy(t *testing.T) {
 
 	// Uzlaştırma ilk dosyanın ödemesini gösterir; "evet" denince kopyanın geçmişine yazılır.
 	cli(t, "evet\n", "pending", "-reconcile", "-wallet", second, "-node", n.url()).want(t, exitOK, "Geçmişe aktarılacak işlemler: 1",
-		"alıcı "+to+", tutar 7.00000000 KUANT", "Cüzdanın sayacı: 1 yerine 2 olacak.", "Geçmiş güncellendi. Cüzdanın sayacı: sıradaki nonce 2.")
+		"alıcı "+to+", tutar 7.00000000 KUANTBTC", "Cüzdanın sayacı: 1 yerine 2 olacak.", "Geçmiş güncellendi. Cüzdanın sayacı: sıradaki nonce 2.")
 	// Kopya artık o ödemeyi bilir: aynı komut ikinci bir ödeme olurdu, reddedilir.
 	refused := run(second, "send", pay...).want(t, exitConflict, "DİKKAT: bu alıcıya bu tutarda bir ödeme daha önce yapıldı",
 		"Bu ödemeyi bu cüzdan dosyası imzalamadı (uzlaştırmayla öğrenildi)", "-repeat-of ")
@@ -1087,7 +1087,7 @@ func TestPendingNonceMoved(t *testing.T) {
 	// İlk dosyanın işlemi zincirde yok ama nonce'u harcanmış.
 	for _, args := range [][]string{{"info"}, {"pending"}, {"pending", "-close"}} {
 		cli(t, "", append(args, "-wallet", path, "-node", n.url())...).want(t, exitError, "sıradaki nonce'u bu işlemi geçmiş",
-			"tutar 1.00000000 KUANT, nonce 1), düğümün bildirdiği sıradaki nonce 2", pendingPath, "Kayıt dosyasını elle silmeyin")
+			"tutar 1.00000000 KUANTBTC, nonce 1), düğümün bildirdiği sıradaki nonce 2", pendingPath, "Kayıt dosyasını elle silmeyin")
 	}
 	pay(path).want(t, exitError, "sıradaki nonce'u bu işlemi geçmiş")
 	if !fileExists(t, pendingPath) || n.pooled() != 0 || n.balance(to) != core.Coin || fileExists(t, wallet.HistoryPath(path)) {

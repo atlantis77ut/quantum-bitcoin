@@ -313,7 +313,7 @@ func TestSendID(t *testing.T) {
 		w.send(n, to, "7", "-id", id).want(t, exitConfirmed, "Yeni işlem imzalanmadı: istek kimliği "+id+" ile ödeme zaten yapıldı. İşlem "+sent+
 			", 5 yüksekliğindeki blokta, 1 onay.").unsigned(t)
 		w.pending(n, "-id", id).want(t, exitConfirmed, "İstek kimliği "+id+": ÖDENDİ. İşlem "+sent+", 5 yüksekliğindeki blokta, 1 onay.",
-			"Alıcı: "+to, "Tutar: 7.00000000 KUANT")
+			"Alıcı: "+to, "Tutar: 7.00000000 KUANTBTC")
 	}
 	// Aynı kimlik başka tutarla ya da başka alıcıyla: 7. -repeat-of bunu aşmaz.
 	w.send(n, to, "8", "-id", id).want(t, exitConflict, reused+":", sent, "başka bir ödeme için başka bir kimlik verin").unsigned(t)
@@ -705,8 +705,8 @@ func TestReconcileCommand(t *testing.T) {
 	for _, answer := range []string{"hayır\n", "", "e\n", "yinele\n"} {
 		r := c.reconcile(n, answer).want(t, exitError, "Uzlaştırma: düğümün ucu 6, düğümün bildirdiği sıradaki nonce 3, cüzdanın sayacı 1.",
 			"Geçmişe aktarılacak işlemler: 2.", "imzaları doğrulandı", "  nonce 1: "+first, "  nonce 2: "+second,
-			"alıcı "+to+", tutar 7.00000000 KUANT, ücret 0.00001000 KUANT, 5 yüksekliğindeki blokta",
-			"alıcı "+to+", tutar 2.00000000 KUANT, ücret 0.00001000 KUANT, 6 yüksekliğindeki blokta",
+			"alıcı "+to+", tutar 7.00000000 KUANTBTC, ücret 0.00001000 KUANTBTC, 5 yüksekliğindeki blokta",
+			"alıcı "+to+", tutar 2.00000000 KUANTBTC, ücret 0.00001000 KUANTBTC, 6 yüksekliğindeki blokta",
 			"Cüzdanın sayacı: 1 yerine 3 olacak.", "Vazgeçildi; hiçbir şey değişmedi.")
 		// Onaylanacak plan, sorunun yazıldığı yere (standart hata) yazılır: standart çıktısı dosyaya
 		// yönlendirilmiş komutta kullanıcı neyi onayladığını görür.
@@ -1059,7 +1059,7 @@ func TestReorgSwapsPayment(t *testing.T) {
 
 	// Bu dosyanın ödemesi cüzdanın düğümünde onaylanır ve kaydı kapatılır.
 	lost := w.pay(n, elsewhere, "3", miner, "-id", "fatura-s")
-	// Kopya aynı nonce ile öteki kolda ödeme yapar: alıcıya 4 KUANT.
+	// Kopya aynı nonce ile öteki kolda ödeme yapar: alıcıya 4 KUANTBTC.
 	theirs := txidOf(t, c.send(other, to, "4").want(t, exitOK, "Nonce 1;"))
 	other.mine(1, miner)
 	// Bu dosyanın sonraki ödemesi (aynı alıcıya aynı tutar, kendi istek kimliğiyle) iki kola da ulaşır
@@ -1475,7 +1475,7 @@ func paidLine(txid string, nonce int, to, amount, id string, height int) string 
 	if id != "" {
 		id = ", istek kimliği " + id
 	}
-	return fmt.Sprintf("%s (nonce %d, alıcı %s, tutar %s KUANT%s): ONAYLANDI (%d yüksekliğindeki blokta)", txid, nonce, to, amount, id, height)
+	return fmt.Sprintf("%s (nonce %d, alıcı %s, tutar %s KUANTBTC%s): ONAYLANDI (%d yüksekliğindeki blokta)", txid, nonce, to, amount, id, height)
 }
 
 const (
@@ -1543,13 +1543,13 @@ func TestReview(t *testing.T) {
 	// Negatif ve int64'e sığmayan tutar okunmaz; sığan en büyük tutar okunur (öyle bir ödeme yoktur).
 	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "-3").want(t, exitUsage, "örnek: 12.5")
 	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "92233720368.54775808").want(t, exitUsage, "çok büyük")
-	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "92233720368.54775807").want(t, exitOK, "92233720368.54775807 KUANT tutarında",
+	cli(t, "", "review", "-wallet", w.path, "-to", to, "-amount", "92233720368.54775807").want(t, exitOK, "92233720368.54775807 KUANTBTC tutarında",
 		"gözden geçirilmemiş ödeme yok.")
 	cli(t, "", "review", "-wallet", w.path, "-to", to[:len(to)-1], "-amount", "3").want(t, exitError, "alıcı adresi geçerli değil")
 	cli(t, "", "review", "-wallet", w.path, "-to", addressOn(t, "testnet", to), "-amount", "3").want(t, exitError, "alıcı adresi geçerli değil")
 	cli(t, "", "review", "-wallet", filepath.Join(t.TempDir(), "yok.json"), "-to", to, "-amount", "3").want(t, exitError)
 	// Geçmişi olmayan cüzdanda gözden geçirilecek ödeme yoktur: soru sorulmaz, dosya oluşturulmaz.
-	if r := review("incelendi\n").want(t, exitOK, to+" adresine 3.00000000 KUANT tutarında, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödeme yok.").
+	if r := review("incelendi\n").want(t, exitOK, to+" adresine 3.00000000 KUANTBTC tutarında, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödeme yok.").
 		lacks(t, reviewPrompt, "İşaretlendi"); r.err != "" || fileExists(t, historyPath) {
 		t.Fatalf("geçmişi olmayan cüzdanda review:\n%v", r)
 	}
@@ -1588,7 +1588,7 @@ func TestReview(t *testing.T) {
 	// yazıldığı yere yazar; "incelendi" dışındaki yanıtla hiçbir şey yazılmaz.
 	before := w.records()
 	for _, answer := range []string{"evet\n", "\n", "", "yinele\n", "incelendi evet\n"} {
-		r := review(answer).want(t, exitError, to+" adresine 3.00000000 KUANT tutarında, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödemeler: 1.\n"+line(plain, 1, "", 5),
+		r := review(answer).want(t, exitError, to+" adresine 3.00000000 KUANTBTC tutarında, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödemeler: 1.\n"+line(plain, 1, "", 5),
 			"İşaretlenirse bu alıcıya bu tutardaki istek kimlikli istekler (send -id) yukarıdaki ödemeler yüzünden durdurulmaz ve sorulmadan imzalanır.",
 			"önce o isteği betiğin kendi kaydında kapatın: yoksa o istek ikinci kez ödenir.", reviewPrompt, "Vazgeçildi; hiçbir şey değişmedi.").
 			lacks(t, tagged, third, "İşaretlendi", "denemeleri sonuçsuz kalmış", "Uzlaştırmayla öğrenilen", "imzalamadı", "Daha önce gözden geçirildi",
@@ -1885,7 +1885,7 @@ func TestReviewLateTagged(t *testing.T) {
 	}
 
 	firstLine := "  " + paidLine(first, 1, to, "1.00000000", "", 5) + "\n"
-	lateLine := late + " (nonce 2, alıcı " + to + ", tutar 1.00000000 KUANT, istek kimliği " + id + "): SÜRESİ DOLDU (ödeme yapılmadı)"
+	lateLine := late + " (nonce 2, alıcı " + to + ", tutar 1.00000000 KUANTBTC, istek kimliği " + id + "): SÜRESİ DOLDU (ödeme yapılmadı)"
 	const lateAt6 = "  Geçmişte bu işlem için ödeme yapılmadı yazıyor, ama düğüm onu 6 yüksekliğindeki blokta gösteriyor: işlem sonradan onaylanmış.\n"
 	// İşlemin onaylandığı zinciri gösteren düğümle: başka kimlikli istek, gözden geçirilmemiş kimliksiz
 	// ödeme yüzünden durur; yapılmış son ödeme (sonradan onaylanan işlem) ayrıca yazılır.

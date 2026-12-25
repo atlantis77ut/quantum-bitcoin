@@ -2,7 +2,7 @@ package core
 
 // Uzlaşma (consensus) parametreleri. Değiştirmeden önce kullanıcıya sorulmalı.
 const (
-	Coin           int64 = 100_000_000     // 1 KUANT = 10^8 taban birim; tüm tutarlar taban birim cinsindendir
+	Coin           int64 = 100_000_000     // 1 KUANTBTC = 10^8 taban birim; tüm tutarlar taban birim cinsindendir
 	CoinbaseSender       = "SYSTEM_REWARD" // Ödül işlemlerinin göndereni
 	MaxTxPerBlock        = 250             // Coinbase hariç blok başına en fazla işlem (bayt bütçesi, aşağıda)
 	MaxFutureDrift       = 5 * 60          // Saniye (FTL): blok zamanı yerel saatten en fazla bu kadar ileride olabilir

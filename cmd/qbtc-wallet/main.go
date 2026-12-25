@@ -690,8 +690,8 @@ func (a *app) cmdInfo(args []string) (int, error) {
 		return exitError, err
 	}
 	fmt.Fprintf(a.out, "Ağ: %s\nAdres: %s\nDüğüm: %s (uç %d)\n", h.Network, h.Address, printable(*nf.url), bal.TipHeight)
-	fmt.Fprintf(a.out, "Onaylı bakiye: %s KUANT\nOlgunlaşmamış kazım ödülü: %s KUANT\n", core.FormatAmount(bal.Confirmed), core.FormatAmount(bal.Immature))
-	fmt.Fprintf(a.out, "Havuzda bekleyen: giden %s KUANT, gelen %s KUANT\nHarcanabilir: %s KUANT\n",
+	fmt.Fprintf(a.out, "Onaylı bakiye: %s KUANTBTC\nOlgunlaşmamış kazım ödülü: %s KUANTBTC\n", core.FormatAmount(bal.Confirmed), core.FormatAmount(bal.Immature))
+	fmt.Fprintf(a.out, "Havuzda bekleyen: giden %s KUANTBTC, gelen %s KUANTBTC\nHarcanabilir: %s KUANTBTC\n",
 		core.FormatAmount(bal.PendingOutgoing), core.FormatAmount(bal.PendingIncoming), core.FormatAmount(*bal.Spendable))
 	fmt.Fprintln(a.out, "Bu değerler düğümün bildirdiğidir; cüzdan bunları kendisi doğrulamaz.")
 	// info yalnızca okur: kilit almaz, kayıt açmaz ve işlem yeniden göndermez.
@@ -758,7 +758,7 @@ func recordLine(r *wallet.Record, p *core.Params) string {
 	if r.RequestID != "" {
 		id = ", istek kimliği " + r.RequestID
 	}
-	return fmt.Sprintf("%s (nonce %d, alıcı %s, tutar %s KUANT%s): %s", r.TxID, r.Nonce, wallet.AddressText(p.Name, r.Receiver),
+	return fmt.Sprintf("%s (nonce %d, alıcı %s, tutar %s KUANTBTC%s): %s", r.TxID, r.Nonce, wallet.AddressText(p.Name, r.Receiver),
 		core.FormatAmount(r.Amount), id, outcomeText(r))
 }
 
@@ -854,7 +854,7 @@ func roughly(blocks int64, p *core.Params) string {
 // printPending bekleyen işlemi ve düğüme göre durumunu yazar.
 func (a *app) printPending(r *wallet.PendingReport, p *core.Params) {
 	tx := &r.Pending.Tx
-	fmt.Fprintf(a.out, "Cüzdanın son işlemi: %s\n  Alıcı: %s\n  Tutar: %s KUANT, ücret: %s KUANT, nonce: %d\n  İmzalandı: %s, son geçerli yükseklik: %d\n",
+	fmt.Fprintf(a.out, "Cüzdanın son işlemi: %s\n  Alıcı: %s\n  Tutar: %s KUANTBTC, ücret: %s KUANTBTC, nonce: %d\n  İmzalandı: %s, son geçerli yükseklik: %d\n",
 		r.Pending.TxID, wallet.AddressText(p.Name, tx.Receiver), core.FormatAmount(tx.Amount), core.FormatAmount(tx.Fee), tx.Nonce,
 		r.Pending.Created.UTC().Format("2006-01-02 15:04 MST"), tx.ExpiryHeight)
 	if r.Pending.RequestID != "" {
@@ -1046,7 +1046,7 @@ func (a *app) requestResult(c *wallet.Client, hist *wallet.History, h wallet.Hea
 		fmt.Fprintf(a.out, "İstek kimliği %s: bu cüzdan dosyası bu kimlikle işlem imzalamadı (açık ya da kapatılmış kayıt yok).\n", id)
 		return exitOK, nil
 	case wallet.RequestPaid:
-		fmt.Fprintf(a.out, "İstek kimliği %s: ÖDENDİ. İşlem %s, %d yüksekliğindeki blokta, %d onay.\n  Alıcı: %s\n  Tutar: %s KUANT\n", id, rr.Paid.TxID,
+		fmt.Fprintf(a.out, "İstek kimliği %s: ÖDENDİ. İşlem %s, %d yüksekliğindeki blokta, %d onay.\n  Alıcı: %s\n  Tutar: %s KUANTBTC\n", id, rr.Paid.TxID,
 			rr.Height, rr.Confirmations, wallet.AddressText(p.Name, rr.Paid.Receiver), core.FormatAmount(rr.Paid.Amount))
 		if rr.Paid.Outcome != wallet.OutcomeConfirmed {
 			fmt.Fprintf(a.out, "Not: geçmişte bu işlem için ödeme yapılmadı yazıyor (işlem sonradan onaylanmış). Geçmişi düzeltmek için: "+
@@ -1220,7 +1220,7 @@ func printPlan(out io.Writer, plan *wallet.ReconcilePlan, p *core.Params) {
 			"imzaları doğrulandı (cüzdanın anahtarıyla imzalanmışlar), zincirde oldukları düğümün sözüdür.\n", len(plan.Imports))
 		for i := range plan.Imports {
 			r := &plan.Imports[i]
-			fmt.Fprintf(out, "  nonce %d: %s\n    alıcı %s, tutar %s KUANT, ücret %s KUANT, %d yüksekliğindeki blokta\n", r.Nonce, r.TxID,
+			fmt.Fprintf(out, "  nonce %d: %s\n    alıcı %s, tutar %s KUANTBTC, ücret %s KUANTBTC, %d yüksekliğindeki blokta\n", r.Nonce, r.TxID,
 				wallet.AddressText(p.Name, r.Receiver), core.FormatAmount(r.Amount), core.FormatAmount(r.Fee), r.Height)
 		}
 	}
@@ -1233,7 +1233,7 @@ func printPlan(out io.Writer, plan *wallet.ReconcilePlan, p *core.Params) {
 	}
 	if plan.Close != nil {
 		tx := &plan.Close.Tx
-		fmt.Fprintf(out, "Kapatılacak açık kayıt: %s (nonce %d, alıcı %s, tutar %s KUANT).\n  Sonuç: ÇAKIŞTI. Bu işlem onaylanmadı ve artık "+
+		fmt.Fprintf(out, "Kapatılacak açık kayıt: %s (nonce %d, alıcı %s, tutar %s KUANTBTC).\n  Sonuç: ÇAKIŞTI. Bu işlem onaylanmadı ve artık "+
 			"onaylanamaz; nonce'unu %s işlemi harcadı.\n", plan.Close.TxID, tx.Nonce, wallet.AddressText(p.Name, tx.Receiver),
 			core.FormatAmount(tx.Amount), plan.CloseWith)
 	}
@@ -1278,7 +1278,7 @@ func (a *app) cmdReview(args []string) (int, error) {
 	fs := a.flags("review")
 	path := fs.String("wallet", "", "cüzdan dosyası")
 	to := fs.String("to", "", "ödemelerin alıcısı (cüzdanın ağının adresi: testnet tkuant1..., regtest rkuant1...)")
-	amountText := fs.String("amount", "", "ödemelerin tutarı, KUANT (örnek: 12.5)")
+	amountText := fs.String("amount", "", "ödemelerin tutarı, KUANTBTC (örnek: 12.5)")
 	if err := parse(fs, args); err != nil {
 		return exitUsage, err
 	}
@@ -1325,7 +1325,7 @@ func (a *app) cmdReview(args []string) (int, error) {
 	if len(fresh) > 0 {
 		list = a.err
 	}
-	who := fmt.Sprintf("%s adresine %s KUANT tutarında", wallet.AddressText(p.Name, account), core.FormatAmount(amount))
+	who := fmt.Sprintf("%s adresine %s KUANTBTC tutarında", wallet.AddressText(p.Name, account), core.FormatAmount(amount))
 	if len(fresh) > 0 {
 		fmt.Fprintf(list, "%s, istek kimliği verilmeden yapılmış ve gözden geçirilmemiş ödemeler: %d.\n", who, len(fresh))
 		printPayments(list, fresh, p)
@@ -1415,8 +1415,8 @@ func (a *app) cmdSend(args []string) (int, error) {
 	nf := addNodeFlags(fs)
 	passFile := fs.String("password-file", "", "parolanın okunacağı dosya (betikler için)")
 	to := fs.String("to", "", "alıcı adresi (cüzdanın ağının adresi: testnet tkuant1..., regtest rkuant1...)")
-	amountText := fs.String("amount", "", "tutar, KUANT (örnek: 12.5)")
-	feeText := fs.String("fee", "", "işlem ücreti, KUANT (verilmezse en az ücret)")
+	amountText := fs.String("amount", "", "tutar, KUANTBTC (örnek: 12.5)")
+	feeText := fs.String("fee", "", "işlem ücreti, KUANTBTC (verilmezse en az ücret)")
 	lifetime := fs.Int64("lifetime", 0, "işlemin geçerli kalacağı blok sayısı (verilmezse ağın varsayılanı, yaklaşık 1 gün)")
 	yes := fs.Bool("yes", false, "özeti sormadan onayla (betikler için)")
 	id := fs.String("id", "", "isteğin kimliği (betikler için): aynı kimlikle ikinci bir ödeme imzalanmaz, ödenmişse komut 4 ile biter")
@@ -1824,7 +1824,7 @@ func printQuote(w io.Writer, h wallet.Header, q *wallet.Quote, p *core.Params) {
 	tx := &q.Tx
 	receiver := wallet.AddressText(h.Network, tx.Receiver)
 	fmt.Fprintf(w, "Gönderim özeti (%s ağı)\n  Gönderen: %s\n  Alıcı:    %s\n            %s\n", h.Network, h.Address, receiver, groupAddress(receiver))
-	fmt.Fprintf(w, "  Tutar:    %s KUANT\n  Ücret:    %s KUANT\n  Toplam:   %s KUANT (gönderimden sonra harcanabilir: %s KUANT)\n",
+	fmt.Fprintf(w, "  Tutar:    %s KUANTBTC\n  Ücret:    %s KUANTBTC\n  Toplam:   %s KUANTBTC (gönderimden sonra harcanabilir: %s KUANTBTC)\n",
 		core.FormatAmount(tx.Amount), core.FormatAmount(tx.Fee), core.FormatAmount(tx.Amount+tx.Fee), core.FormatAmount(q.Remaining))
 	fmt.Fprintf(w, "  Nonce %d; %d yüksekliğine kadar geçerli (düğümün ucu %d)\n", tx.Nonce, tx.ExpiryHeight, q.TipHeight)
 	if q.RequestID != "" {
@@ -1833,7 +1833,7 @@ func printQuote(w io.Writer, h wallet.Header, q *wallet.Quote, p *core.Params) {
 	fmt.Fprintf(w, "İşlem onaylanmazsa cüzdan %s boyunca yeni işlem imzalamaz (-lifetime ile kısaltılır, en az %d blok).\n",
 		roughly(tx.ExpiryHeight+wallet.ExpiryDepth+1-q.TipHeight, p), wallet.MinTxLifetime())
 	if wallet.UnusualFee(tx.Fee) {
-		fmt.Fprintf(w, "DİKKAT: ücret olağan en az ücretin (%s KUANT) çok üstünde.\n", core.FormatAmount(core.MempoolMinFee))
+		fmt.Fprintf(w, "DİKKAT: ücret olağan en az ücretin (%s KUANTBTC) çok üstünde.\n", core.FormatAmount(core.MempoolMinFee))
 	}
 	fmt.Fprintln(w, "Adresin yazım denetimi tuttu: yazımı bozuk ya da başka ağa ait bir adres reddedilirdi. Denetim, doğru yazılmış ama "+
 		"başka birine ait adresi yakalamaz (yanlış kopyalanan adres, panodaki adresi değiştiren zararlı yazılım): alıcı adresini kaynağıyla karşılaştırın.")

@@ -54,8 +54,8 @@ type Params struct {
 	PowTableSize   uint32
 }
 
-// 60 sn blok süresi için emisyon (kullanıcı kararı, 2026-11-08): 5 KUANT ilk ödül,
-// 2.100.000 blokta (~4 yıl) bir yarılanma, 0,1 KUANT kuyruk, 20.000 blokluk başlangıç
+// 60 sn blok süresi için emisyon (kullanıcı kararı, 2026-11-08): 5 KUANTBTC ilk ödül,
+// 2.100.000 blokta (~4 yıl) bir yarılanma, 0,1 KUANTBTC kuyruk, 20.000 blokluk başlangıç
 // rampası. Başka bir blok süresinde ödüller süreyle orantılı, aralıklar ters orantılı
 // ölçeklenir; böylece zamana göre emisyon eğrisi aynı kalır. Blok süresi zincir ortasında
 // değiştirilmez: lansmandan önce ölçülüp dondurulur.
@@ -290,7 +290,7 @@ var (
 	})
 
 	// RegtestParams: yerel geliştirme ve testler için en kolay hedef (powLimit'e yakın).
-	// Yalnızca testler içindir: ilk ödül 50 KUANT (mevcut tutar testleri bu ölçekte yazılı),
+	// Yalnızca testler içindir: ilk ödül 50 KUANTBTC (mevcut tutar testleri bu ölçekte yazılı),
 	// yarılanma 150 blokta bir ve rampa yok; testler dönem ve kuyruk geçişlerini (1350.
 	// blok) kısa zincirde görebilsin. Coinbase olgunluğu 3 blok: testler sınırı ve olgunluğu
 	// aşan reorg'ları kısa zincirde sınayabilsin. Hedef sabittir (NoRetarget); ASERT testleri

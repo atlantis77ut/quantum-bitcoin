@@ -156,20 +156,20 @@ func Prepare(c *Client, h Header, p *core.Params, req SendRequest, nonce uint64,
 	fee := req.Fee
 	switch {
 	case fee == FeeAuto && UnusualFee(minFee):
-		return nil, fmt.Errorf("%w: %s KUANT; ödemek istiyorsanız ücreti -fee ile açıkça verin", ErrFeeQuote, core.FormatAmount(minFee))
+		return nil, fmt.Errorf("%w: %s KUANTBTC; ödemek istiyorsanız ücreti -fee ile açıkça verin", ErrFeeQuote, core.FormatAmount(minFee))
 	case fee == FeeAuto:
 		fee = minFee
 	case fee < 0:
 		return nil, fmt.Errorf("%w: ücret negatif olamaz", ErrBadRequest)
 	case fee < minFee:
-		return nil, fmt.Errorf("%w: ücret %s KUANT, en az ücret %s KUANT", ErrBadRequest, core.FormatAmount(fee), core.FormatAmount(minFee))
+		return nil, fmt.Errorf("%w: ücret %s KUANTBTC, en az ücret %s KUANTBTC", ErrBadRequest, core.FormatAmount(fee), core.FormatAmount(minFee))
 	}
 	if req.Amount > math.MaxInt64-fee {
 		return nil, fmt.Errorf("%w: tutar ile ücretin toplamı çok büyük", ErrBadRequest)
 	}
 	total := req.Amount + fee
 	if total > *bal.Spendable {
-		return nil, fmt.Errorf("%w: gereken %s KUANT (tutar + ücret), harcanabilir %s KUANT", ErrInsufficient,
+		return nil, fmt.Errorf("%w: gereken %s KUANTBTC (tutar + ücret), harcanabilir %s KUANTBTC", ErrInsufficient,
 			core.FormatAmount(total), core.FormatAmount(*bal.Spendable))
 	}
 
@@ -224,7 +224,7 @@ func PoolBusy(b Balance) error {
 	if b.PendingOutgoing == 0 {
 		return nil
 	}
-	return fmt.Errorf("%w (%s KUANT) ve bu cüzdan dosyasında açık kaydı yok: cüzdanın başka bir kopyası göndermiş ya da kaydı "+
+	return fmt.Errorf("%w (%s KUANTBTC) ve bu cüzdan dosyasında açık kaydı yok: cüzdanın başka bir kopyası göndermiş ya da kaydı "+
 		"kapanmış bir işlem havuza dönmüş olmalı. O işlem onaylanana ya da havuzdan düşene kadar bu dosyadan yeni işlem imzalanmaz. "+
 		"Bu dosya o işlemin sonucunu izlemez: yapmak istediğiniz ödeme oysa, alıcıya ulaşıp ulaşmadığına bakmadan yeniden göndermeyin",
 		ErrPoolBusy, core.FormatAmount(b.PendingOutgoing))
@@ -309,11 +309,11 @@ func recheck(c *Client, hist *History, addr address.Address, q *Quote) error {
 			ErrQuoteStale, q.Tx.ExpiryHeight, pol.MinExpiryHeight, pol.MaxExpiryHeight)
 	}
 	if minFee := max(pol.MinFee, core.MempoolMinFee); q.Tx.Fee < minFee {
-		return fmt.Errorf("%w: ücret %s KUANT, düğümün istediği en az ücret artık %s KUANT; komutu yeniden verin", ErrQuoteStale,
+		return fmt.Errorf("%w: ücret %s KUANTBTC, düğümün istediği en az ücret artık %s KUANTBTC; komutu yeniden verin", ErrQuoteStale,
 			core.FormatAmount(q.Tx.Fee), core.FormatAmount(minFee))
 	}
 	if q.Tx.Amount > math.MaxInt64-q.Tx.Fee || q.Tx.Amount+q.Tx.Fee > *bal.Spendable {
-		return fmt.Errorf("%w: özet gösterildikten sonra bakiye değişti; harcanabilir %s KUANT", ErrInsufficient, core.FormatAmount(*bal.Spendable))
+		return fmt.Errorf("%w: özet gösterildikten sonra bakiye değişti; harcanabilir %s KUANTBTC", ErrInsufficient, core.FormatAmount(*bal.Spendable))
 	}
 	return nil
 }
@@ -388,7 +388,7 @@ func ResolvePending(c *Client, pendingPath string, hist *History, h Header, p *c
 		r.State, r.Height, r.Confirmations = PendingConfirmed, st.Height, st.Confirmations
 	case pol.TipHeight-ExpiryDepth > pend.Tx.ExpiryHeight:
 		if pol.NextNonce > pend.Tx.Nonce {
-			return nil, fmt.Errorf("%w: işlem %s (alıcı %s, tutar %s KUANT, nonce %d), düğümün bildirdiği sıradaki nonce %d; kayıt yerinde bırakıldı (%s)",
+			return nil, fmt.Errorf("%w: işlem %s (alıcı %s, tutar %s KUANTBTC, nonce %d), düğümün bildirdiği sıradaki nonce %d; kayıt yerinde bırakıldı (%s)",
 				ErrNonceMoved, pend.TxID, AddressText(p.Name, pend.Tx.Receiver), core.FormatAmount(pend.Tx.Amount), pend.Tx.Nonce, pol.NextNonce, pendingPath)
 		}
 		r.State = PendingExpired
