@@ -666,6 +666,7 @@ func TestSubmitBlockCheckOrder(t *testing.T) {
 		{"yanlış yükseklik", func(b *Block) { b.Index = 5; regrind(b) }, ErrBadIndex},
 		{"negatif yükseklik, iş ispatı yok", func(b *Block) { b.Index = -1; withoutPoW(t, b) }, ErrBadIndex},
 		{"zaman medyanın gerisinde", func(b *Block) { b.Timestamp = g.Timestamp; regrind(b) }, ErrTimestampOld},
+		{"zaman FTL'in ötesinde, iş ispatı yok", func(b *Block) { b.Timestamp += MaxFutureDrift + 1000; withoutPoW(t, b) }, ErrTimestampFuture},
 		{"gövde boş", func(b *Block) { b.Transactions = nil }, ErrBadCoinbase},
 		{"gövde başlığa bağlı değil", func(b *Block) { b.Transactions = []Transaction{inflated} }, ErrBadMerkleRoot},
 	} {

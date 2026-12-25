@@ -25,10 +25,21 @@ const (
 // minWorkWait düğüm senkronize değilken kazımın yeniden denenme aralığıdır (testler değiştirir).
 var minWorkWait = 5 * time.Second
 
+// Kazılacak bloğun en erken damgası yerel saatin FTL'den fazla ilerisindeyken (core.ErrMinerTimeAhead)
+// kazım timeAheadWait aralığıyla yeniden denenir. Uyarı duruma göre değil süreye göre seyreltilir:
+// regtest sınırda bir saniye bekler, birkaç blok kazar ve yeniden bekler; her bekleyişte
+// uyarılsaydı günlük taşardı.
+const (
+	timeAheadWait      = time.Second
+	timeAheadWarnEvery = 10 * time.Minute
+)
+
 // Miner düğümün kazım döngüsüdür. Kazım zincir kilidi tutulmadan yapılır (core.Mine); uç
 // değişirse şablon yenilenir. Düğüm senkronize değilken (en az zincir işinin altında) ya da
 // bildiği daha çok işli zincirin kazım duraklatma eşiği kadar gerisinde kalıp ona geçemezken
-// (core/behind.go) kazılmaz; operatör bu duraklamayı -mine-while-behind ile kapatabilir. Kazılan blok eşlere yayılır ve bir süre sonra eşlerde aranır:
+// (core/behind.go) kazılmaz; operatör bu duraklamayı -mine-while-behind ile kapatabilir. Düğümün
+// kendi reddedeceği kadar ileri bir damga gerekiyorsa da kazılmaz (core.ErrMinerTimeAhead). Kazılan
+// blok eşlere yayılır ve bir süre sonra eşlerde aranır:
 // hiçbir eş bloğu saklamamışsa madenci uyarılır (saat, ağ/genesis ayarı ya da bağlantı sorunu).
 type Miner struct {
 	ps      *P2PServer
@@ -57,6 +68,16 @@ func NewMiner(ps *P2PServer, address string) (*Miner, error) {
 func (m *Miner) Run(stop <-chan struct{}) {
 	bc := m.ps.Blockchain
 	waiting, paused, overridden := false, false, false
+	var timeWarned time.Time
+	// waitTime damga yerel saate göre çok ileriyken bekler; stop kapandıysa false döner.
+	waitTime := func(err error) bool {
+		if timeWarned.IsZero() || time.Since(timeWarned) >= timeAheadWarnEvery {
+			m.log.Warn("son blokların medyan zamanı yerel saatin çok ilerisinde; saat yetişene ya da uç değişene kadar kazılmıyor (saatinizi NTP ile doğrulayın; regtest'te hızlı kazımda olağandır)",
+				"err", err)
+			timeWarned = time.Now()
+		}
+		return sleep(stop, timeAheadWait)
+	}
 	for {
 		select {
 		case <-stop:
@@ -112,6 +133,12 @@ func (m *Miner) Run(stop <-chan struct{}) {
 			txs = nil
 		}
 		t, err := bc.NewTemplate(txs, m.address)
+		if errors.Is(err, core.ErrMinerTimeAhead) {
+			if !waitTime(err) {
+				return
+			}
+			continue
+		}
 		if err != nil {
 			m.log.Error("kazım şablonu kurulamadı", "err", err)
 			if !sleep(stop, time.Second) {
@@ -127,6 +154,11 @@ func (m *Miner) Run(stop <-chan struct{}) {
 			continue // uç değişti: yeni şablon
 		case errors.Is(err, core.ErrMiningPaused):
 			continue // döngü başındaki duraklama beklemesine
+		case errors.Is(err, core.ErrMinerTimeAhead): // kazım sürerken saat geri alındı
+			if !waitTime(err) {
+				return
+			}
+			continue
 		case err != nil:
 			m.log.Error("kazım başarısız", "err", err)
 			if !sleep(stop, time.Second) {
@@ -136,7 +168,7 @@ func (m *Miner) Run(stop <-chan struct{}) {
 		}
 		if err := bc.SubmitBlock(b); err != nil {
 			if !errors.Is(err, core.ErrStaleTemplate) {
-				// Ör. regtest'te damgalar medyan+1 ile FTL'ye dayandı: boş döngüde log taşmasın.
+				// Ör. disk hatası ya da kazım ile teslim arasında geri alınan saat: boş döngüde log taşmasın.
 				m.log.Warn("kazılan blok zincire eklenemedi", "index", b.Index, "hash", b.Hash, "err", err)
 				if !sleep(stop, time.Second) {
 					return
