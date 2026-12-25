@@ -72,7 +72,7 @@ python3 -I scripts/cuzdan_vektor.py
 python3 -I scripts/adres_vektor_test.py
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, düğüm ve cüzdan ikililerinin regtest'te birlikte uçtan uca sınaması (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
 
 ## Depo düzeni
 

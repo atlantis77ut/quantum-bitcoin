@@ -264,6 +264,17 @@ jobs:
           cmp "$d/a.json" "$d/a.once"
           rm -r "$d"
 
+      - name: Düğüm ve cüzdan ikilileri uçtan uca (regtest, gerçek TCP; kimlikli ve kimliksiz ödeme, yineleme, gözden geçirme, sahte terminalde onay ve parola)
+        run: |
+          export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
+          go build -o /tmp/qbtc-uctan-uca .
+          go build -o /tmp/qbtc-wallet-uctan-uca ./cmd/qbtc-wallet
+          # Betik düğümü regtest'te yalnızca 127.0.0.1'de açar, bir sınama cüzdanının adresine kazdırır ve
+          # cüzdan ikilisini ona karşı koşar; komutların çıkış kodlarını ve alıcının zincirdeki bakiyesini
+          # denetler. Düğümü kendisi durdurur ve geçici dizinini siler. Cüzdanların parolaları her koşuda
+          # rastgele üretilir ve çıktıda gizlenir, yedek kodları hiç okunmaz: günlüğe sır yazılmaz.
+          python3 -I scripts/uctan_uca.py /tmp/qbtc-uctan-uca /tmp/qbtc-wallet-uctan-uca
+
       - name: OpenCL (pocl, CPU üzerinde)
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ocl-icd-opencl-dev opencl-headers pocl-opencl-icd clinfo
