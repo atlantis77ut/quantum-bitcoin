@@ -12,6 +12,13 @@ kodları": betik arayüzü) ve alıcının zincirdeki bakiyesidir:
     terminal olmayan bir girdiden (borudan) gelirse işaretlemez, sahte terminalde (pty) yazılınca işaretler
   - etkileşimli gönderim: "evet", "yinele" ve parola sahte terminalden, istemleri göründükçe yazılır;
     parola, istemi terminalin yankısını kapatmadan yazılmaz ve çıktıda görünmemelidir
+  - ödeme bağlantısı (deneysel; docs/CUZDAN.md "Ödeme bağlantısı"): alıcı bağlantıyı address -uri ile yazdırır;
+    betik onu beklediği alıcı ve tutarla, standart girdiden öder (send -yes -to -amount -uri -), beklenen
+    tutarı tutmayan ya da ardından başka girdi gelen bağlantı 2 ile durur ve hiçbir şey imzalanmaz;
+    etkileşimli gönderimde bağlantı sahte terminale yapıştırılır ve onay "evet" ile değil, istemin o an
+    gösterdiği kodla verilir (yinelemede "yinele" ve kod); bağlantıyla birlikte ikinci bir satır
+    yapıştırılırsa (çok satırlı metin) komut bağlantıyı okunmuş saymaz ve 2 ile durur; onay sorusunda
+    basılan Ctrl-C ödemeyi yaptırmaz ve komutu, tuşun olağan sonucuyla, SIGINT ile bitirir
 
 Kapsamadıkları: TLS'li API, testnet, birden çok düğüm, elle yazan bir insan.
 
@@ -55,6 +62,7 @@ import urllib.request
 # Cüzdanın çıkış kodları (cmd/qbtc-wallet/main.go, docs/CUZDAN.md "Çıkış kodları").
 EXIT_OK = 0
 EXIT_ERROR = 1
+EXIT_USAGE = 2
 EXIT_OPEN = 3
 EXIT_CONFIRMED = 4
 EXIT_CONFLICT = 7
@@ -62,6 +70,8 @@ EXIT_CONFLICT = 7
 DECIMALS = 8  # core.AmountDecimals; düğümün /balance yanıtındaki decimals ile karşılaştırılır
 SCRIPTED = ("0.001", 100_000)  # send -yes ile gönderilen tutar: komut satırındaki yazımı ve taban birimi
 TYPED = ("0.002", 200_000)  # sahte terminalden onaylanarak gönderilen tutar
+LINK_SCRIPTED = ("0.004", 400_000)  # ödeme bağlantısıyla, send -yes ile gönderilen tutar
+LINK_TYPED = ("0.003", 300_000)  # ödeme bağlantısıyla, sahte terminalden onay koduyla gönderilen tutar
 # İşlem süresi, blok (send -lifetime). Yavaşlamanın başladığı yükseklikten (~1800) büyük olmalı ki işlem
 # hızlı dönemde eskimesin; ağın en uzun süresinin (10080) epey altında kalmalı ki cüzdanın saatten
 # kestirdiği yükseklik sınırı (wallet.ErrTipAhead), genesis'i yeni kazılmış bir regtest'te de aşılmasın.
@@ -171,7 +181,9 @@ class Scenario:
         """Cüzdan komutunu sahte terminalde koşar ve istemleri göründükçe yanıtlar.
 
         answers sırayla (istem parçası, yanıt, gizli) üçlüleridir; yanıt yalnızca istemi görüldükten sonra
-        yazılır. Gizli yanıt (parola) terminalin yankısı kapanmadan yazılmaz: cüzdan istemi basar, sonra
+        yazılır. İstem parçası derlenmiş bir düzenli ifade (bayt) de olabilir; o zaman yanıt, eşleşmeyle
+        çağrılan bir işlevdir (istemin gösterdiği onay kodunu yazmak için). Gizli yanıt (parola) terminalin
+        yankısı kapanmadan yazılmaz: cüzdan istemi basar, sonra
         parolayı yankısız okur (term.ReadPassword) ve arada yazılan parola ekrana düşerdi. Yankı kapanmazsa
         parola hiç yazılmaz. (çıkış kodu, çıktı, yanıtlanan istem sayısı) döner.
         """
@@ -201,8 +213,13 @@ class Scenario:
                     break
                 out += data
                 fresh += data
-                if answered < len(answers) and answers[answered][0].encode() in fresh:
-                    prompt, answer, secret = answers[answered]
+                if answered == len(answers):
+                    continue
+                prompt, answer, secret = answers[answered]
+                found = prompt.search(fresh) if isinstance(prompt, re.Pattern) else prompt.encode() in fresh
+                if found:
+                    if callable(answer):
+                        answer = answer(found)
                     if secret and not echo_off(fd):
                         raise Failure("%r istemi terminalin yankısını kapatmadı; parola yazılmadı" % prompt,
                                       output=out.decode("utf-8", "replace"))
@@ -224,8 +241,9 @@ class Scenario:
         rc, out, answered = self.wallet_pty(args, answers)
         problems = []
         if answered < len(answers):
-            problems.append("%r istemi gelmedi" % answers[answered][0])
-        if any(secret and answer in out for _, answer, secret in answers):
+            prompt = answers[answered][0]
+            problems.append("%r istemi gelmedi" % (prompt.pattern.decode() if isinstance(prompt, re.Pattern) else prompt))
+        if any(secret and not callable(answer) and answer in out for _, answer, secret in answers):
             problems.append("parola terminalde göründü")
         if rc != want:
             problems.append("çıkış kodu %d" % rc)
@@ -420,11 +438,71 @@ class Scenario:
         self.code("pending (açık kayıt yok: son komut hiçbir şey imzalamadı)", EXIT_OK,
                   ["pending", "-wallet", payer.file, "-node", self.url])
 
-        # Alıcıya dört betik ödemesi ve iki etkileşimli ödeme ulaştı; ücretleri ödeyen karşılar.
-        total = 4 * SCRIPTED[1] + 2 * TYPED[1]
+        # Ödeme bağlantısı (deneysel; docs/CUZDAN.md "Ödeme bağlantısı"). Alıcı bağlantıyı yazdırır: tutarlı
+        # yazımı ve QR koduna konacak yazımı (adres büyük harf); ikisi de standart çıktıda tek satırdır.
+        link_args = ["address", "-wallet", receiver.file, "-uri", "-amount"]
+        rc, out, err = self.wallet(link_args + [LINK_SCRIPTED[0]], stderr=subprocess.PIPE)
+        link = out.strip()
+        self.expect("address -uri -amount bağlantıyı yazıyor (kuantbtc:<adres>?amount=%s)" % LINK_SCRIPTED[0],
+                    rc == EXIT_OK and link == "kuantbtc:%s?amount=%s" % (receiver.address, LINK_SCRIPTED[0]),
+                    "çıkış kodu %d" % rc, out + err)
+        rc, out, err = self.wallet(link_args + [LINK_TYPED[0], "-qr"], stderr=subprocess.PIPE)
+        qr = out.strip()
+        self.expect("address -uri -qr adresi büyük harfle yazıyor",
+                    rc == EXIT_OK and qr == "kuantbtc:%s?amount=%s" % (receiver.address.upper(), LINK_TYPED[0]),
+                    "çıkış kodu %d" % rc, out + err)
+
+        # Betik bağlantıyı beklediği alıcı ve tutarla, standart girdiden öder. Beklenen tutarı tutmayan,
+        # ardından başka girdi gelen ya da -yes verilmeden borudan gelen bağlantı hiçbir şey imzalatmaz.
+        by_link = ["send", "-wallet", payer.file, "-node", self.url, "-lifetime", LIFETIME, "-uri", "-"]
+        expected = by_link + ["-password-file", payer.password_file, "-yes", "-id", "fatura-4", "-to", receiver.address]
+        self.code("send -yes -uri - (beklenen tutar bağlantıdaki değil)", EXIT_USAGE,
+                  expected + ["-amount", LINK_TYPED[0]], piped=link + "\n")
+        self.code("send -yes -uri - (girdide bağlantıdan sonra ikinci satır)", EXIT_USAGE,
+                  expected + ["-amount", LINK_SCRIPTED[0]], piped=link + "\nevet\n")
+        self.code("send -uri - terminalsiz, -yes yok (onay borudan okunmaz)", EXIT_USAGE, by_link,
+                  piped=link + "\nevet\n")
+        self.code("pending -id fatura-4 (reddedilen bağlantılar hiçbir şey imzalamadı)", EXIT_OK,
+                  ["pending", "-wallet", payer.file, "-node", self.url, "-id", "fatura-4"])
+        self.code("send -yes -id fatura-4 -uri - (beklenen alıcı ve tutar bağlantıdakilerle aynı)", EXIT_OK,
+                  expected + ["-amount", LINK_SCRIPTED[0]], piped=link + "\n")
+        self.wait_confirmed(payer, "fatura-4")
+
+        # Etkileşimli gönderim: bağlantı (QR yazımı) sahte terminale yapıştırılır. Onay "evet" ya da kodsuz
+        # "yinele" ile verilemez; istemin o an gösterdiği kod yazılır.
+        paste = ("Ödeme bağlantısı: ", qr, False)
+        code_prompt = re.compile("onay kodunu yazın \\((\\d{4})\\): ".encode())
+        repeat_prompt = re.compile("onay kodunu yazın \\(yinele (\\d{4})\\): ".encode())
+        self.code_pty("etkileşimli send -uri - (onay sorusuna evet: ödeme yapılmaz)", EXIT_ERROR, by_link,
+                      [paste, ("onay kodunu yazın (", "evet", False)])
+        # Bağlantıyla birlikte yapıştırılan ikinci satır onay sorusuna ya da kabuğa kalmaz: terminalden tek
+        # satır beklenir, çok satırlı metinde komut hiçbir şey sormadan durur.
+        self.code_pty("etkileşimli send -uri - (bağlantıyla birlikte ikinci satır yapıştırıldı)", EXIT_USAGE, by_link,
+                      [("Ödeme bağlantısı: ", qr + "\nevet", False)])
+        # Onay sorusunda basılan Ctrl-C: susturulmuş terminalde tuş sinyal üretmez; komut "Vazgeçildi" yazar,
+        # terminali boşaltır ve SIGINT'i kendisi üretir (çıkış durumu sinyaldir, bir çıkış kodu değil).
+        out = self.code_pty("etkileşimli send -uri - (onay sorusunda Ctrl-C: komut SIGINT ile biter)",
+                            -signal.SIGINT, by_link, [paste, (code_prompt, lambda m: "\x03", False)])
+        self.expect("onay sorusu kesilince komut Vazgeçildi yazıyor", "Vazgeçildi; hiçbir şey imzalanmadı." in out,
+                    output=out)
+        self.code_pty("etkileşimli send -uri - (bağlantı, onay kodu, parola)", EXIT_OK, by_link,
+                      [paste, (code_prompt, lambda m: m.group(1).decode(), False), password])
+        self.wait_confirmed(payer)
+        self.code_pty("etkileşimli send -uri -, yineleme (kodsuz yinele: ödeme yapılmaz)", EXIT_ERROR, by_link,
+                      [paste, ("onay kodunu yazın (yinele ", "yinele", False)])
+        self.code("pending (açık kayıt yok: son komut hiçbir şey imzalamadı)", EXIT_OK,
+                  ["pending", "-wallet", payer.file, "-node", self.url])
+        self.code_pty("etkileşimli send -uri -, yineleme (yinele ve onay kodu, parola)", EXIT_OK, by_link,
+                      [paste, (repeat_prompt, lambda m: "yinele " + m.group(1).decode(), False), password])
+        self.wait_confirmed(payer)
+
+        # Alıcıya dört betik ödemesi, iki etkileşimli ödeme ve bağlantıyla üç ödeme ulaştı; ücretleri ödeyen
+        # karşılar.
+        total = 4 * SCRIPTED[1] + 2 * TYPED[1] + LINK_SCRIPTED[1] + 2 * LINK_TYPED[1]
         shown = "%d.%0*d" % (total // 10 ** DECIMALS, DECIMALS, total % 10 ** DECIMALS)
         balance = self.api("/balance", address=receiver.address)
-        self.expect("alıcının zincirdeki bakiyesi tam %d birim (4 x %s + 2 x %s)" % (total, SCRIPTED[0], TYPED[0]),
+        self.expect("alıcının zincirdeki bakiyesi tam %d birim (4 x %s + 2 x %s + %s + 2 x %s)"
+                    % (total, SCRIPTED[0], TYPED[0], LINK_SCRIPTED[0], LINK_TYPED[0]),
                     balance.get("balance") == total and balance.get("decimals") == DECIMALS, json.dumps(balance))
         out = self.code("info (alıcı cüzdan)", EXIT_OK, ["info", "-wallet", receiver.file, "-node", self.url])
         self.expect("alıcı cüzdan bakiyesini %s gösteriyor" % shown, shown in out, output=out)

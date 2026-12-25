@@ -7,10 +7,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"os"
 	"slices"
@@ -23,6 +25,7 @@ import (
 	"quantum-bitcoin/address"
 	"quantum-bitcoin/core"
 	"quantum-bitcoin/crypto"
+	"quantum-bitcoin/payuri"
 	"quantum-bitcoin/wallet"
 )
 
@@ -47,6 +50,28 @@ const (
 	codeAttempts = 3
 	// lockWait cüzdan dosyasının kilidi başka bir komuttayken en çok beklenen süredir.
 	lockWait = 20 * time.Second
+	// confirmDigits ödeme bağlantısıyla gönderimde sorulan onay kodunun hane sayısıdır (confirmLink).
+	confirmDigits = 4
+	// maxLinkLine standart girdiden okunan ödeme bağlantısı satırının, satır sonuyla birlikte en çok
+	// boyudur; terminal bir satırda bundan fazlasını vermez (linkLine).
+	maxLinkLine = 4 << 10
+	// maxLinkTail standart girdiden okunan ödeme bağlantısının ardından gelebilecek en çok bayttır;
+	// yalnızca boşluk ve satır sonu olabilir (readLink).
+	maxLinkTail = 1 << 10
+	// linkBlank ödeme bağlantısı satırının çevresinde ve ardında girdi sayılmayan karakterlerdir.
+	linkBlank = " \t\r\n"
+	// linkQuiet terminalden okunan ödeme bağlantısının ardından bir turun süresidir: tur boyunca gelen
+	// girdi okunur; hiçbir bayt gelmeyen tur sessizdir (settleLink, finish).
+	linkQuiet = 150 * time.Millisecond
+	// linkSilence terminalin susmuş sayılması için art arda geçmesi gereken sessiz tur sayısıdır (yaklaşık
+	// bir saniye): yapıştırılan metnin kalanı yolda olabilir. Bağlantı ancak bu sessizlikten sonra okunmuş
+	// sayılır (settleLink); bağlantıyı terminalden okuyan komut biterken de bu sessizliği bekler, çünkü komut
+	// çıktıktan sonra varan satır kabuğa kalır (finish).
+	linkSilence = 7
+	// linkSettleRounds bağlantıdan sonra gelen boşluğun (boş satırlar) en çok kaç tur sürebileceğidir: bu
+	// kadar turdur kesilmeyen girdi reddedilir. Komut biterken süren boşaltma bu kadar turu aşarsa
+	// beklendiği kullanıcıya söylenir (finish).
+	linkSettleRounds = 20
 )
 
 // errUsage seçenekler çözülemediğinde döner; iletiyi flag paketi yazmıştır.
@@ -60,9 +85,10 @@ Komutlar:
   new      yeni cüzdan oluşturur ve yedek kodunu gösterir
   restore  cüzdanı yedek kodundan geri getirir
   backup   yedek kodunu yeniden gösterir; -verify ile kâğıttaki kodu denetler
-  address  cüzdanın adresini yazar; -verify ile parolayla doğrular
+  address  cüzdanın adresini yazar; -verify ile parolayla doğrular, -uri ile ödeme bağlantısı olarak yazar
   info     bakiyeyi, açık işlemi ve cüzdanın sayacını gösterir
-  send     ödeme gönderir; -id ile isteğe kimlik verilir (aynı kimlikle ikinci bir ödeme imzalanmaz)
+  send     ödeme gönderir; -id ile isteğe kimlik verilir (aynı kimlikle ikinci bir ödeme imzalanmaz),
+           -uri ile alıcı ve tutar bir ödeme bağlantısından okunur
   pending  son işlemin sonucunu gösterir (açıksa aynı işlemi yeniden gönderir); -close sonuçlanan işlemin kaydını kapatır,
            -id bir isteğin sonucunu sorar, -reconcile cüzdanın geçmişini düğümün zinciriyle uzlaştırır
   review   bir alıcıya bir tutarda istek kimliği verilmeden yapılmış ödemeleri gösterir ve terminalden yazılan onayla
@@ -119,8 +145,39 @@ type app struct {
 	tty int // standart girdi bir terminalse dosya tanıtıcısı, değilse -1
 	now func() time.Time
 	kdf wallet.KDFParams
+	// queue standart girdi bir terminalse onun girdi kuyruğudur: terminalden okunan ödeme bağlantısının
+	// ardından gelen girdi oradan okunur ve atılır (settleLink, finish).
+	queue inputQueue
+	// muted terminal bir soru için susturulmuşken onu eski kipine döndürür (hush, unhush); intr o sıradaki
+	// kesme karakteridir, yoksa -1.
+	muted func() error
+	intr  int
+	// drain ödeme bağlantısının terminalden okunduğunu söyler: komut biterken terminal susana kadar gelen
+	// girdi atılır (finish). cut bir sorunun kesme tuşuyla (Ctrl-C) kesildiğini söyler.
+	drain, cut bool
+	// interrupt, verilmişse, kesme tuşuyla kesilen komut biterken çağrılır ve tuşun olağan etkisini üretir
+	// (SIGINT). Sınama sürecinin içinde çalışan komuta sinyal göndermeyen bir sayaç verilir.
+	interrupt func()
 	// lockWait cüzdan dosyasının kilidi için en çok bekleme süresidir (wallet.Lock).
 	lockWait time.Duration
+}
+
+// inputQueue bir terminalin girdi kuyruğudur: klavyeden yazılmış ya da yapıştırılmış, komutun henüz
+// okumadığı girdi. Gerçeği ttyQueue'dur (yalnızca Linux).
+type inputQueue interface {
+	// mute terminalin sinyal ve akış denetimi tuşlarını susturur (Ctrl-C, Ctrl-\, Ctrl-Z, Ctrl-S, Ctrl-Q):
+	// basılan ya da yapıştırılan karakter komutu öldürmez, durdurmaz ve çıktısını kesmez; girdinin baytı
+	// olur. Kesme karakteri (Ctrl-C) ayrıca satırı bitirir; intr onun baytıdır, terminalde böyle bir
+	// karakter yoksa -1. restore terminali eski kipine döndürür.
+	mute() (intr int, restore func() error, err error)
+	// raw susturulmuş terminali ham kipe alır: satır düzenleme ve yankı kapanır, gelen her bayt olduğu gibi
+	// kuyrukta kalır. Olağan kipte terminal silme tuşlarını iz bırakmadan yutar ve satır sonu gelmemiş
+	// metni göstermez. cooked terminali raw'dan önceki kipe döndürür.
+	raw() (cooked func() error, err error)
+	// discard ham kipteki terminale window süresince gelen bütün girdiyi okuyup atar; süre dolmuşsa da
+	// kuyruğa bir kez bakar. Atılan baytların sayısını ve içlerinde ne olduğunu döner (tailKind): cut kesme
+	// karakteri (intr; yoksa -1), text boşluktan ve kesme karakterinden başka bir bayt.
+	discard(window time.Duration, intr int) (n int, text, cut bool, err error)
 }
 
 // tracked yazarken alınan ilk hatayı saklar: pending, sonucunu yazamadığı işlemin kaydını
@@ -164,11 +221,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	a := &app{in: bufio.NewReader(stdin), out: &tracked{w: stdout}, err: stderr, tty: -1, now: time.Now, kdf: wallet.DefaultKDF(), lockWait: lockWait}
 	if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		a.tty = int(f.Fd())
+		a.queue = ttyQueue(a.tty)
+		a.interrupt = func() { interrupt(a.tty) }
 	}
 	return a.run(args)
 }
 
 func (a *app) run(args []string) int {
+	// Komutun son işi: ödeme bağlantısı terminalden okunduysa terminal, hata iletisi de yazıldıktan sonra,
+	// boşaltılır ve eski kipine döner.
+	defer a.finish()
 	if len(args) == 0 {
 		fmt.Fprint(a.err, usageText)
 		return exitUsage
@@ -425,6 +487,294 @@ func (a *app) confirmWord(prompt, word string) bool {
 	return strings.ToLower(strings.TrimSpace(line)) == word
 }
 
+// confirmLink ödeme bağlantısıyla gönderimin onay sorusudur: "evet" yerine, o anda üretilen ve soruyla
+// birlikte gösterilen kod istenir; yinelenen ödemede (repeat) "yinele" sözcüğüyle birlikte. Bağlantı
+// başkasının yazdığı metindir ve çoğunlukla yapıştırılır: çok satırlı bir metnin bağlantıdan sonraki
+// satırları terminalin kuyruğunda bekler ve sıradaki soruyu, kullanıcı özeti görmeden yanıtlar. Sabit
+// bir sözcük o metne önceden yazılabilir; soru sorulurken üretilen kod yazılamaz.
+//
+// Bağlantı terminalden okunduysa soru da susturulmuş terminalden okunur (hush): metnin geç varan kalanı bu
+// soruya yazılmış sayılır ve içindeki bir Ctrl-C komutu öldürmemelidir. Soru sırasında basılan Ctrl-C
+// errLinkCut döndürür. Doğru yanıtın ardından terminal eski kipine döner; yanıt tutmazsa susturulmuş kalır
+// ve komut biterken boşaltılır (finish).
+func (a *app) confirmLink(repeat bool) (bool, error) {
+	limit := int64(1)
+	for i := 0; i < confirmDigits; i++ {
+		limit *= 10
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(limit))
+	if err != nil {
+		return false, fmt.Errorf("onay kodu üretilemedi; hiçbir şey imzalanmadı: %w", err)
+	}
+	code := fmt.Sprintf("%0*d", confirmDigits, n.Int64())
+	prompt, word := fmt.Sprintf("Göndermek için onay kodunu yazın (%s): ", code), code
+	if repeat {
+		prompt, word = fmt.Sprintf("Bu komut İKİNCİ bir ödeme gönderir. Bilerek yinelemek için yinele sözcüğünü ve onay kodunu yazın (yinele %s): ", code), "yinele "+code
+	}
+	intr := -1
+	if a.drain {
+		if err := a.hush(); err != nil {
+			return false, fmt.Errorf("onay bu terminalden okunamıyor; hiçbir şey imzalanmadı: %w", err)
+		}
+		intr = a.intr
+	}
+	fmt.Fprint(a.err, prompt)
+	line, cut, _ := a.linkLine(intr)
+	switch {
+	case cut:
+		return false, errLinkCut
+	case strings.ToLower(strings.TrimSpace(string(line))) != word:
+		return false, nil
+	}
+	if err := a.unhush(); err != nil {
+		return false, fmt.Errorf("%w; hiçbir şey imzalanmadı", err)
+	}
+	return true, nil
+}
+
+// errLinkCut terminalden okunan bir sorunun kesme tuşuyla (Ctrl-C) kesildiğini söyler (readLink,
+// confirmLink).
+var errLinkCut = errors.New("soru kesme tuşuyla kesildi")
+
+// hush terminali bir soru için susturur (queue.mute). Ödeme bağlantısı başkasının yazdığı metindir ve
+// çoğunlukla yapıştırılır: içindeki bir Ctrl-C ya da Ctrl-\ komutu öldürür, Ctrl-Z durdurur, Ctrl-S
+// çıktısını keserdi ve metnin kalanı, komut onu atamadan, kabuğa komut olarak kalırdı. Yanıt kabul edilirse
+// terminal hemen eski kipine döner (unhush) ve komut çalışırken tuşlar olağan işler; edilmezse susturulmuş
+// kalır ve komut biterken, kuyruk boşaltıldıktan sonra döner (finish).
+func (a *app) hush() error {
+	if a.muted != nil {
+		return nil
+	}
+	intr, restore, err := a.queue.mute()
+	if err != nil {
+		return err
+	}
+	a.intr, a.muted = intr, restore
+	return nil
+}
+
+// unhush susturulmuş terminali eski kipine döndürür.
+func (a *app) unhush() error {
+	if a.muted == nil {
+		return nil
+	}
+	restore := a.muted
+	a.muted = nil
+	if err := restore(); err != nil {
+		return fmt.Errorf("terminal eski kipine döndürülemedi (tuşlar beklendiği gibi çalışmıyorsa \"stty sane\" yazın): %w", err)
+	}
+	return nil
+}
+
+// readLink ödeme bağlantısını standart girdiden okur (send -uri -): tek satır. Satır sonu ve satırın
+// başındaki, sonundaki boşluklar atılır (PowerShell ve cmd.exe boruları CR, cmd.exe ayrıca boşluk
+// ekler); bağlantının içindeki boşluğu ayrıştırıcı reddeder. Satırdan sonra boşluktan başka bir şey
+// gelmemelidir: ikinci bir satır, satırlara bölünmüş bir bağlantıyı (kırpılan tutar geçerli bir başka
+// tutardır), bu komut için yazılmamış bir girdiyi ya da yapıştırılmış çok satırlı bir metni gösterir.
+//
+// Girdi bir terminalse soru sorulmadan önce terminal susturulur (hush) ve satırdan sonra gelen girdiye
+// bakılır (settleLink). Soru sırasında basılan Ctrl-C satırı bitirir ve errLinkCut döner; satırın hemen
+// ardından ya da ikinci kez basılan Ctrl-C de öyle. Ardından başka girdi geldiyse o bir tuş değil,
+// yapıştırılmış bir metindir. Bağlantı okunduysa terminal eski kipine döner; okunmadıysa susturulmuş kalır
+// ve komut biterken boşaltılır (finish).
+func (a *app) readLink() (string, error) {
+	intr := -1
+	if a.tty >= 0 {
+		// Kip, soru sorulmadan önce değiştirilir: kuyruğu denetlenemeyen bir terminale metin
+		// yapıştırılması istenmez.
+		if err := a.hush(); err != nil {
+			return "", fmt.Errorf("ödeme bağlantısı bu terminalden okunamıyor (girdi kuyruğu denetlenemiyor); hiçbir şey sorulmadı: %w", err)
+		}
+		// Bundan sonra komut, hangi yoldan biterse bitsin, terminal susana kadar gelen girdiyi atar.
+		a.drain = true
+		intr = a.intr
+		fmt.Fprint(a.err, "Ödeme bağlantısı: ")
+	}
+	line, cut, rerr := a.linkLine(intr)
+	text := strings.Trim(string(line), linkBlank)
+	extra := false
+	if a.tty >= 0 {
+		var qerr error
+		if extra, cut, qerr = a.settleLink(intr, cut); qerr != nil {
+			return "", fmt.Errorf("terminalin girdi kuyruğu denetlenemedi (ödeme bağlantısının ardından bekleyen girdi olabilir); hiçbir şey imzalanmadı: %w", qerr)
+		}
+	}
+	switch {
+	case errors.Is(rerr, bufio.ErrBufferFull):
+		return "", fmt.Errorf("standart girdideki satır bir ödeme bağlantısı olamayacak kadar uzun (en çok %d bayt)", payuri.MaxLen)
+	case rerr != nil && !errors.Is(rerr, io.EOF):
+		return "", fmt.Errorf("ödeme bağlantısı standart girdiden okunamadı: %w", rerr)
+	case extra:
+		return "", errors.New("terminalden tek satır beklenirken birden çok satır geldi (çok satırlı bir metin yapıştırılmış olabilir): ödeme bağlantısı tek satırdır. " +
+			"Terminal susana kadar gelen girdi atılır; hiçbir şey imzalanmadı")
+	case cut:
+		return "", errLinkCut
+	case text == "":
+		return "", errors.New("standart girdide ödeme bağlantısı yok: ilk satır boş")
+	}
+	if a.tty >= 0 {
+		// Bağlantı okundu ve terminal sustu: komut çalışırken tuşlar olağan işler.
+		if err := a.unhush(); err != nil {
+			return "", fmt.Errorf("%w; hiçbir şey imzalanmadı", err)
+		}
+		return text, nil
+	}
+	rest, err := io.ReadAll(io.LimitReader(a.in, maxLinkTail+1))
+	if err != nil {
+		return "", fmt.Errorf("ödeme bağlantısı standart girdiden okunamadı: %w", err)
+	}
+	if len(rest) > maxLinkTail || strings.Trim(string(rest), linkBlank) != "" {
+		return "", errors.New("standart girdide ödeme bağlantısından sonra başka girdi var: bağlantı tek satırdır ve girdide ondan başka bir şey olmamalıdır")
+	}
+	return text, nil
+}
+
+// linkLine standart girdiden bir satır okur: satır sonuna, girdinin sonuna ya da intr baytına kadar. intr
+// susturulmuş terminalin kesme karakteridir (hush), yoksa -1; cut satırın o baytla kesildiğini söyler.
+// Okunan bayt sınırlıdır: maxLinkLine baytta bitmeyen satır için bufio.ErrBufferFull döner.
+func (a *app) linkLine(intr int) (line []byte, cut bool, err error) {
+	for len(line) < maxLinkLine {
+		b, rerr := a.in.ReadByte()
+		if rerr != nil {
+			return line, false, rerr
+		}
+		if int(b) == intr {
+			return line, true, nil
+		}
+		if line = append(line, b); b == '\n' {
+			return line, false, nil
+		}
+	}
+	return line, false, bufio.ErrBufferFull
+}
+
+// settleLink terminalden okunan ödeme bağlantısı satırının ardından gelen girdiye bakar; boşluktan başka
+// bir şey geldiyse extra döner. Çok satırlı bir metnin kalan satırları terminalin kuyruğunda bekler. Orada
+// bırakılırsa sıradaki soruya yazılmış sayılır ve komut çıkınca kabuğa komut olarak kalır: ilk satırı bozuk
+// bir bağlantı, ikincisi bir cüzdan komutu, üçüncüsü "evet" olan metin, kullanıcıya özet göstermeden
+// yalnızca parolasını sordururdu.
+//
+// Terminal ham kipe alınır (queue.raw) ve turlar boyunca gelen her bayt okunur (queue.discard): metin
+// terminale parça parça varabilir. Terminal susunca, yani art arda linkSilence tur hiçbir bayt gelmeyince,
+// bağlantı okunmuş sayılır. Daha kısa bir sessizliği, metnin ortasında takılan bir uzak bağlantı (yitip
+// yeniden gönderilen bir paket) da üretir: bağlantı okunduktan sonra tuşlar olağan çalışır, o sırada varan
+// bir Ctrl-C komutu öldürür ve kalan satırlar kabuğa kalırdı. Yalnızca boşluk taşıyan girdi sayılmaz: satır
+// sonunu CR LF ile veren bir yapıştırma boş bir ikinci satır bırakır. Boşluktan başka bir bayt, maxLinkTail
+// baytı aşan ya da linkSettleRounds turdur kesilmeyen girdi reddedilir; kalanı komut biterken atılır
+// (finish).
+//
+// Kesme karakteri (intr; yoksa -1) ayrı sayılır: boşluktan başka yalnızca o geldiyse girdi yapıştırılmış
+// bir metin değil, basılan (iki kez basılan, basılı tutulan) tuştur ve soru kesilmiştir. cut satırın o
+// tuşla bitip bitmediğidir (linkLine); dönen cancel ardından gelen girdiyi de katar.
+//
+// Denetim zamana dayanır: metnin ortasında bu sessizlikten uzun susan bir terminali susmuş sayar. Sonradan
+// gelen satırlar onay sorusunu yanıtlayamaz (confirmLink) ve komut biterken atılır.
+func (a *app) settleLink(intr int, cut bool) (extra, cancel bool, err error) {
+	// Okuyucunun arabelleğinde kalan da gelen girdidir: terminal satırları tek tek verir, ama içine satır
+	// sonu gömülmüş (Ctrl-V) bir satırın ve komut başlamadan önce yazılmış girdinin kalanı burada durur.
+	total := a.in.Buffered()
+	rest, _ := a.in.Peek(total)
+	text, again := tailKind(rest, intr)
+	a.in.Discard(total)
+	if cut = cut || again; text || total > maxLinkTail {
+		return text || !cut, cut, nil
+	}
+	cooked, err := a.queue.raw()
+	if err != nil {
+		return false, cut, err
+	}
+	defer func() {
+		if cerr := cooked(); err == nil {
+			err = cerr
+		}
+	}()
+	for round, quiet := 1, 0; quiet < linkSilence; round++ {
+		n, text, again, err := a.queue.discard(linkQuiet, intr)
+		if err != nil {
+			return false, cut, err
+		}
+		if n == 0 {
+			quiet++
+			continue
+		}
+		quiet, cut = 0, cut || again
+		if total += n; text || total > maxLinkTail || round >= linkSettleRounds {
+			return text || !cut, cut, nil
+		}
+	}
+	return false, cut, nil
+}
+
+// tailKind terminalden okunan ödeme bağlantısı satırının ardından gelen baytları sınıflar: cut aralarında
+// kesme karakteri (intr; yoksa -1), text boşluktan (linkBlank) ve kesme karakterinden başka bir bayt
+// olduğunu söyler.
+func tailKind(tail []byte, intr int) (text, cut bool) {
+	for _, b := range tail {
+		switch {
+		case int(b) == intr:
+			cut = true
+		case strings.IndexByte(linkBlank, b) < 0:
+			text = true
+		}
+	}
+	return text, cut
+}
+
+// finish komutun son işidir (run). Ödeme bağlantısı terminalden okunduysa terminal susana kadar gelen girdi
+// okunup atılır: yapıştırılan metnin kalanı ve sorulara yanıtla birlikte yazılmış satırlar, komut çıktıktan
+// sonra kabuğa komut olarak kalmasın. Metnin kalanı yolda olabilir: art arda linkSilence tur hiçbir bayt
+// gelmeyene kadar beklenir. Üst sınırı yoktur: girdi kesilmeden komut çıkmaz. Terminal bu sırada
+// susturulmuştur (hush): sinyal tuşları açık olsaydı, atılan metindeki bir Ctrl-C komutu boşaltma bitmeden
+// öldürürdü. Sonra terminal eski kipine döner ve, bir soru kesme tuşuyla kesildiyse, tuşun olağan etkisi
+// üretilir (interrupt).
+//
+// Zamana dayanan bir denetimdir: metnin ortasında bu süreden uzun susan bir terminalde (takılan bir uzak
+// bağlantı) komut çıktıktan sonra varan girdi kabuğa kalır.
+func (a *app) finish() {
+	if !a.drain {
+		return
+	}
+	if err := a.hush(); err == nil {
+		if cooked, err := a.queue.raw(); err == nil {
+			told := false
+			for round, quiet := 1, 0; quiet < linkSilence; round++ {
+				n, _, _, err := a.queue.discard(linkQuiet, -1)
+				if err != nil {
+					break
+				}
+				if n == 0 {
+					quiet++
+					continue
+				}
+				quiet = 0
+				if round > linkSettleRounds && !told {
+					told = true
+					fmt.Fprintln(a.err, "Terminalden girdi gelmeyi sürdürüyor; kesilene kadar bekleniyor.")
+				}
+			}
+			// Kip aşağıda bütünüyle geri alınır; geri alınamazsa hata orada görülür.
+			cooked()
+		}
+	}
+	if err := a.unhush(); err != nil {
+		fmt.Fprintln(a.err, "uyarı:", err)
+	}
+	if a.cut && a.interrupt != nil {
+		a.interrupt()
+	}
+}
+
+// cancelled terminalden okunan bir soru kesme tuşuyla (Ctrl-C) kesildiğinde komutun sonucudur. Tuş,
+// susturulmuş terminalde sinyal üretmez: etkisi komut biterken, terminal boşaltıldıktan sonra üretilir
+// (finish).
+func (a *app) cancelled() (int, error) {
+	a.cut = true
+	// Soru satırında yankılanan tuşun (^C) ardından yeni satıra geçilir.
+	fmt.Fprintln(a.err)
+	fmt.Fprintln(a.out, "Vazgeçildi; hiçbir şey imzalanmadı.")
+	return exitError, nil
+}
+
 // lock cüzdan dosyasının kilidini alır (wallet.Lock): bekleyen işlem kaydını ve geçmişi okuyup
 // değiştiren komutlar kilidi tutarken çalışır. Kullanıcıdan yanıt beklenirken kilit tutulmaz.
 func (a *app) lock(path string) (*wallet.FileLock, error) {
@@ -638,6 +988,9 @@ func (a *app) cmdAddress(args []string) (int, error) {
 	path := fs.String("wallet", "", "cüzdan dosyası")
 	verify := fs.Bool("verify", false, "parolayı sor ve adresi ana sırdan türeterek doğrula")
 	passFile := fs.String("password-file", "", "-verify için parolanın okunacağı dosya (betikler için)")
+	asLink := fs.Bool("uri", false, "adresi ödeme bağlantısı olarak yaz: kuantbtc:<adres> (biçim deneyseldir)")
+	amountText := fs.String("amount", "", "-uri ile: bağlantıya yazılacak tutar, KUANTBTC (örnek: 12.5)")
+	qr := fs.Bool("qr", false, "QR koduna konacak yazımı yaz: adres büyük harfle (kod küçülür); QR görseli üretilmez")
 	if err := parse(fs, args); err != nil {
 		return exitUsage, err
 	}
@@ -648,23 +1001,76 @@ func (a *app) cmdAddress(args []string) (int, error) {
 	if *passFile != "" && !*verify {
 		return exitUsage, errors.New("-password-file yalnızca -verify ile kullanılır (address -verify adresi parolayla doğrular)")
 	}
+	// Tutar yalnızca bağlantıya yazılır. Boş ya da sıfır verilen -amount (betikte boş kalmış bir değişken)
+	// "verilmedi" sayılmaz: tutar taşıması istenen bağlantı sessizce tutarsız yazılmaz.
+	var amount int64
+	if given(fs, "amount") {
+		if !*asLink {
+			return exitUsage, errors.New("-amount yalnızca -uri ile kullanılır (address -uri -amount tutarlı bir ödeme bağlantısı yazar)")
+		}
+		var err error
+		if amount, err = core.ParseAmount(*amountText); err != nil {
+			return exitUsage, err
+		}
+		if amount == 0 {
+			return exitUsage, errors.New("-amount sıfır olamaz (tutarsız bir bağlantı için -amount vermeyin)")
+		}
+	}
+	var (
+		network, note string
+		addr          address.Address
+	)
 	if *verify {
 		k, err := a.open(*path, *passFile)
 		if err != nil {
 			return exitError, err
 		}
 		defer k.Wipe()
-		fmt.Fprintln(a.out, k.Address())
-		fmt.Fprintf(a.err, "(%s ağı; adres parolayla açılan ana sırdan türetildi)\n", k.Network())
-		return exitOK, nil
+		network, addr, note = k.Network(), k.Address(), "adres parolayla açılan ana sırdan türetildi"
+	} else {
+		h, err := a.header(*path)
+		if err != nil {
+			return exitError, err
+		}
+		network, addr, note = h.Network, h.Address, "adres dosyadan okundu, parolayla doğrulanmadı: doğrulamak için address -verify"
 	}
-	h, err := a.header(*path)
+	text, err := addressOutput(network, addr, *asLink, amount, *qr)
 	if err != nil {
 		return exitError, err
 	}
-	fmt.Fprintln(a.out, h.Address)
-	fmt.Fprintf(a.err, "(%s ağı; adres dosyadan okundu, parolayla doğrulanmadı: doğrulamak için address -verify)\n", h.Network)
+	fmt.Fprintln(a.out, text)
+	fmt.Fprintf(a.err, "(%s ağı; %s)\n", network, note)
+	if *asLink {
+		fmt.Fprintln(a.err, "(ödeme bağlantısı biçimi deneyseldir ve mainnet'ten önce değişebilir; bağlantı not ya da ödeme etiketi taşımaz: docs/CUZDAN.md)")
+	}
+	if *qr {
+		fmt.Fprintln(a.err, "(QR yazımı: adres büyük harfle yazıldı, aynı adrestir. Cüzdan QR görseli üretmez; görseli çevrimdışı bir araçla üretin: "+
+			"çevrimiçi bir üreteç adresi görür ve başka bir adresin kodunu verebilir)")
+	}
 	return exitOK, nil
+}
+
+// addressOutput address komutunun standart çıktıya yazdığı metindir: adres, ödeme bağlantısı (link) ya
+// da bunların QR koduna konacak yazımı (qr). amount yalnızca bağlantıya yazılır; sıfırsa yazılmaz.
+func addressOutput(network string, addr address.Address, link bool, amount int64, qr bool) (string, error) {
+	switch {
+	case link && qr:
+		return payuri.FormatQR(network, addr, amount)
+	case link:
+		return payuri.Format(network, addr, amount)
+	case qr:
+		// Bech32m metni tümü büyük harfle de aynı adrestir; yazılmadan önce yine de çözülür.
+		upper := strings.ToUpper(string(addr))
+		id, err := address.Decode(network, upper)
+		if err != nil {
+			return "", fmt.Errorf("adresin büyük harfli yazımı çözülemedi; hiçbir şey yazılmadı: %w", err)
+		}
+		if back, err := address.Encode(network, id); err != nil || back != addr {
+			return "", errors.New("adresin büyük harfli yazımı aynı adrese çözülmedi; hiçbir şey yazılmadı")
+		}
+		return upper, nil
+	}
+	return string(addr), nil
 }
 
 func (a *app) cmdInfo(args []string) (int, error) {
@@ -1416,6 +1822,9 @@ func (a *app) cmdSend(args []string) (int, error) {
 	passFile := fs.String("password-file", "", "parolanın okunacağı dosya (betikler için)")
 	to := fs.String("to", "", "alıcı adresi (cüzdanın ağının adresi: testnet tkuant1..., regtest rkuant1...)")
 	amountText := fs.String("amount", "", "tutar, KUANTBTC (örnek: 12.5)")
+	uri := fs.String("uri", "", "ödeme bağlantısı, kuantbtc:<adres>[?amount=<tutar>] (biçim deneyseldir): alıcı ve tutar bağlantıdan okunur; - verilirse "+
+		"bağlantı standart girdiden okunur (tek satır). Birlikte verilen -to ve -amount bağlantıdakilerle aynı olmalıdır; -yes ile ikisi de gerekir ve "+
+		"bağlantı yalnızca standart girdiden okunur; -repeat-of bağlantıyla yalnızca -yes ile verilir")
 	feeText := fs.String("fee", "", "işlem ücreti, KUANTBTC (verilmezse en az ücret)")
 	lifetime := fs.Int64("lifetime", 0, "işlemin geçerli kalacağı blok sayısı (verilmezse ağın varsayılanı, yaklaşık 1 gün)")
 	yes := fs.Bool("yes", false, "özeti sormadan onayla (betikler için)")
@@ -1424,8 +1833,13 @@ func (a *app) cmdSend(args []string) (int, error) {
 	if err := parse(fs, args); err != nil {
 		return exitUsage, err
 	}
-	if *path == "" || *to == "" || *amountText == "" {
-		return exitUsage, errors.New("-wallet, -to ve -amount gerekli")
+	byLink := given(fs, "uri")
+	if byLink {
+		if err := a.checkLinkFlags(fs, *path, *uri, *to, *amountText, *yes); err != nil {
+			return exitUsage, err
+		}
+	} else if *path == "" || *to == "" || *amountText == "" {
+		return exitUsage, errors.New("-wallet, -to ve -amount gerekli (-to ve -amount yerine -uri ile bir ödeme bağlantısı verilebilir)")
 	}
 	// Boş verilen -id ya da -repeat-of (betikte boş kalmış bir değişken) "verilmedi" sayılmaz: kimliksiz
 	// imzalanan ödeme istek kimliğinin korumasını sessizce yitirirdi.
@@ -1439,8 +1853,11 @@ func (a *app) cmdSend(args []string) (int, error) {
 	}
 	req := wallet.SendRequest{Fee: wallet.FeeAuto, Lifetime: *lifetime, ID: *id}
 	var err error
-	if req.Amount, err = core.ParseAmount(*amountText); err != nil {
-		return exitUsage, err
+	// Bağlantıyla gönderimde -amount verilmeyebilir (tutar bağlantıdadır); verildiyse burada çözülür.
+	if *amountText != "" {
+		if req.Amount, err = core.ParseAmount(*amountText); err != nil {
+			return exitUsage, err
+		}
 	}
 	if *feeText != "" {
 		if req.Fee, err = core.ParseAmount(*feeText); err != nil {
@@ -1450,6 +1867,16 @@ func (a *app) cmdSend(args []string) (int, error) {
 	if *lifetime < 0 {
 		return exitUsage, errors.New("-lifetime negatif olamaz")
 	}
+	// Standart girdideki bağlantı seçenekler denetlendikten sonra, cüzdan dosyasına, düğüme ve kilide
+	// dokunulmadan önce okunur.
+	linkText := *uri
+	if byLink && *uri == "-" {
+		if linkText, err = a.readLink(); errors.Is(err, errLinkCut) {
+			return a.cancelled()
+		} else if err != nil {
+			return exitUsage, err
+		}
+	}
 
 	h, err := a.header(*path)
 	if err != nil {
@@ -1458,13 +1885,23 @@ func (a *app) cmdSend(args []string) (int, error) {
 	// Alıcı adresi bir kez, cüzdanın ağıyla çözülür: yazım denetimi ve ağ öneki burada, düğüme
 	// sorulmadan denetlenir. Bundan sonra alıcı hesap kimliğidir (işleme yazılan ve imzalanan ad);
 	// receiver verilen adresin kanonik yazımıdır ve imzadan önce işlemdeki kimlikle karşılaştırılır
-	// (checkReceiver).
-	if req.Receiver, err = address.Decode(h.Network, *to); err != nil {
-		return exitError, fmt.Errorf("alıcı adresi geçerli değil: %w", err)
-	}
-	receiver, err := address.Encode(h.Network, req.Receiver)
-	if err != nil {
-		return exitError, fmt.Errorf("alıcı adresi geçerli değil: %w", err)
+	// (checkReceiver). Ödeme bağlantısında alıcı ve tutar bağlantıdan gelir (resolveLink).
+	var (
+		receiver address.Address
+		link     *linkSource
+	)
+	if byLink {
+		var code int
+		if receiver, link, code, err = resolveLink(h.Network, linkText, *to, *amountText != "", &req); err != nil {
+			return code, err
+		}
+	} else {
+		if req.Receiver, err = address.Decode(h.Network, *to); err != nil {
+			return exitError, fmt.Errorf("alıcı adresi geçerli değil: %w", err)
+		}
+		if receiver, err = address.Encode(h.Network, req.Receiver); err != nil {
+			return exitError, fmt.Errorf("alıcı adresi geçerli değil: %w", err)
+		}
 	}
 	c, p, err := a.connect(h, nf)
 	if err != nil {
@@ -1643,7 +2080,7 @@ func (a *app) cmdSend(args []string) (int, error) {
 	if !*yes {
 		summary = a.err
 	}
-	printQuote(summary, h, q, p)
+	printQuote(summary, h, q, p, link)
 	// İki ayrı istek kimliği iki ayrı ödemedir ve sorulmadan imzalanır. Aynı alıcıya aynı tutar yakın
 	// zamanda ödendiyse yine de söylenir: yanlışlıkla yeni kimlik verilmiş bir yineleme olabilir. Son
 	// ödeme kimliksizse buraya ancak gözden geçirildi diye işaretlenmişse gelinir.
@@ -1660,6 +2097,25 @@ func (a *app) cmdSend(args []string) (int, error) {
 	lock.Unlock()
 	switch {
 	case *yes:
+	case link != nil:
+		// Ödeme bağlantısıyla gönderim sabit bir sözcükle değil, soruyla birlikte üretilen kodla onaylanır
+		// (confirmLink); yanıtın terminalden okunduğu seçeneklerle birlikte denetlendi (checkLinkFlags).
+		if askRepeat {
+			printRepeat(a.err, dup, unreviewed, p)
+			if unreviewed {
+				fmt.Fprintf(a.err, reviewHelp, *path, receiver, core.FormatAmount(req.Amount))
+			}
+		}
+		confirmed, err := a.confirmLink(askRepeat)
+		switch {
+		case errors.Is(err, errLinkCut):
+			return a.cancelled()
+		case err != nil:
+			return exitError, err
+		case !confirmed:
+			fmt.Fprintln(a.out, "Vazgeçildi; hiçbir şey imzalanmadı.")
+			return exitError, nil
+		}
 	case askRepeat:
 		printRepeat(a.err, dup, unreviewed, p)
 		if unreviewed {
@@ -1818,9 +2274,101 @@ func checkReceiver(network string, tx *core.Transaction, want address.Address) e
 	return nil
 }
 
+// linkSource alıcının (ve tutarın) bir ödeme bağlantısından okunduğunu özete yazmak içindir.
+type linkSource struct {
+	amount  bool // tutar da bağlantıdan okundu; değilse bağlantı tutar taşımıyordu ve -amount ile verildi
+	ignored int  // bağlantıdaki, yok sayılan opt- parametrelerinin sayısı
+}
+
+// checkLinkFlags send -uri ile birlikte verilen seçenekleri hiçbir şey okunmadan denetler.
+//
+// Ödeme bağlantısı başkasının yazdığı metindir. Onu ödeyen ya özeti okuyan bir insandır ya da beklediği
+// alıcıyı ve tutarı kendisi bilen bir betiktir (kullanıcı kararı 2026-12-25):
+//   - -yes ile -to ve -amount da verilir ve bağlantıdakilerle aynı olmalıdır (resolveLink). Bağlantı
+//     yalnızca standart girdiden okunur (-uri -): komut satırına yazılan bağlantı, tırnaksız bırakılmış
+//     bir değişkende boşluklardan bölünür ve sözcükleri seçenek olur (-fee, -node, beklenen değeri ezen
+//     ikinci bir -to); standart girdiden okunan metin seçenek olamaz.
+//   - -yes yoksa onay yalnızca terminalden okunur (review gibi): bağlantıyla aynı borudan gelen bir yanıt
+//     satırı, bağlantıyı yazanın onayı olurdu. -repeat-of de verilmez: yinelenen ödeme terminalde sorulur
+//     ("yinele" ve kod). Komut satırına tırnaksız yapıştırılan bağlantı metninin sözcükleri seçenek olur;
+//     alıcı, kendisine yapılmış son ödemenin kimliğini zincirden bilir ve metne ekleyeceği -repeat-of ile
+//     o soruyu ve ikinci ödeme uyarısını kaldırırdı.
+//
+// Boş verilen -uri, -to ya da -amount (betikte boş kalmış bir değişken) "verilmedi" sayılmaz: boş kalan
+// beklenen değer, karşılaştırmayı sessizce kaldırırdı.
+func (a *app) checkLinkFlags(fs *flag.FlagSet, path, uri, to, amount string, yes bool) error {
+	switch {
+	case path == "":
+		return errors.New("-wallet gerekli")
+	case uri == "":
+		return errors.New("-uri boş: ödeme bağlantısını ya da onu standart girdiden okumak için - verin")
+	case given(fs, "to") && to == "":
+		return errors.New("-to boş: -uri ile birlikte verilen -to, bağlantıdaki alıcının beklenen adresidir")
+	case given(fs, "amount") && amount == "":
+		return errors.New("-amount boş: -uri ile birlikte verilen -amount, bağlantıdaki tutarın beklenen değeridir (bağlantı tutar taşımıyorsa tutarın kendisi)")
+	case yes && (to == "" || amount == ""):
+		return errors.New("-yes ile ödeme bağlantısı ancak beklenen alıcı ve tutar verilerek ödenir: -to ve -amount gerekli (bağlantıdakilerle aynı olmalıdır)")
+	case yes && uri != "-":
+		return errors.New("-yes ile ödeme bağlantısı komut satırından alınmaz: bağlantıyı standart girdiden verin (-uri -)")
+	case !yes && a.tty < 0:
+		return errors.New("ödeme bağlantısıyla gönderimde onay yalnızca terminalden okunur ve standart girdi bir terminal değil; betikte -yes, -to, -amount ve -uri - " +
+			"birlikte kullanılır. Hiçbir şey okunmadı ve imzalanmadı")
+	case !yes && given(fs, "repeat-of"):
+		return errors.New("-repeat-of ödeme bağlantısıyla yalnızca -yes ile (betikte) verilir: etkileşimli gönderimde yinelenen ödeme terminalde sorulur ve orada onaylanır. " +
+			"Hiçbir şey imzalanmadı")
+	}
+	return nil
+}
+
+// resolveLink ödeme bağlantısını cüzdanın ağında ayrıştırır, alıcıyı ve tutarı isteğe (req) yazar ve
+// alıcının kanonik adresini döndürür. -to (to) ve -amount (amountGiven; değeri req.Amount'ta) bağlantıyla
+// birlikte verildiyse beklenen değerlerdir: bağlantıdakilerle aynı olmalıdır. Adres hesap kimliğiyle,
+// tutar taban birimle karşılaştırılır: yazım farkı (büyük harfli adres, "12.50") uyuşmazlık değildir.
+// Bağlantı tutar taşımıyorsa tutar -amount'tur.
+//
+// Dönen çıkış kodu hata varsa anlamlıdır. Bağlantıdaki adresin reddi (yazımı bozuk, başka ağın adresi)
+// -to'nun reddi gibi 1'dir; bağlantının öteki retleri ve beklenen değerle uyuşmazlık, -amount'un yazım
+// hatası gibi 2'dir. Hiçbiri düğüme ya da cüzdanın kayıtlarına bakılmadan önce döner.
+func resolveLink(network, text, to string, amountGiven bool, req *wallet.SendRequest) (address.Address, *linkSource, int, error) {
+	l, err := payuri.Parse(network, text)
+	switch {
+	case errors.Is(err, address.ErrInvalid):
+		return "", nil, exitError, err
+	case errors.Is(err, payuri.ErrInvalid):
+		if _, bare := address.Decode(network, text); bare == nil {
+			return "", nil, exitUsage, fmt.Errorf("%w (bu metin bir adres, ödeme bağlantısı değil: adres -to ile verilir)", err)
+		}
+		return "", nil, exitUsage, err
+	case err != nil:
+		// Ağ ödeme bağlantısına kapalı (payuri.CheckNetwork).
+		return "", nil, exitError, err
+	}
+	if to != "" {
+		want, err := address.Decode(network, to)
+		if err != nil {
+			return "", nil, exitError, fmt.Errorf("alıcı adresi geçerli değil: %w", err)
+		}
+		if want != l.AccountID {
+			return "", nil, exitUsage, fmt.Errorf("-to ile verilen adres ödeme bağlantısındaki alıcı değil (bağlantıdaki alıcı %s); hiçbir şey imzalanmadı", l.Address)
+		}
+	}
+	switch {
+	case l.Amount == 0 && !amountGiven:
+		return "", nil, exitUsage, errors.New("ödeme bağlantısı tutar taşımıyor: tutarı -amount ile verin")
+	case l.Amount != 0 && amountGiven && req.Amount != l.Amount:
+		return "", nil, exitUsage, fmt.Errorf("-amount ile verilen tutar (%s KUANTBTC) ödeme bağlantısındaki tutar değil (%s KUANTBTC); hiçbir şey imzalanmadı",
+			core.FormatAmount(req.Amount), core.FormatAmount(l.Amount))
+	case l.Amount != 0:
+		req.Amount = l.Amount
+	}
+	req.Receiver = l.AccountID
+	return l.Address, &linkSource{amount: l.Amount != 0, ignored: l.Ignored}, exitOK, nil
+}
+
 // printQuote imzalanacak işlemin özetini yazar. Alıcı, işlemdeki hesap kimliğinden yeniden yazılan
-// adrestir: kullanıcı imzalanacak şeyi görür, yazdığı metnin yankısını değil.
-func printQuote(w io.Writer, h wallet.Header, q *wallet.Quote, p *core.Params) {
+// adrestir: kullanıcı imzalanacak şeyi görür, yazdığı metnin yankısını değil. link verildiyse alıcı
+// (ve tutar) bir ödeme bağlantısından okunmuştur ve özet bunu söyler.
+func printQuote(w io.Writer, h wallet.Header, q *wallet.Quote, p *core.Params, link *linkSource) {
 	tx := &q.Tx
 	receiver := wallet.AddressText(h.Network, tx.Receiver)
 	fmt.Fprintf(w, "Gönderim özeti (%s ağı)\n  Gönderen: %s\n  Alıcı:    %s\n            %s\n", h.Network, h.Address, receiver, groupAddress(receiver))
@@ -1835,8 +2383,24 @@ func printQuote(w io.Writer, h wallet.Header, q *wallet.Quote, p *core.Params) {
 	if wallet.UnusualFee(tx.Fee) {
 		fmt.Fprintf(w, "DİKKAT: ücret olağan en az ücretin (%s KUANTBTC) çok üstünde.\n", core.FormatAmount(core.MempoolMinFee))
 	}
-	fmt.Fprintln(w, "Adresin yazım denetimi tuttu: yazımı bozuk ya da başka ağa ait bir adres reddedilirdi. Denetim, doğru yazılmış ama "+
-		"başka birine ait adresi yakalamaz (yanlış kopyalanan adres, panodaki adresi değiştiren zararlı yazılım): alıcı adresini kaynağıyla karşılaştırın.")
+	if link == nil {
+		fmt.Fprintln(w, "Adresin yazım denetimi tuttu: yazımı bozuk ya da başka ağa ait bir adres reddedilirdi. Denetim, doğru yazılmış ama "+
+			"başka birine ait adresi yakalamaz (yanlış kopyalanan adres, panodaki adresi değiştiren zararlı yazılım): alıcı adresini kaynağıyla karşılaştırın.")
+		return
+	}
+	// Bağlantıda "kaynağıyla karşılaştırın" demek yetmez: değiştirilmiş olabilecek kaynak bağlantının
+	// kendisidir. Tutarın sağlaması da yoktur: bir hanesi değişen tutar başka bir geçerli tutardır.
+	if link.amount {
+		fmt.Fprintln(w, "Alıcı ve tutar bir ödeme bağlantısından okundu.")
+	} else {
+		fmt.Fprintln(w, "Alıcı bir ödeme bağlantısından okundu; bağlantı tutar taşımıyor, tutar -amount ile verildi.")
+	}
+	if link.ignored > 0 {
+		fmt.Fprintf(w, "Bağlantıda bu cüzdanın tanımadığı %d isteğe bağlı parametre (opt-) vardı; yok sayıldı.\n", link.ignored)
+	}
+	fmt.Fprintln(w, "Bağlantının yazımı ve adresin yazım denetimi tuttu. Denetim, değiştirilmiş ya da sahte bir bağlantıyı yakalamaz (üstüne başka bir kod "+
+		"yapıştırılmış QR, yolda değiştirilmiş ileti, panodaki metni değiştiren zararlı yazılım) ve tutarın yazım denetimi yoktur: alıcı adresini ve "+
+		"tutarı, bağlantının geldiği yoldan bağımsız bir kaynakla karşılaştırın.")
 }
 
 // groupAddress adresi gözle karşılaştırmayı kolaylaştırmak için ağ önekine (ayırıcı "1" dahil) ve

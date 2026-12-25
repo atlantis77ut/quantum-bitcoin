@@ -80,18 +80,38 @@ func cliReply(t *testing.T, reply func(out string) string, args ...string) resul
 // göstermez: girdi yine reply'dan okunur, parolayı terminalden okumaya kalkan komut hata alır.
 const fakeTTY = 1 << 30
 
+// noQueue sahte terminalin (fakeTTY) girdi kuyruğudur: boştur ve beklemez. Sahte terminalde komutun
+// henüz okumadığı girdi okuyucunun arabelleğinde durur.
+type noQueue struct{}
+
+// fakeIntr sahte terminallerin kesme karakteridir (Ctrl-C).
+const fakeIntr = 0x03
+
+func (noQueue) mute() (int, func() error, error) {
+	return fakeIntr, func() error { return nil }, nil
+}
+
+func (noQueue) raw() (func() error, error) {
+	return func() error { return nil }, nil
+}
+
+func (noQueue) discard(time.Duration, int) (int, bool, bool, error) {
+	return 0, false, false, nil
+}
+
 // cliOn cliReply'ın gövdesidir; tty komutun standart girdi için gördüğü terminal tanıtıcısıdır
 // (terminal değilse -1).
 func cliOn(t *testing.T, tty int, reply func(out string) string, args ...string) result {
 	t.Helper()
 	var out, errb bytes.Buffer
 	a := &app{
-		in:  bufio.NewReader(&lazyReader{fill: func() string { return reply(out.String()) }}),
-		out: &out,
-		err: &errb,
-		tty: tty,
-		now: func() time.Time { return testNow },
-		kdf: testKDF,
+		in:    bufio.NewReader(&lazyReader{fill: func() string { return reply(out.String()) }}),
+		out:   &out,
+		err:   &errb,
+		tty:   tty,
+		now:   func() time.Time { return testNow },
+		kdf:   testKDF,
+		queue: noQueue{},
 	}
 	code := a.run(args)
 	return result{code, out.String(), errb.String()}
