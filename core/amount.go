@@ -8,13 +8,13 @@ import (
 	"strings"
 )
 
-// AmountDecimals, KUANT'ın ondalık basamak sayısıdır (Coin = 10^AmountDecimals).
+// AmountDecimals, KUANTBTC'nin ondalık basamak sayısıdır (Coin = 10^AmountDecimals).
 const AmountDecimals = 8
 
 // ErrBadAmountText ParseAmount'un kabul etmediği tutar yazımıdır.
 var ErrBadAmountText = errors.New("geçersiz tutar yazımı")
 
-// FormatAmount taban birim cinsinden tutarı "12.34000000" biçiminde KUANT'a çevirir.
+// FormatAmount taban birim cinsinden tutarı "12.34000000" biçiminde KUANTBTC'ye çevirir.
 // Kayan nokta kullanılmaz; math.MinInt64 dahil tüm int64 değerleri doğru biçimlenir.
 func FormatAmount(v int64) string {
 	sign := ""
@@ -26,7 +26,7 @@ func FormatAmount(v int64) string {
 	return fmt.Sprintf("%s%d.%0*d", sign, u/uint64(Coin), AmountDecimals, u%uint64(Coin))
 }
 
-// ParseAmount "12.34" biçimindeki KUANT tutarını taban birime çevirir (FormatAmount'un negatif
+// ParseAmount "12.34" biçimindeki KUANTBTC tutarını taban birime çevirir (FormatAmount'un negatif
 // olmayan çıktılarının tersi). Cüzdan ve araçlar içindir; uzlaşmada kullanılmaz. Kayan nokta
 // kullanılmaz. Kabul edilen tek yazım: en az bir rakamlı tamsayı kısmı (baştaki fazladan sıfır
 // olmadan), isteğe bağlı nokta ve ardından 1 ile AmountDecimals arası rakam. İşaret, boşluk,

@@ -9,7 +9,7 @@ Kuantuma dayanıklı imzalı, iş ispatı (PoW) tabanlı bir Layer-1 prototipi. 
 - **İmza:** ML-DSA-65 (FIPS 204), [liboqs](https://github.com/open-quantum-safe/liboqs) üzerinden (cgo). Düğüm açılışta kütüphanenin ML-DSA-65'i doğru uyguladığını sabit bir bilinen-yanıt vektörüyle denetler; geçemezse çalışmaz.
 - **İş ispatı:** Autolykos v2 (Ergo'nun fonksiyonu) zincire özgü sabitlerle; tablo 2^26 eleman (2 GiB), tablo tohumu günde bir değişir. Blok kimliği 96 baytlık başlığın SHA256d özetidir; iş ispatı ondan ayrı denetlenir (isabet ≤ hedef). Zincire özgü sabitler hazır kazıcıları ve kiralama pazarını dışarıda bırakır; bu bir güvenlik önlemi değildir ([docs/GUVENLIK-VARSAYIMLARI.md](docs/GUVENLIK-VARSAYIMLARI.md)).
 - **Blok süresi:** 60 saniye. Zorluk her blokta ASERT ile ayarlanır (yarı ömür 2 saat).
-- **Emisyon:** premine yok. İlk 20.000 blokta doğrusal artan ödül, sonra blok başına 5 KUANT; 2.100.000 blokta bir yarılanma; blok başına 0,1 KUANT kuyruk ödülü. Kazım ödülü 240 blok sonra harcanabilir.
+- **Emisyon:** premine yok. İlk 20.000 blokta doğrusal artan ödül, sonra blok başına 5 KUANTBTC; 2.100.000 blokta bir yarılanma; blok başına 0,1 KUANTBTC kuyruk ödülü. Kazım ödülü 240 blok sonra harcanabilir.
 - **Adresler:** Bech32m; ağ öneki (`kuant1…`, testnet `tkuant1…`, regtest `rkuant1…`) ve yazım denetimi taşır ([docs/CUZDAN.md](docs/CUZDAN.md), "Adres"). Zincire adres değil, gösterdiği hesap kimliği yazılır.
 - **İşlemler:** her işlemin zorunlu bir son kullanma yüksekliği vardır.
 - **Zincir seçimi:** en çok birikmiş iş.

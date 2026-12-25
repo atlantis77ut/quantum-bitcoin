@@ -49,7 +49,7 @@ const (
 	MempoolExpiryMargin int64 = 100
 	MempoolMaxTxs             = 5000
 	MempoolMaxBytes           = 32 << 20
-	MempoolMinFee       int64 = 1000 // taban birim (0,00001 KUANT)
+	MempoolMinFee       int64 = 1000 // taban birim (0,00001 KUANTBTC)
 	MempoolMaxPerSender       = 25
 	// MempoolReplaceBumpPercent aynı nonce'lu işlemin yerini almak için gereken ücret artışıdır.
 	MempoolReplaceBumpPercent = 10

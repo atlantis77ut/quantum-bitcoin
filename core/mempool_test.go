@@ -102,7 +102,7 @@ func TestMempoolAdmission(t *testing.T) {
 	bc := newTestChain(t)
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
-	fund(t, bc, alice, 1) // 50 KUANT
+	fund(t, bc, alice, 1) // 50 KUANTBTC
 	tip := tipBlock(t, bc).Index
 	exp := tip + bc.params.DefaultTxLifetime()
 	margin, horizon := MempoolExpiryMargin, bc.params.MaxTxLifetime()
@@ -140,7 +140,7 @@ func TestMempoolAdmission(t *testing.T) {
 		t.Fatalf("yinelenen işlem: %v", err)
 	}
 	mustAdd(t, m, mpTxExp(t, alice, bob.AccountID, Coin, MempoolMinFee, 2, tip+horizon)) // ufuk sınırı: kabul
-	// Kümülatif bakiye: 2 KUANT + ücretler havuzda, 48 KUANT artık yetmez.
+	// Kümülatif bakiye: 2 KUANTBTC + ücretler havuzda, 48 KUANTBTC artık yetmez.
 	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, 48*Coin, MempoolMinFee, 3)); !errors.Is(err, ErrInsufficientBal) {
 		t.Fatalf("kümülatif bakiye: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestMempoolReplacementDropsUnaffordable(t *testing.T) {
 	bc := newTestChain(t)
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
-	fund(t, bc, alice, 1) // 50 KUANT
+	fund(t, bc, alice, 1) // 50 KUANTBTC
 	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 20*Coin, MempoolMinFee, 1))
 	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 20*Coin, MempoolMinFee, 2))
 	before := inventory(t, m)
@@ -234,13 +234,13 @@ func TestMempoolReplacementPaysOnlyDropped(t *testing.T) {
 	bc := newTestChain(t)
 	m := NewMempool(bc)
 	alice, bob := newKey(t), newKey(t)
-	fund(t, bc, alice, 1) // 50 KUANT
+	fund(t, bc, alice, 1) // 50 KUANTBTC
 	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 10*Coin, MempoolMinFee, 1))
 	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 10*Coin, 2*MempoolMinFee, 2))
 	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 20*Coin, 7*MempoolMinFee, 3))
 	// Düşüş yok: nonce 2'nin artışı 1.000 → 3.000 yeter.
 	mustAdd(t, m, mpTx(t, bc, alice, bob.AccountID, 10*Coin, 3*MempoolMinFee, 2))
-	// nonce 1 → 25 KUANT: 1+2 (35 KUANT) kalır, 3 (20 KUANT) düşer. Gereken 2.000 + 7.000.
+	// nonce 1 → 25 KUANTBTC: 1+2 (35 KUANTBTC) kalır, 3 (20 KUANTBTC) düşer. Gereken 2.000 + 7.000.
 	if _, err := m.Add(mpTx(t, bc, alice, bob.AccountID, 25*Coin, 9*MempoolMinFee-1, 1)); !errors.Is(err, ErrReplaceFee) {
 		t.Fatalf("kısmi düşüş, yetersiz ücret: %v", err)
 	}

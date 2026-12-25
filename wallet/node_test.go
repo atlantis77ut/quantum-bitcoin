@@ -62,7 +62,7 @@ func (n *testNode) mine(count int, miner string) {
 	}
 }
 
-// fund id hesabına harcanabilir bir kazım ödülü (regtest'te 50 KUANT) kazandırır.
+// fund id hesabına harcanabilir bir kazım ödülü (regtest'te 50 KUANTBTC) kazandırır.
 func (n *testNode) fund(id string) {
 	n.t.Helper()
 	n.mine(1, id)

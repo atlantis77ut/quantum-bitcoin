@@ -220,7 +220,7 @@ func gatherChain(c *Client, hist *History, moved *Pending, extra []uint64, h Hea
 		return nil, err
 	}
 	if bal.PendingOutgoing != 0 {
-		return nil, fmt.Errorf("%w (%s KUANT): uzlaştırma zincirdeki işlemleri sayar; o işlem onaylanana ya da havuzdan düşene kadar "+
+		return nil, fmt.Errorf("%w (%s KUANTBTC): uzlaştırma zincirdeki işlemleri sayar; o işlem onaylanana ya da havuzdan düşene kadar "+
 			"bekleyin", ErrPoolBusy, core.FormatAmount(bal.PendingOutgoing))
 	}
 	m, tip := pol.NextNonce, min(pol.TipHeight, bal.TipHeight)

@@ -256,7 +256,7 @@ func TestPrepareNodeClaims(t *testing.T) {
 	// Düğümün havuzunda bu adresten giden işlem bekliyorsa (bu cüzdan dosyasında kaydı olmayan bir
 	// işlem) özet kurulmaz: üstüne imzalanan işlem ikinci bir ödeme olurdu.
 	s.set(func(s *stubNode) { s.poolOut = core.Coin + core.MempoolMinFee })
-	if _, err := prepareSynced(c, h, p, req, testNow); !errors.Is(err, ErrPoolBusy) || !strings.Contains(err.Error(), "(1.00001000 KUANT)") {
+	if _, err := prepareSynced(c, h, p, req, testNow); !errors.Is(err, ErrPoolBusy) || !strings.Contains(err.Error(), "(1.00001000 KUANTBTC)") {
 		t.Errorf("havuzda bekleyen giden işlem: %v", err)
 	}
 	s.set(func(s *stubNode) { s.poolOut = 0 })

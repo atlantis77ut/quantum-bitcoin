@@ -313,7 +313,7 @@ func TestSendID(t *testing.T) {
 		w.send(n, to, "7", "-id", id).want(t, exitConfirmed, "Yeni işlem imzalanmadı: istek kimliği "+id+" ile ödeme zaten yapıldı. İşlem "+sent+
 			", 5 yüksekliğindeki blokta, 1 onay.").unsigned(t)
 		w.pending(n, "-id", id).want(t, exitConfirmed, "İstek kimliği "+id+": ÖDENDİ. İşlem "+sent+", 5 yüksekliğindeki blokta, 1 onay.",
-			"Alıcı: "+to, "Tutar: 7.00000000 KUANT")
+			"Alıcı: "+to, "Tutar: 7.00000000 KUANTBTC")
 	}
 	// Aynı kimlik başka tutarla ya da başka alıcıyla: 7. -repeat-of bunu aşmaz.
 	w.send(n, to, "8", "-id", id).want(t, exitConflict, reused+":", sent, "başka bir ödeme için başka bir kimlik verin").unsigned(t)
@@ -705,8 +705,8 @@ func TestReconcileCommand(t *testing.T) {
 	for _, answer := range []string{"hayır\n", "", "e\n", "yinele\n"} {
 		r := c.reconcile(n, answer).want(t, exitError, "Uzlaştırma: düğümün ucu 6, düğümün bildirdiği sıradaki nonce 3, cüzdanın sayacı 1.",
 			"Geçmişe aktarılacak işlemler: 2.", "imzaları doğrulandı", "  nonce 1: "+first, "  nonce 2: "+second,
-			"alıcı "+to+", tutar 7.00000000 KUANT, ücret 0.00001000 KUANT, 5 yüksekliğindeki blokta",
-			"alıcı "+to+", tutar 2.00000000 KUANT, ücret 0.00001000 KUANT, 6 yüksekliğindeki blokta",
+			"alıcı "+to+", tutar 7.00000000 KUANTBTC, ücret 0.00001000 KUANTBTC, 5 yüksekliğindeki blokta",
+			"alıcı "+to+", tutar 2.00000000 KUANTBTC, ücret 0.00001000 KUANTBTC, 6 yüksekliğindeki blokta",
 			"Cüzdanın sayacı: 1 yerine 3 olacak.", "Vazgeçildi; hiçbir şey değişmedi.")
 		// Onaylanacak plan, sorunun yazıldığı yere (standart hata) yazılır: standart çıktısı dosyaya
 		// yönlendirilmiş komutta kullanıcı neyi onayladığını görür.
@@ -1044,7 +1044,7 @@ func TestReorgSwapsPayment(t *testing.T) {
 
 	// Bu dosyanın ödemesi cüzdanın düğümünde onaylanır ve kaydı kapatılır.
 	lost := w.pay(n, elsewhere, "3", miner, "-id", "fatura-s")
-	// Kopya aynı nonce ile öteki kolda ödeme yapar: alıcıya 4 KUANT.
+	// Kopya aynı nonce ile öteki kolda ödeme yapar: alıcıya 4 KUANTBTC.
 	theirs := txidOf(t, c.send(other, to, "4").want(t, exitOK, "Nonce 1;"))
 	other.mine(1, miner)
 	// Bu dosyanın sonraki ödemesi (aynı alıcıya aynı tutar, kendi istek kimliğiyle) iki kola da ulaşır
