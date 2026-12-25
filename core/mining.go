@@ -21,6 +21,10 @@ var (
 	ErrStaleTemplate = errors.New("kazım şablonu eskidi: zincirin ucu değişti")
 	// ErrMiningStopped kazım dışarıdan durduruldu.
 	ErrMiningStopped = errors.New("kazım durduruldu")
+	// ErrMinerTimeAhead ucun üstüne kazılacak bloğun taşıyabileceği en erken damga (medyan + 1) yerel
+	// saatin FTL'den fazla ilerisinde: düğüm o bloğu kendisi reddederdi. Kazılmaz; saat ilerleyince
+	// ya da uç değişince yeniden denenir. Düğüm politikasıdır, geçerlilik kuralını değiştirmez.
+	ErrMinerTimeAhead = errors.New("kazım bekliyor: yeni bloğun en erken damgası yerel saatin çok ilerisinde")
 )
 
 // mineChunk zaman damgası tazelenmeden, durdurma ve uç değişimi denetlenmeden önce her
@@ -37,7 +41,9 @@ type Template struct {
 }
 
 // NewTemplate işlemleri ucun durumuna göre doğrular, geçersizleri ayıklar, madenci ödülünü
-// ekler ve kazılacak bloğu kurar. Okuma kilidiyle çalışır.
+// ekler ve kazılacak bloğu kurar. Okuma kilidiyle çalışır. Düğümün kendi reddedeceği bir damga
+// gerekiyorsa ErrMinerTimeAhead döner; bu, işlemler doğrulanmadan önce bakılır: bekleyen kazıcı her
+// denemede imzaları yeniden doğrulatmaz.
 func (bc *Blockchain) NewTemplate(transactions []Transaction, minerAddress string) (*Template, error) {
 	if !crypto.IsValidAccountID(minerAddress) {
 		return nil, fmt.Errorf("%w: madencinin hesap kimliği", ErrBadReceiver)
@@ -48,6 +54,14 @@ func (bc *Blockchain) NewTemplate(transactions []Transaction, minerAddress strin
 	tip := bc.tip
 	height := tip.Height + 1
 	subsidy := BlockSubsidy(height, bc.params)
+	mtp, err := bc.mtpLocked(tip.Hash, nil)
+	if err != nil {
+		return nil, err
+	}
+	timestamp, err := bc.minerTime(mtp, true)
+	if err != nil {
+		return nil, err
+	}
 
 	view := newStateView(bc)
 	// Doğrulayıcıyla aynı sıra: olgunlaşan coinbase işlemlerden önce.
@@ -92,14 +106,10 @@ func (bc *Blockchain) NewTemplate(transactions []Transaction, minerAddress strin
 		IsCoinbase: true,
 		Commitment: make([]byte, CoinbaseCommitmentSize),
 	}
-	mtp, err := bc.mtpLocked(tip.Hash, nil)
-	if err != nil {
-		return nil, err
-	}
 	b := &Block{
 		Version:      BlockVersion,
 		Index:        height,
-		Timestamp:    bc.minerTime(mtp, true),
+		Timestamp:    timestamp,
 		Transactions: append([]Transaction{coinbase}, accepted...),
 		PrevHash:     tip.Hash,
 		// Hedef yalnızca ebeveyne bağlıdır: zaman damgası tazelense de değişmez (asert.go).
@@ -110,19 +120,23 @@ func (bc *Blockchain) NewTemplate(transactions []Transaction, minerAddress strin
 }
 
 // minerTime kazılan bloğun zaman damgasıdır: yerel saat, ama ebeveynin medyan zamanının
-// üzerinde. Saat FTL'den fazla geride kaldıysa kendi bloğumuz da ErrTimestampFuture ile düşer;
-// nedeni görünür olsun. Aynı saniyede birkaç blok (regtest) olağandır; yalnızca belirgin geri
-// kalma uyarılır.
-func (bc *Blockchain) minerTime(mtp int64, warn bool) int64 {
-	ts := bc.now()
-	if ts <= mtp {
-		if warn && mtp-ts >= bc.params.TargetSpacing {
-			bc.log.Warn("yerel saat son blokların medyanının gerisinde; saatinizi NTP ile doğrulayın",
-				"medyan", mtp, "yerel", ts)
-		}
-		ts = mtp + 1
+// üzerinde. O damga yerel saati FTL'den fazla aşıyorsa kendi bloğumuz da ErrTimestampFuture ile
+// düşerdi: ErrMinerTimeAhead döner, kazılmaz. Yalnızca belirgin geri kalma uyarılır; hedefi sabit
+// ağda (regtest) sürekli kazım medyanı saatin önüne geçirir, orada geri kalma uyarılmaz.
+func (bc *Blockchain) minerTime(mtp int64, warn bool) (int64, error) {
+	now := bc.now()
+	if now > mtp {
+		return now, nil
 	}
-	return ts
+	ts := mtp + 1
+	if over := ts - now - MaxFutureDrift; over > 0 {
+		return 0, fmt.Errorf("%w: medyan %d, yerel %d, kalan %d sn", ErrMinerTimeAhead, mtp, now, over)
+	}
+	if warn && !bc.params.NoRetarget && mtp-now >= bc.params.TargetSpacing {
+		bc.log.Warn("yerel saat son blokların medyanının gerisinde; saatinizi NTP ile doğrulayın",
+			"medyan", mtp, "yerel", now)
+	}
+	return ts, nil
 }
 
 // Mine şablonu zincir kilidi tutmadan, mineWorkerCount iş parçacığıyla kazar. Tarama tablosuzdur
@@ -131,8 +145,9 @@ func (bc *Blockchain) minerTime(mtp int64, warn bool) int64 {
 // parçacıklar ardışık mineChunk'lık nonce dilimlerini tarar; turlar arasında koordinatör
 // parçacık durdurmayı, uç değişimini ve kazım duraklamasını (ErrMiningPaused, behind.go)
 // denetler ve zaman damgasını yerel saate tazeler: uzun
-// kazımda blok eskimiş damgayla (eşlerin medyanına göre geride) üretilmez. Bir turdaki tüm
-// parçacıklar aynı damgayla kazar ve tur bitmeden dönülmez. stop nil olabilir.
+// kazımda blok eskimiş damgayla (eşlerin medyanına göre geride) üretilmez. Saat kazım sürerken
+// geri alınıp en erken damga (medyan + 1) FTL'yi aşarsa tur başlamadan ErrMinerTimeAhead döner.
+// Bir turdaki tüm parçacıklar aynı damgayla kazar ve tur bitmeden dönülmez. stop nil olabilir.
 func (bc *Blockchain) Mine(t *Template, stop <-chan struct{}) (*Block, error) {
 	b := *t.Block // şablon değişmez; tekrar kazılabilir
 	target, err := TargetFromBits(b.Bits)
@@ -167,7 +182,11 @@ func (bc *Blockchain) Mine(t *Template, stop <-chan struct{}) (*Block, error) {
 		case paused:
 			return nil, ErrMiningPaused // şablon yarıda bırakılır: bayat ucun üstüne kazılmaz
 		}
-		if ts := bc.minerTime(t.mtp, false); !first && ts != b.Timestamp {
+		ts, err := bc.minerTime(t.mtp, false)
+		if err != nil {
+			return nil, err
+		}
+		if !first && ts != b.Timestamp {
 			b.Timestamp = ts
 			binary.BigEndian.PutUint64(hdr[20:28], uint64(ts))
 		}
@@ -250,10 +269,10 @@ func (bc *Blockchain) mineState(parent string) (stale, paused bool) {
 
 // checkMined kazılan bloğu zincir yazma kilidi alınmadan doğrular. Sıra ağdan gelen blokla aynıdır
 // (docs/MAINNET-ONCESI.md madde 7): biçim → sürüm → kimlik → beklenen bits → yükseklik → medyan
-// zaman (precheckLocked) → PoW (tek giriş noktası; yükseklik doğrulanmış ebeveyn + 1) → Merkle ve
-// gövde. Ebeveyn uç değilse blok bayattır (ErrStaleTemplate): kazılan blok yalnızca ucun üstüne
-// eklenir, ebeveyni bilinmeyen ya da geride kalmış blok için PoW ve imzalar denetlenmez. FTL burada
-// denetlenmez; zincire geçişte denetlenir (checkStateful). Ret önbelleğine yazmaz.
+// zaman (precheckLocked) → FTL → PoW (tek giriş noktası; yükseklik doğrulanmış ebeveyn + 1) →
+// Merkle ve gövde. Ebeveyn uç değilse blok bayattır (ErrStaleTemplate): kazılan blok yalnızca ucun
+// üstüne eklenir, ebeveyni bilinmeyen ya da geride kalmış blok için PoW ve imzalar denetlenmez. Ret
+// önbelleğine yazmaz.
 func (bc *Blockchain) checkMined(b *Block) error {
 	hdr, err := b.checkedHeader()
 	if err != nil {
@@ -273,6 +292,9 @@ func (bc *Blockchain) checkMined(b *Block) error {
 	if perr != nil {
 		return perr
 	}
+	if bc.tooFarAhead(b) {
+		return ErrTimestampFuture
+	}
 	if err := checkPoW(bc.params, &hdr, parent.Height+1); err != nil {
 		return err
 	}
@@ -282,8 +304,16 @@ func (bc *Blockchain) checkMined(b *Block) error {
 	return bc.checkBody(b)
 }
 
+// tooFarAhead bloğun damgasının yerel saatin FTL'den fazla ilerisinde olduğunu söyler.
+func (bc *Blockchain) tooFarAhead(b *Block) bool { return b.Timestamp-bc.now() > MaxFutureDrift }
+
 // SubmitBlock kazılan bloğu ağdan gelen bloklarla aynı doğrulamadan geçirip zincire ekler.
 // Blok ucun yeni hali olmazsa (uç bu arada değiştiyse) ErrStaleTemplate döner.
+//
+// FTL'yi aşan blok (kazım ile teslim arasında saat geri alındı) saklanmadan reddedilir: saklansaydı
+// zincire geçiş düşer, düğüm kendi bloğunun gerisinde sayılır (behind.go) ve aynı bloğu yeniden
+// kazınca ErrKnownBlock alırdı. Gövde doğrulaması ve kilit beklemesi zaman aldığından saat yazma
+// kilidi altında yeniden denetlenir.
 func (bc *Blockchain) SubmitBlock(b *Block) error {
 	if err := bc.checkMined(b); err != nil {
 		if errors.Is(err, ErrStaleTemplate) {
@@ -295,6 +325,9 @@ func (bc *Blockchain) SubmitBlock(b *Block) error {
 	defer bc.mu.Unlock()
 	if bc.lastHash != b.PrevHash {
 		return ErrStaleTemplate
+	}
+	if bc.tooFarAhead(b) {
+		return fmt.Errorf("üretilen blok doğrulanamadı: %w", ErrTimestampFuture)
 	}
 	if err := bc.storeAndActivateLocked(b); err != nil {
 		return fmt.Errorf("üretilen blok doğrulanamadı: %w", err)
