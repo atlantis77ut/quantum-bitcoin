@@ -10,7 +10,7 @@ Kuantuma dayanıklı imzalı, iş ispatı (PoW) tabanlı bir Layer-1 prototipi. 
 - **İş ispatı:** Autolykos v2 (Ergo'nun fonksiyonu) zincire özgü sabitlerle; tablo 2^26 eleman (2 GiB), tablo tohumu günde bir değişir. Blok kimliği 96 baytlık başlığın SHA256d özetidir; iş ispatı ondan ayrı denetlenir (isabet ≤ hedef). Zincire özgü sabitler hazır kazıcıları ve kiralama pazarını dışarıda bırakır; bu bir güvenlik önlemi değildir ([docs/GUVENLIK-VARSAYIMLARI.md](docs/GUVENLIK-VARSAYIMLARI.md)).
 - **Blok süresi:** 60 saniye. Zorluk her blokta ASERT ile ayarlanır (yarı ömür 2 saat).
 - **Emisyon:** premine yok. İlk 20.000 blokta doğrusal artan ödül, sonra blok başına 5 KUANTBTC; 2.100.000 blokta bir yarılanma; blok başına 0,1 KUANTBTC kuyruk ödülü. Kazım ödülü 240 blok sonra harcanabilir.
-- **Adresler:** Bech32m; ağ öneki (`kuant1…`, testnet `tkuant1…`, regtest `rkuant1…`) ve yazım denetimi taşır ([docs/CUZDAN.md](docs/CUZDAN.md), "Adres"). Zincire adres değil, gösterdiği hesap kimliği yazılır.
+- **Adresler:** Bech32m; ağ öneki (`kuant1…`, testnet `tkuant1…`, regtest `rkuant1…`) ve yazım denetimi taşır ([docs/CUZDAN.md](docs/CUZDAN.md), "Adres"). Zincire adres değil, gösterdiği hesap kimliği yazılır. Ödeme bağlantısı (`kuantbtc:<adres>?amount=12.5`) deneyseldir ve yalnızca test ağlarında çalışır ([docs/CUZDAN.md](docs/CUZDAN.md), "Ödeme bağlantısı").
 - **İşlemler:** her işlemin zorunlu bir son kullanma yüksekliği vardır.
 - **Zincir seçimi:** en çok birikmiş iş.
 - **Depolama:** LevelDB; durum güncellemeleri atomik batch'lerle yazılır.
@@ -56,6 +56,7 @@ go build -o qbtc-wallet ./cmd/qbtc-wallet
 ./qbtc-wallet new -wallet ~/cuzdan.json -network testnet   # yedek kodunu gösterir; kâğıda yazın
 ./qbtc-wallet info -wallet ~/cuzdan.json                   # bakiye (varsayılan düğüm http://127.0.0.1:9001)
 ./qbtc-wallet send -wallet ~/cuzdan.json -to <adres> -amount 12.5
+./qbtc-wallet address -wallet ~/cuzdan.json -uri -amount 12.5   # ödeme bağlantısı (deneysel)
 ./qbtc-wallet pending -wallet ~/cuzdan.json -close         # ödemenin sonucu; sonraki ödemeden önce kaydı kapatır
 ```
 
@@ -70,6 +71,7 @@ python3 -I scripts/lansman_commit_denetle_test.py
 python3 -I scripts/lansman_test.py
 python3 -I scripts/cuzdan_vektor.py
 python3 -I scripts/adres_vektor_test.py
+python3 -I scripts/odeme_baglantisi_vektor_test.py
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, düğüm ve cüzdan ikililerinin regtest'te birlikte uçtan uca sınaması (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
@@ -82,6 +84,7 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biç
 | `crypto/` | ML-DSA-65 anahtarları ve açılış denetimi |
 | `wallet/`, `cmd/qbtc-wallet/` | Komut satırı cüzdanı: kitaplık ve ikili |
 | `address/` | Adres metni: Bech32m, ağ öneki, yazım denetimi |
+| `payuri/` | Ödeme bağlantısı: ayrıştırıcı ve üretici (deneysel, uzlaşma dışı) |
 | `apitx/` | İşlemin HTTP API'sindeki görünümü (adresli) |
 | `network/` | HTTP API ve P2P |
 | `gpu/` | OpenCL kazıcısı ve çekirdek üreteci |
