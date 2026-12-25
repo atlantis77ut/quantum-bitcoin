@@ -66,6 +66,17 @@ go build -o qbtc-wallet ./cmd/qbtc-wallet
 
 Keep the wallet file outside the repository (the home directory in the example). The wallet stores the payments it has closed in a history file next to it and does not sign the same payment a second time on its own; scripts give every payment an ID (`send -id`). Commands, exit codes, the backup code, file formats, double-payment protection, trust in the node and limitations: [docs/CUZDAN.md](docs/CUZDAN.md).
 
+## Block explorer
+
+The read-only block explorer is also a separate binary: it reads a node's API and shows blocks, transactions, accounts and the network status in the browser. It trusts the node it is connected to and does not verify the chain itself. Its pages are in Turkish.
+
+```bash
+go build -o qbtc-explorer ./cmd/qbtc-explorer
+./qbtc-explorer -network testnet   # http://127.0.0.1:8080 (default node http://127.0.0.1:9001)
+```
+
+Decisions, limits and exposing it to the internet: [docs/GEZGIN.md](docs/GEZGIN.md).
+
 ## Tests
 
 ```bash
@@ -78,7 +89,7 @@ python3 -I scripts/adres_vektor_test.py
 python3 -I scripts/odeme_baglantisi_vektor_test.py
 ```
 
-In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs a format check, an end-to-end test of the startup check, an end-to-end test of the node and wallet binaries together on regtest (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), the correctness of the GPU kernel on pocl, and the Python computation of the genesis vectors that is independent of the Go code.
+In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs a format check, an end-to-end test of the startup check, an end-to-end test of the node and wallet binaries together on regtest (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), the same kind of test for the node and block explorer binaries (`scripts/gezgin_uctan_uca.py`), the correctness of the GPU kernel on pocl, and the Python computation of the genesis vectors that is independent of the Go code.
 
 ## Repository layout
 
@@ -88,6 +99,7 @@ In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) 
 | `crypto/` | ML-DSA-65 keys and the startup check |
 | `wallet/`, `cmd/qbtc-wallet/` | Command-line wallet: library and binary |
 | `address/` | Address text: Bech32m, network prefix, checksum |
+| `explorer/`, `cmd/qbtc-explorer/` | Read-only block explorer: library and binary |
 | `payuri/` | Payment link: parser and generator (experimental, not part of consensus) |
 | `apitx/` | The view of a transaction in the HTTP API (with addresses) |
 | `network/` | HTTP API and P2P |
