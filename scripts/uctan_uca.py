@@ -63,7 +63,8 @@ DECIMALS = 8  # core.AmountDecimals; düğümün /balance yanıtındaki decimals
 SCRIPTED = ("0.001", 100_000)  # send -yes ile gönderilen tutar: komut satırındaki yazımı ve taban birimi
 TYPED = ("0.002", 200_000)  # sahte terminalden onaylanarak gönderilen tutar
 # İşlem süresi, blok (send -lifetime). Yavaşlamanın başladığı yükseklikten (~1800) büyük olmalı ki işlem
-# hızlı dönemde eskimesin; ağın en uzun süresinin (10080) epey altında kalmalı ki cüzdanın saatten
+# hızlı dönemde eskimesin; sonrasında kazım saniyede ~6 blokla sürer (ölçüm: 30 sn'de 174 blok) ve 5000 blok
+# onay beklemelerinden çok daha uzundur. Ağın en uzun süresinin (10080) epey altında kalmalı ki cüzdanın saatten
 # kestirdiği yükseklik sınırı (wallet.ErrTipAhead), genesis'i yeni kazılmış bir regtest'te de aşılmasın.
 LIFETIME = "5000"
 
