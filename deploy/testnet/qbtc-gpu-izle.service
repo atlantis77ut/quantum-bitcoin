@@ -8,8 +8,10 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-# Denetim yetkisiz ve geçici bir kullanıcıyla yapılır; tek ayrıcalığı günlüğü okumaktır.
-DynamicUser=yes
+# Denetim yalnızca bu işe ait, yetkisiz bir kullanıcıyla yapılır; tek ayrıcalığı günlüğü okumaktır.
+# DynamicUser kullanılmaz: dbus-daemon geçici kullanıcıyı tanımaz ve systemctl show bağlanamaz.
+User=qbtc-izle
+Group=qbtc-izle
 SupplementaryGroups=systemd-journal
 ExecCondition=/usr/local/libexec/qbtc-gpu-izle
 # Yalnızca denetim 0 dönerse çalışır. "+": bu sabit komut root olarak koşar; denetimden metin almaz.
@@ -30,8 +32,12 @@ PrivateDevices=yes
 PrivateNetwork=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
 RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
 RestrictAddressFamilies=AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service

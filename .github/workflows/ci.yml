@@ -215,11 +215,6 @@ jobs:
       - name: Testnet kurulum dosyaları (servis bayrakları, liboqs sürümü, nginx sınırları)
         run: python3 -I scripts/testnet_dosyalari_test.py
 
-      # Birimler değiştirilmeden, sistem düzeyinde: yetkisiz denetim ve root yeniden başlatma ayrımı
-      # yalnızca burada sınanır. Ekran kartı yoktur; sahte düğüm kart hatası satırını yazar.
-      - name: Ekran kartı izleyicisi (gerçek systemd)
-        run: sudo bash scripts/gpu_izle_test.sh --sistem
-
       - name: Açılış denetimi uçtan uca (ML-DSA-65'i etkin olmayan liboqs ile düğüm açılmaz)
         run: |
           export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
@@ -529,6 +524,18 @@ jobs:
           grep -F 'birlikte verilemez' /tmp/launch.log
           # Hiçbir çalıştırma lansman dosyasına dokunmadı.
           git diff --exit-code -- core/mainnet.json
+
+  # Ayrı iştir: derleme gerektirmez, bir dakikada biter. Kapsayıcıda koşmaz, çalışan systemd ister.
+  gpu-izleyici:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Birimler değiştirilmeden, sistem düzeyinde: yetkisiz denetim ve root yeniden başlatma ayrımı
+      # yalnızca burada sınanır. Ekran kartı yoktur; sahte düğüm kart hatası satırını yazar.
+      - name: Ekran kartı izleyicisi (gerçek systemd)
+        run: sudo bash scripts/gpu_izle_test.sh --sistem
 
   # docs/TESTNET.md "Katılmak" adımları, temiz bir Ubuntu'da: paket listesi eksikse ya da kurulum
   # betiği bozulduysa yeni katılandan önce burada görünür. Önbellek bilerek kullanılmaz.

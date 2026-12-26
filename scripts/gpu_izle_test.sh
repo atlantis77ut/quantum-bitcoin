@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # deploy/testnet/qbtc-gpu-izle.* izleyicisini gerçek systemd ile, sahte bir düğümle uçtan uca sınar.
 #
-#   scripts/gpu_izle_test.sh             kullanıcı düzeyi: ayrıcalık gerekmez; DynamicUser, "+" ve
-#                                        yalıtım ayarları çıkarılır, yani yetki ayrımı sınanmaz
-#   sudo scripts/gpu_izle_test.sh --sistem   birimler değiştirilmeden, sistem düzeyinde (CI). Geçici
-#                                        olarak /run/systemd/system ve /usr/local/libexec'e yazar;
-#                                        bu adlardan biri zaten varsa çalışmaz
+#   scripts/gpu_izle_test.sh             kullanıcı düzeyi: ayrıcalık gerekmez; ayrı kullanıcı ve "+"
+#                                        çıkarılır, yani yetki ayrımı sınanmaz
+#   sudo scripts/gpu_izle_test.sh --sistem   servis birimi değiştirilmeden, sistem düzeyinde (CI). Geçici
+#                                        olarak /run/systemd/system ve /usr/local/libexec'e yazar,
+#                                        qbtc-izle kullanıcısını açar; bunlardan biri zaten varsa çalışmaz
 # Gerçek ekran kartı sınanmaz: düğümün yerine kart hatası satırını yazan bir betik çalışır.
 set -euo pipefail
 
@@ -38,8 +38,8 @@ for ad in $DUGUM $IZLE $SAAT; do
     exit 2
   fi
 done
-if [ $sistem = 1 ] && [ -e "$PROGRAM" ]; then
-  echo "$PROGRAM zaten var; sınama çalıştırılmadı" >&2
+if [ $sistem = 1 ] && { [ -e "$PROGRAM" ] || getent passwd qbtc-izle >/dev/null; }; then
+  echo "$PROGRAM ya da qbtc-izle kullanıcısı zaten var; sınama çalıştırılmadı" >&2
   rmdir "$T"
   exit 2
 fi
@@ -49,6 +49,7 @@ temizle() {
   rm -f "$BIRIMLER/$DUGUM" "$BIRIMLER/$IZLE" "$BIRIMLER/$SAAT" "$PROGRAM"
   sc daemon-reload || true
   sc reset-failed $IZLE $DUGUM 2>/dev/null || true
+  if [ $sistem = 1 ]; then userdel qbtc-izle || true; fi
   rm -rf -- "$T"
 }
 trap temizle EXIT
@@ -68,13 +69,14 @@ printf '[Service]\nExecStart=%s/dugum %s\n' "$T" "$T" > "$BIRIMLER/$DUGUM"
 sed "s/^EN_AZ_SN=600 /EN_AZ_SN=$BEKLE /" "$KAYNAK/qbtc-gpu-izle.sh" > "$T/izle"
 grep -q "^EN_AZ_SN=$BEKLE " "$T/izle"
 if [ $sistem = 1 ]; then
+  useradd --system --no-create-home --home-dir / --shell /usr/sbin/nologin qbtc-izle # docs/TESTNET.md
   install -m 0755 "$T/izle" "$PROGRAM"
   cp "$KAYNAK/$IZLE" "$BIRIMLER/$IZLE"
 else
   sed 's/systemctl show/systemctl --user show/' "$T/izle" > "$PROGRAM"
   chmod 755 "$PROGRAM"
   sed -E -e "s#/usr/local/libexec/qbtc-gpu-izle#$PROGRAM#" -e 's#^ExecStart=\+(.*systemctl)#ExecStart=\1 --user#' \
-    -e '/^(DynamicUser|SupplementaryGroups|NoNewPriv|Capab|Protect|Private|Restrict|SystemCall)/d' \
+    -e '/^(User|Group|SupplementaryGroups|CapabilityBoundingSet|ProtectHome|PrivateTmp)=/d' \
     "$KAYNAK/$IZLE" > "$BIRIMLER/$IZLE"
 fi
 sed 's#^OnCalendar=.*#OnCalendar=*:*:0/2#; s#^AccuracySec=.*#AccuracySec=100ms#' "$KAYNAK/$SAAT" > "$BIRIMLER/$SAAT"

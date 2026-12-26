@@ -108,8 +108,10 @@ class GpuIzleyici(unittest.TestCase):
         self.assertEqual(re.findall(r"^Exec\w+=.*$", birim, re.M), [
             "ExecCondition=/usr/local/libexec/qbtc-gpu-izle",
             "ExecStart=+/usr/bin/systemctl --no-block try-restart qbtc-testnet.service"])
-        for satir in ("DynamicUser=yes", "NoNewPrivileges=yes", "CapabilityBoundingSet="):
+        for satir in ("User=qbtc-izle", "NoNewPrivileges=yes", "CapabilityBoundingSet="):
             self.assertRegex(birim, rf"(?m)^{satir}$")
+        self.assertNotIn("DynamicUser", birim)  # dbus-daemon geçici kullanıcıyı reddeder
+        self.assertRegex(oku("docs/TESTNET.md"), r"(?m)^\s*sudo useradd --system .* qbtc-izle$")
 
     @unittest.skipIf(os.name == "nt", "sh ister")
     def test_kararlar(self):

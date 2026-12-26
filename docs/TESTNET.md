@@ -198,6 +198,7 @@ Gerekenler: **doğrudan Linux kurulu bir makine**, en az 4 GB bellekli bir kart 
 - Ekran kartı izleyicisini kurun (**yalnızca bu makineye**, sunuculara değil):
 
   ```bash
+  sudo useradd --system --no-create-home --home-dir / --shell /usr/sbin/nologin qbtc-izle
   sudo install -D -m 0755 deploy/testnet/qbtc-gpu-izle.sh /usr/local/libexec/qbtc-gpu-izle
   sudo install -m 0644 deploy/testnet/qbtc-gpu-izle.service deploy/testnet/qbtc-gpu-izle.timer /etc/systemd/system/
   sudo systemctl daemon-reload && sudo systemctl enable --now qbtc-gpu-izle.timer
@@ -285,7 +286,7 @@ Doğrulanmayan (açılıştan önce ya da açılışta, işletmeci yapar):
 - [ ] Ödül cüzdanı düğümlerin dışında, yedek kodu kâğıtta.
 - [ ] Liste PR'ı birleşti ve temiz makineden `-peer`'siz katılım denendi.
 - [ ] Bellek, disk ve bant kullanımı bir hafta izlendi.
-- [ ] Ekran kartı izleyicisi kazan makinede kurulu (`systemctl list-timers qbtc-gpu-izle.timer`). Gerçek kartın hatasıyla ve gerçek kazan makinede **denenmedi**; yetki ayrımını (`DynamicUser`, root komutu) yalnızca CI sınar.
+- [ ] Ekran kartı izleyicisi kazan makinede kurulu (`systemctl list-timers qbtc-gpu-izle.timer`). Gerçek kartın hatasıyla ve gerçek kazan makinede **denenmedi**; yetki ayrımını (`qbtc-izle` kullanıcısı, root komutu) yalnızca CI sınar.
 - [ ] Kazan makine açılıştan sonra bir gün kesintisiz kazdı (24 tablo yenilemesi, günlükte kart hatası yok).
 - [ ] Kazan makine bir kez kapatılıp açıldı; ağ sürdü ve sunucular yetişti.
 - [ ] GitHub "Private vulnerability reporting" açıldı ve README "Güvenlik" bölümüne yazıldı.
