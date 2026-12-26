@@ -5,7 +5,8 @@ kazmaz, yalnızca kazım arayüzünü açar; havuz (qbtc-pool) ondan iş alır; 
 Hepsi yalnızca 127.0.0.1'i dinler. Denetlenenler: anahtarsız ve yanlış anahtarlı çağrının reddi, zincirin havuzun
 bloklarıyla uzaması ve ödülün havuz adresine gitmesi, payların kazıcının adresine yazılması, geçersiz pay ve bozuk
 satırın sayılmaması, düğüm kapanıp açılınca kazımın sürmesi, kaydın havuz yeniden açılınca korunması, yanlış
-ayarların ve mainnet'in reddi, SIGTERM ile 0 çıkış kodu.
+ayarların ve mainnet'in reddi, iki bağlantının TLS ile kurulması ve tanınmayan sertifikanın reddi, SIGTERM ile 0
+çıkış kodu.
 
 Kullanım (ikililer önce derlenir):
     go build -o /tmp/qbtc . && go build -o /tmp/qbtc-pool ./cmd/qbtc-pool && go build -o /tmp/qbtc-miner ./cmd/qbtc-miner
@@ -13,7 +14,8 @@ Kullanım (ikililer önce derlenir):
 
 Sondaki seçenekler birinci kazıcıya eklenir (ör. -gpu). Çıkış kodu: 0 bütün denetimler tuttu; 1 bir denetim tutmadı
 ya da süre aşıldı; 2 kullanım hatası. Betik geçici bir dizinde çalışır, onu siler ve başlattığı süreçleri durdurur.
-Erişim anahtarı her koşuda rastgele üretilir ve çıktıya yazılmaz. Yalnızca Python'un standart kütüphanesi.
+Erişim anahtarı ve sertifika her koşuda yeniden üretilir, çıktıya yazılmaz. Python'un standart kütüphanesi ve
+`openssl` komutu yeter.
 """
 
 import http.client
@@ -200,8 +202,9 @@ class Scenario:
                 "-token-file", token_file, "-db", os.path.join(self.dir, "havuz-db"),
                 "-listen", "127.0.0.1:%d" % listen, "-status", "127.0.0.1:%d" % status]
 
-    def miner(self, address, worker, extra):
-        return self.start(worker, [self.miner_bin, "-network", "regtest", "-pool", "tcp://127.0.0.1:%d" % self.listen,
+    def miner(self, address, worker, extra, url=None):
+        url = url or "tcp://127.0.0.1:%d" % self.listen
+        return self.start(worker, [self.miner_bin, "-network", "regtest", "-pool", url,
                                    "-address", address, "-worker", worker, "-threads", "1"] + extra)
 
     def tip(self):
@@ -265,7 +268,11 @@ class Scenario:
         big.close()
         expect("bozuk ve dev satır bağlantıyı kapattı, pay yazılmadı", self.shares() == {}, self.shares())
 
-        miners = [self.miner(first, "bir", self.miner_args), self.miner(second, "iki", [])]
+        # Birinci kazıcı yalnız başlar: yavaş bir aygıtta (CI'da pocl) ikincisi ucu sürekli ilerletip onun
+        # bütün paylarını bayatlatabilir.
+        miners = [self.miner(first, "bir", self.miner_args)]
+        wait_until("birinci kazıcının payı yazıldı", lambda: first in self.shares())
+        miners.append(self.miner(second, "iki", []))
         wait_until("zincir %d. bloğu geçti" % BLOCKS, lambda: self.tip() >= BLOCKS)
         wait_until("iki kazıcının payları kendi adreslerine yazıldı", lambda: set(self.shares()) == {first, second})
         block = request(self.api, "GET", "/latestblock")[1]
@@ -302,9 +309,40 @@ class Scenario:
 
         self.stop("havuz", pool)
         self.stop("düğüm", node)
+        self.run_tls(reward, first, work_addr)
         for name in ("dugum", "havuz", "bir", "iki"):
             with open(os.path.join(self.dir, name + ".log"), encoding="utf-8", errors="replace") as f:
                 expect("%s günlüğünde erişim anahtarı yok" % name, self.token not in f.read())
+
+
+    def run_tls(self, reward, first, work_addr):
+        """Aynı zincirle düğüm-havuz ve havuz-kazıcı bağlantılarını kendinden imzalı sertifikayla kurar."""
+        cert, key = os.path.join(self.dir, "sinama.crt"), os.path.join(self.dir, "sinama.key")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+                        "-days", "1", "-subj", "/CN=sinama", "-addext", "subjectAltName=IP:127.0.0.1",
+                        "-keyout", key, "-out", cert],
+                       check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=COMMAND_TIMEOUT)
+        node = self.start("dugum", self.node_args("db", work_addr, reward)
+                          + ["-mining-tls-cert", cert, "-mining-tls-key", key])
+        args = self.pool_args(self.token_file, self.listen, self.status) + ["-tls-cert", cert, "-tls-key", key]
+        args[args.index("-node") + 1] = "https://" + work_addr
+        pool = self.start("havuz", args + ["-node-ca", cert])
+        wait_until("TLS: havuz https düğümden iş alıyor", lambda: request(self.status, "GET", "/status")[1]["mining"])
+        expect("TLS: şifresiz istek iş almıyor", request(self.work, "GET", "/work", token=self.token)[0] != 200)
+
+        before = self.shares().get(first, 0)
+        url = "tls://127.0.0.1:%d" % self.listen
+        stranger = self.miner(first, "guvensiz", [], url)
+        log = os.path.join(self.dir, "guvensiz.log")
+        wait_until("TLS: tanınmayan sertifika reddediliyor", lambda: "x509" in open(log, encoding="utf-8").read())
+        self.stop("TLS: sertifikayı tanımayan kazıcı", stranger)
+        expect("TLS: reddeden kazıcı pay göndermedi", self.shares().get(first, 0) == before, self.shares())
+        miner = self.miner(first, "bir", ["-pool-ca", cert], url)
+        wait_until("TLS: kazıcının payı yazıldı", lambda: self.shares().get(first, 0) > before)
+        self.stop("TLS: kazıcı", miner)
+        self.stop("TLS: havuz", pool)
+        self.stop("TLS: düğüm", node)
 
 
 def on_alarm(signum, frame):

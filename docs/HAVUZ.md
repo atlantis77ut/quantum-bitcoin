@@ -90,7 +90,7 @@ Her istek `Authorization: Bearer <anahtar>` ister. Yanıtlar JSON'dur; hata `{"e
 
 Dışarıdan blok gövdesi kabul edilmez: gövde düğümde kalır, istemci yalnızca iş kimliği ve nonce gönderir. Blok, düğümün kendi kazımıyla aynı yoldan (`core.SubmitBlock`) baştan doğrulanarak girer.
 
-Düğümün kendi kazıcısının beklediği durumlarda iş verilmez (503): düğüm en az zincir işinin altındayken, kazım duraklatılmışken, son blokların zamanı yerel saatin çok ilerisindeyken. **Kazım duraklatılmışken bulunan blok da alınmaz.** Daha önce "kendi bloğunu reddetme" seçeneği, dış kazıcı olmadığı ve yarış bir kazım turuyla sınırlı kaldığı için reddedilmişti ([MAINNET-ONCESI.md](MAINNET-ONCESI.md), "Teknik borç"); dış kazıcı bu gerekçeyi ortadan kaldırdığından denetim bu arayüze kondu, `core/` değişmedi. `-mine-while-behind` burada da geçerlidir.
+Düğümün kendi kazıcısının beklediği durumlarda iş verilmez (503): düğüm en az zincir işinin altındayken, kazım duraklatılmışken, son blokların zamanı yerel saatin çok ilerisindeyken. **Kazım duraklatılmışken bulunan blok da alınmaz.** Daha önce "kendi bloğunu reddetme" seçeneği, dış kazıcı olmadığı ve yarış bir kazım turuyla sınırlı kaldığı için reddedilmişti ([MAINNET-ONCESI.md](MAINNET-ONCESI.md), "Teknik borç"); dış kazıcı bu gerekçeyi ortadan kaldırdığından denetim bu arayüze kondu, `core.SubmitBlock` değişmedi. `-mine-while-behind` burada da geçerlidir.
 
 ## Protokol
 
@@ -150,7 +150,7 @@ Aynı nonce bir işte bir kez sayılır; duraklama ve yeniden bağlanma bunu de�
 - Düğüm bloğu aldıktan sonra kayıt yazılmadan havuz çökerse blok rapora girmez. Blok zincirdedir ve düğümün günlüğünde görünür.
 - Pay kaydının eski yükseklikleri silinmez. Kayıt yükseklik ve adres başına bir satırdır.
 - 1000 ayrı ağdan (IPv4 /24 ya da IPv6 /48; IPv6'da tek bir /32 yeter) birer bağlantı açan saldırgan yuvaları yine doldurabilir. Bir uç sürerken on binlerce kez girip çıkan biri de boş nonce alanlarını tüketip yeni girişleri uç değişene kadar `busy` ile bekletebilir; bağlı kazıcılar etkilenmez. Kazıcı kimliği ya da kaydı yoktur.
-- Aynı turda bulunan ikinci pay GPU'da kaybolur. Pay sıklığı tur süresinden (~0,1 sn) çok seyrek olduğundan kayıp olağan durumda küçüktür; girişteki uçta (sabit zorluk, ortalama bir blok süresi) çok hızlı kartta belirginleşir: 40 MH/s'de yaklaşık onda bir, 1 GH/s'de çoğu.
+- Aynı turda bulunan ikinci nonce GPU'da kaybolur; bu bir pay da olabilir, blok da. Pay sıklığı tur süresinden (~0,1 sn) çok seyrek olduğundan kayıp olağan durumda küçüktür; girişteki uçta (sabit zorluk, ortalama bir blok süresi) çok hızlı kartta belirginleşir: 40 MH/s'de yaklaşık onda bir, 1 GH/s'de çoğu.
 - Yeni ucu havuzdan önce öğrenen kazıcı (düğüm geride kaldıysa ya da kendi bulduğu bloğu bekletiyorsa) hedefini pay sayısıyla sınırlı ölçüde (en çok dört kat yukarı ya da aşağı) o uca göre ayarlayabilir; girişi yineleyen biri hedefi ipucuyla daha geniş ayarlayabilir, ama rastgele nonce alanı tutana kadar çok sayıda IP'den binlerce giriş ister. Pencere kısadır ve bloğu bekletmek ödülü riske atar.
 - Gerçek ekran kartında havuzla uzun süreli kazım ölçülmedi.
 
