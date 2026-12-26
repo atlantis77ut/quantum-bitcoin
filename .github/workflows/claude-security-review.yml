@@ -14,8 +14,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  review:
+  # Anahtar yoksa inceleme yapılamaz: "review" başarısız değil, atlanmış görünür. Atlanan inceleme
+  # "bulgu yok" demek değildir. secrets iş düzeyindeki if'te okunamadığı için ayrı iştir.
+  anahtar:
     if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      var: ${{ steps.bak.outputs.var }}
+    steps:
+      - id: bak
+        env:
+          VAR: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          echo "var=$VAR" >> "$GITHUB_OUTPUT"
+          if [ "$VAR" != true ]; then
+            echo "::warning title=Claude incelemesi yapılmadı::ANTHROPIC_API_KEY bu çalışmada yok (tanımlı değil ya da PR bir çataldan geliyor); PR otomatik incelenmedi."
+          fi
+
+  review:
+    needs: anahtar
+    if: needs.anahtar.outputs.var == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

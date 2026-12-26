@@ -1,0 +1,11 @@
+# Yalnızca kazan makinede: docs/TESTNET.md ("Kazan makine").
+
+[Unit]
+Description=KuantBTC testnet GPU watchdog timer
+
+[Timer]
+OnCalendar=*:0/2
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
