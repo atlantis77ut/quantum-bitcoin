@@ -68,6 +68,16 @@ class Servisler(unittest.TestCase):
         self.assertEqual(api, "127.0.0.1:9001")
         self.assertIn(f"-node http://{api} ", gezgin)
 
+    def test_gpu_eki(self):
+        """Ek, birimin komutuna yalnızca -mine-gpu katar; birim değişince ek de değişmelidir."""
+        def komut(yol):
+            return re.findall(r"^ExecStart=(.+)$", oku(yol), re.M)
+        ek = "deploy/testnet/gpu.conf"
+        self.assertEqual(komut(ek), [komut("deploy/testnet/qbtc-testnet.service")[0] + " -mine-gpu"])
+        self.assertIn("mine-gpu", bayraklar(oku("main.go")))
+        self.assertRegex(oku(ek), r"(?m)^ExecStart=\n")  # boş satır birimin komutunu siler
+        self.assertRegex(oku(ek), r"(?m)^PrivateDevices=no$")
+
     def test_ortam_degiskenleri(self):
         birim = ayarsiz(oku("deploy/testnet/qbtc-testnet.service"))
         kullanilan = set(re.findall(r"\$\{(QBTC_[A-Z_]+)\}", birim))

@@ -553,6 +553,10 @@ jobs:
         run: |
           DEBIAN_FRONTEND=noninteractive apt-get install -y nginx openssl systemd
           systemd-analyze verify deploy/testnet/qbtc-testnet.service deploy/testnet/qbtc-explorer.service
+          # Ekran kartı eki birimin üstüne konunca da geçerli kalmalı.
+          install -D -m 0644 deploy/testnet/qbtc-testnet.service /etc/systemd/system/qbtc-testnet.service
+          install -D -m 0644 deploy/testnet/gpu.conf /etc/systemd/system/qbtc-testnet.service.d/gpu.conf
+          systemd-analyze verify qbtc-testnet.service
           d=/etc/letsencrypt/live/explorer.testnet.kuantbtc.com
           mkdir -p "$d"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=explorer.testnet.kuantbtc.com \

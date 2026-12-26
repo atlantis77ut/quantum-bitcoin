@@ -13,7 +13,7 @@ Testnet değeri olmayan bir deneme ağıdır. Test parası hiçbir şeye karşı
 | Listenin yazılıma girişi | Açılış günü, sunucular sınandıktan sonra ayrı bir PR ile | Şimdi |
 | Zincir | Bugünkü testnet genesis'i (2026-12-24) sürer; uzlaşma parametresi değişmez | Açılışta yeni genesis |
 | Sıfırlama | Aşağıda, "Sıfırlama politikası" | Duyurusuz sıfırlama |
-| Kazım | Sunucular işlemciyle kazar; ağ durursa ekran kartı kısa süre devreye girer | Sürekli GPU; yalnızca işlemci; uzlaşmaya kolay blok kuralı eklemek |
+| Kazım | Proje sahibinin bir ekran kartı sürekli kazar; sunucular kazmaz | İşlemciyle kazım ve gerekince GPU (önce seçildi, duraklama hesabı görülünce aynı gün değiştirildi); uzlaşmaya kolay blok kuralı eklemek |
 | Hizmetler | Düğümler ve blok gezgini (`explorer.testnet.kuantbtc.com`) | Açılışta havuz |
 | Test parası | Kazarak ya da istek üzerine elle | Otomatik dağıtım sayfası |
 | Dağıtım | Kaynaktan, tek kurulum betiğiyle ([scripts/kur.sh](../scripts/kur.sh)) | Hazır ikili |
@@ -25,20 +25,24 @@ Alan adı kararı yalnızca testnet içindir. Mainnet'in listesi, en az üç ba�
 ## Bugünkü ağ parametreleri neden yeterli
 
 - **Genesis'in eski olması zorluğu bozmaz:** ASERT'in çapası 1. bloktur. Şart, 1. bloğun açılış anında ve saati doğru bir düğümle kazılmasıdır.
-- **Zorluk işlemciyle başlar:** başlangıç hedefi yaklaşık 2^16, taban 2^8 denemedir. Bir çekirdek saniyede 2.000–4.000 deneme yapar.
+- **Başlangıç zorluğu düşüktür:** hedef yaklaşık 2^16, taban 2^8 denemedir. Kart açılınca bloklar art arda gelir: 20 MH/s'lik kartta zorluğun kartın hızına oturması benzetimde yaklaşık 2.000 blok ve altı saat sürüyor; blokların çoğu ilk saatte gelir. Bu sürede sunucuların yetişip yetişmediği izlenir.
 - **Tablo mainnet'inkiyle aynı boydadır** (2^26 eleman, 2 GiB), tohumu saatte bir değişir. GPU ile kazanın kartında en az 4 GB bellek olmalıdır.
 - **Zincir kolayca yeniden yazılabilir.** Tek bir ekran kartı bütün sunuculardan hızlıdır; genesis de herkese açık olduğundan biri önceden gizli bir zincir kazmış olabilir. Paranın değeri olmadığı için kabul edildi. Testnet onayına dayanarak hiçbir şey teslim edilmemelidir.
 
-### Ağ neden durabilir
+### Zinciri tek bir kart yürütür
 
-Bir bloğun hedefi yalnızca önceki bloğa bağlıdır; beklerken zorluk düşmez. Güçlü bir kart zorluğu yükseltip giderse kalan kazıcıların bir sonraki bloğu o zorlukta bulması gerekir. Üç sunucuda birer çekirdekle (yaklaşık 9.000 deneme/sn) ve altı saat kazıp giden bir kartla yapılan benzetimde en uzun duraklama ortancası:
+Bir bloğun hedefi yalnızca önceki bloğa bağlıdır; beklerken zorluk düşmez. Bu yüzden ağ, sürekli kazan karta bağlıdır:
 
-| Giden kart | Kendi hâline bırakılırsa | "Duran ağı kurtarmak" ile |
-|---|---|---|
-| 20 MH/s (GTX 1050 Ti) | yaklaşık 1 gün | yaklaşık 1 gün |
-| 200 MH/s | yaklaşık 10 gün | yaklaşık 29 saat |
+- **Başka bir kart gelip giderse** ağ durmaz, yavaşlar. 20 MH/s'lik sürekli kartla (GTX 1050 Ti ölçeği) ve altı saat kazıp giden bir ziyaretçiyle yapılan benzetimin ortancaları (gerçek ağda ölçülmedi):
 
-Bunlar tahmindir, gerçek ağda ölçülmedi.
+  | Giden kart | En uzun blok aralığı | Olağan hıza dönüş |
+  |---|---|---|
+  | 20 MH/s | yaklaşık 10 dakika | yaklaşık 2 saat |
+  | 200 MH/s | yaklaşık 25 dakika | yaklaşık 9 saat |
+  | 1 GH/s | 1 saatten çok | yaklaşık 14 saat |
+
+- **Sürekli kart kapanırsa** ve başka kazan yoksa ağ durur; kart açılınca kaldığı yerden sürer. Kalıcı olarak kapatılacaksa "Kart kalıcı olarak kapanırsa" bölümüne bakın.
+- **İşlemciyle katılan neredeyse hiç blok bulamaz.** Test parası onlara elle verilir.
 
 ## Katılmak
 
@@ -74,8 +78,8 @@ Düğümü `-mine <adres>` ekleyerek yeniden başlatırsanız kazar. Ekran kart�
 
 ### Test parası
 
-- **Kazarak:** ödül 240 blok (yaklaşık 4 saat) sonra harcanabilir. Blok başına ödül ilk 20.000 blokta sıfırdan 5 KUANTBTC'ye çıkar; ilk gün toplam yaklaşık 259 KUANTBTC çıkar.
-- **İsteyerek:** ağda ekran kartı varken işlemciyle blok bulmak zordur. GitHub'da başlığı "testnet parası" olan bir istek (issue) açıp `tkuant1...` adresinizi yazın. Adres herkese açık olur. Gönderim elle yapılır; süre sözü verilmez.
+- **Kazarak:** pratikte ekran kartı ister; bir çekirdek saniyede 2.000–4.000, sürekli kart 20 milyon deneme yapar. Ödül 240 blok (olağan hızda yaklaşık 4 saat) sonra harcanabilir. Blok başına ödül ilk 20.000 blokta sıfırdan 5 KUANTBTC'ye çıkar; ilk gün, açılıştaki hızlı bloklarla birlikte, benzetimde toplam yaklaşık 1.200 KUANTBTC çıkıyor.
+- **İsteyerek:** kartı olmayanların yolu budur. GitHub'da başlığı "testnet parası" olan bir istek (issue) açıp `tkuant1...` adresinizi yazın. Adres herkese açık olur. Gönderim elle yapılır; süre sözü verilmez.
 
 ### Sorun bildirmek
 
@@ -94,7 +98,7 @@ Yeni genesis bir uzlaşma değişikliğidir: ayrı PR, `devils-advocate`, vektö
 
 Dosyalar: [deploy/testnet/](../deploy/testnet/). Aşağıdakiler Debian/Ubuntu içindir ve her sunucuda yapılır.
 
-**Sağlayıcı.** Sözleşme hem blok zinciri düğümüne hem sunucuda kazıma izin vermelidir; bazı sağlayıcılar yasaklar. Örneğin [Hetzner'in bulut sözleşmesi](https://www.hetzner.com/legal/cloud-server/) kripto para kazımını yasaklar; şirket 2022'de düğüm çalıştırmanın da yasak olduğunu [bildirdi](https://www.theblock.co/post/165976/host-of-10-of-ethereum-nodes-prohibits-crypto-usage-discussing-consequences). Almadan önce sözleşmeyi okuyun, belirsizse yazılı sorun. Başlangıç için 2 çekirdek, 4 GB bellek ve 40 GB disk düşünüldü; bellek ve disk gereksinimi ölçülmedi (dolu bloklarla zincir günde yaklaşık 2,6 GB büyüyebilir).
+**Sağlayıcı.** Sözleşme blok zinciri düğümü çalıştırmaya izin vermelidir (sunucular kazmaz); bazı sağlayıcılar yasaklar. Örneğin [Hetzner'in bulut sözleşmesi](https://www.hetzner.com/legal/cloud-server/) kripto para kazımını yasaklar; şirket 2022'de düğüm çalıştırmanın da yasak olduğunu [bildirdi](https://www.theblock.co/post/165976/host-of-10-of-ethereum-nodes-prohibits-crypto-usage-discussing-consequences). Almadan önce sözleşmeyi okuyun, belirsizse yazılı sorun. Başlangıç için 2 çekirdek, 4 GB bellek ve 40 GB disk düşünüldü; bellek ve disk gereksinimi ölçülmedi (dolu bloklarla zincir günde yaklaşık 2,6 GB büyüyebilir).
 
 **DNS.** `testnet-1` … `testnet-3` için A kaydı (varsa AAAA). Cloudflare'de kayıt "yalnızca DNS" olmalıdır: P2P trafiği HTTP vekilinden geçmez.
 
@@ -117,8 +121,7 @@ journalctl -u qbtc-testnet -f
 `/etc/qbtc/testnet.env` içinde:
 
 - `QBTC_PEERS`: **öteki iki düğüm.** `testnet-1`'de `testnet-2.kuantbtc.com:18001,testnet-3.kuantbtc.com:18001`. Boş bırakılırsa düğüm gömülü listeyi kullanır ve kendisini de eş sayar.
-- `QBTC_MINE_ADDRESS`: ödül adresi. Cüzdanı kendi bilgisayarınızda oluşturun; sunucuya yalnızca adresi yazın, cüzdan dosyasını koymayın.
-- `QBTC_MINE_THREADS`: 1.
+- `QBTC_MINE_ADDRESS`: sunucularda **boş** (kazım yok). Yalnızca kazan makinede doldurulur; cüzdan dosyası hiçbir düğüme konmaz, yalnızca adres yazılır.
 
 Eşin adı değişen bir IP'ye çözülürse bağlantılar yeni adrese kendiliğinden gider, ama eşin korunan adres grubu yalnızca açılışta çözülür: IP değişince öteki düğümleri de yeniden başlatın.
 
@@ -142,10 +145,10 @@ Bilinen sınır: nginx bir bağlantıyı ancak istek başlığı tamamlanınca s
 
 ### Güncelleme
 
-Sunucuları tek tek güncelleyin; biri yükseklikte ötekilere yetişmeden sonrakine geçmeyin.
+Sunucuları tek tek güncelleyin; biri yükseklikte ötekilere yetişmeden sonrakine geçmeyin. **Kazan makinede betiği `--gpu` ile çalıştırın**; yoksa düğüm kartı açamaz ve ağ durur.
 
 ```bash
-git pull && bash scripts/kur.sh
+git pull && bash scripts/kur.sh   # kazan makinede: bash scripts/kur.sh --gpu
 sudo install -m 0755 qbtc qbtc-explorer /usr/local/bin/
 sudo systemctl restart qbtc-testnet
 sudo systemctl try-restart qbtc-explorer   # yalnızca gezginin sunucusunda etkilidir
@@ -160,7 +163,7 @@ curl -s 127.0.0.1:9001/mininginfo
 
 | Alan | Beklenen |
 |---|---|
-| `tip_height`, `tip_hash` | üç sunucuda aynı (bir-iki blok fark olağan) |
+| `tip_height`, `tip_hash` | üç sunucuda aynı (bir-iki blok fark olağan); yarım saattir ilerlemiyorsa kazan makineye bakın |
 | `behind_blocks` | 0 |
 | `mining_paused` | `false` |
 | `missing_data_alarm` | `false`; `true` ise diski ve belleği inceleyin |
@@ -174,21 +177,58 @@ sudo -u qbtc /usr/local/bin/qbtc -network testnet -db /var/lib/qbtc-testnet/zinc
 sudo systemctl start qbtc-testnet
 ```
 
-### Duran ağı kurtarmak
+### Kazan makine
 
-Son blok 30 dakikadan eskiyse ve sunucular çalışıyorsa zorluk büyük olasılıkla giden bir karttan kalmıştır. Kartı hemen çalıştırmak ağı yürütür ama zorluğu düşürmez: kart kapanınca ağ yine durur. Zorluk ancak zincir takvimin gerisine düşünce iner (her 2 saatte yarıya).
+Sürekli kazan ekran kartı ayrı bir makinededir, listede yer almaz ve dışarıya kapı açmaz: bulduğu bloğu üç sunucuya kendisi gönderir. Ev bağlantısı yeterlidir; IP'si yalnızca bağlandığı düğümlere görünür.
 
-1. Son bloktan sonra yaklaşık **30 saat** bekleyin (20 MH/s'lik bir kart gittiyse 22 saat yeter). Bu arada sunucular bloğu kendileri bulabilir.
-2. 4 GB'lık bir ekran kartı olan bir Linux makinede (kiralık olabilir) `bash scripts/kur.sh --gpu` ile derleyin ve düğümü `-mine <adres> -mine-gpu` ile çalıştırın; önce ağa yetişmesini bekleyin.
-3. İlk blok bulununca kartı **hemen** kapatın. Her fazladan dakika zorluğu yeniden yükseltir.
+Gerekenler: **doğrudan Linux kurulu bir makine**, en az 4 GB bellekli bir kart ve kartın OpenCL sürücüsü. Windows'ta WSL 2 işe yaramayabilir: geliştirme bilgisayarında (GTX 1050 Ti) WSL'de NVIDIA'nın OpenCL kitaplığı bulunmadı.
 
-Bu yol yalnızca benzetimle sınandı. İki kez üst üste gerekirse sürekli bir ekran kartı ya da kural değişikliği yeniden görüşülür.
+"Kurulum" adımlarını şu farklarla izleyin:
+
+- Derleme: `bash scripts/kur.sh --gpu`.
+- `/etc/qbtc/testnet.env`: `QBTC_PEERS` üç sunucunun üçü. `QBTC_MINE_ADDRESS` açılış gününe kadar **boş** kalır: erken yazılırsa 1. blok ve zorluğun çapası açılıştan önceye düşer.
+- `enable --now` komutundan önce ekran kartı ekini koyun:
+
+  ```bash
+  sudo install -D -m 0644 deploy/testnet/gpu.conf /etc/systemd/system/qbtc-testnet.service.d/gpu.conf
+  ```
+
+Adres boşken düğüm kartı hiç açmaz. Bu yüzden kartı açılıştan önce, blok kazmadan ve servisin başlıca kısıtlarıyla ölçün:
+
+```bash
+sudo systemd-run --pipe --wait --uid=qbtc -p SupplementaryGroups="video render" \
+  -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p ProtectSystem=strict -p ProtectHome=yes \
+  -p PrivateTmp=yes -p ProtectClock=yes -p RestrictAddressFamilies="AF_INET AF_INET6 AF_UNIX" \
+  -p SystemCallFilter=@system-service \
+  /usr/local/bin/qbtc -network testnet -mine-gpu -bench-hashrate 30s
+```
+
+NVIDIA kartı bulunamazsa `/dev/nvidia-uvm` oluşmamış olabilir; servis bu dosyayı kendisi oluşturamaz, sürücü açılışta oluşturmalıdır.
+
+Kart tabloyu saatte bir yeniden kurar. Makinenin uykuya geçmesi kapatılmalıdır. Kart sorununun iki biçimi vardır:
+
+- **Açılışta** kart açılamazsa düğüm durur ve servis 30 saniyede bir yeniden dener.
+- **Çalışırken** kart bir kez hata verirse düğüm kartı bırakır ve **işlemciyle sürer**. Servis sağlıklı görünür, ama ağ fiilen durur. Aşağıdaki komut satır döndürürse `sudo systemctl restart qbtc-testnet` ile kartı yeniden açın:
+
+  ```bash
+  journalctl -u qbtc-testnet --since "2 hours ago" | grep "kazım arka ucu devre dışı"
+  ```
+
+### Kart kalıcı olarak kapanırsa
+
+Önce yerine başka bir kart koyun; ağ böylece durmaz. Yerine kart konamıyorsa işlemciler o zorlukta blok bulamaz. Zorluk ancak zincir takvimin gerisine düşünce iner (her 2 saatte yarıya):
+
+1. Son bloktan sonra yaklaşık **30 saat** bekleyin (20 MH/s'lik ağda 22 saat yeter).
+2. Bir kartla (kiralık olabilir) tek blok kazın ve kartı **hemen** kapatın. Her fazladan dakika zorluğu yeniden yükseltir.
+3. En az üç çekirdekle işlemci kazımını açın. Bunu evdeki bir bilgisayarda ya da sözleşmesi kazıma izin veren bir sunucuda yapın; liste sunucuları yalnızca düğüm iznine göre seçildi.
+
+Bu yol yalnızca benzetimle sınandı.
 
 ## Açılış günü
 
-1. Üç sunucu kurulur; `QBTC_PEERS` ötekileri gösterir, `QBTC_MINE_ADDRESS` **boştur**.
-2. Üçünün de saati eşitli, 18001 dışarıdan erişilebilir ve genesis özeti aynıdır.
-3. `testnet-1`'de kazım adresi yazılır ve servis yeniden başlatılır: 1. blok bu anda kazılır. Blok ötekilere ulaşınca onların kazımı da açılır.
+1. Üç sunucu ve kazan makine kurulur; `QBTC_MINE_ADDRESS` hepsinde **boştur**.
+2. Hepsinin saati eşitli, 18001 dışarıdan erişilebilir ve genesis özeti aynıdır.
+3. Kazan makinede ödül adresi yazılır ve servis yeniden başlatılır: 1. blok bu anda kazılır. Blokların üç sunucuya ulaştığı denetlenir.
 4. Listeyi dolduran PR açılır (`network/addr.go`):
 
    ```go
@@ -211,15 +251,18 @@ Doğrulanan (2026-12-26, geliştirme bilgisayarında; ayrıntı en altta):
 Doğrulanmayan (açılıştan önce ya da açılışta, işletmeci yapar):
 
 - [ ] CI'daki temiz Ubuntu kurulumu (`kurulum` işi) geçti. `/usr/local`'a kurulum yalnızca orada ve root olarak sınanır; `sudo` ile kurulum ilk sunucuda görülür.
-- [ ] Üç sağlayıcının sözleşmesi düğüme ve kazıma izin veriyor.
+- [ ] Üç sağlayıcının sözleşmesi düğüme izin veriyor.
+- [ ] Kazan makine (Linux, OpenCL sürücüsü, en az 4 GB kart) hazır; "Kazan makine"deki ölçüm komutu servis kısıtlarıyla kartı açtı.
+- [ ] İlk altı saatteki hızlı bloklarda sunucular kazan makineye yetişti.
 - [ ] DNS kayıtları doğru ve "yalnızca DNS".
 - [ ] Servisler gerçek sunucuda, `qbtc` kullanıcısıyla ve bütün dosya sistemi kısıtlarıyla açıldı; yeniden başlatmadan sonra kendiliğinden kalktı.
 - [ ] 18001 dışarıdan açık; 9001 ve 8080 dışarıdan kapalı.
 - [ ] Sertifika alındı, `certbot renew --dry-run` geçti.
-- [ ] Ödül cüzdanı sunucu dışında, yedek kodu kâğıtta.
+- [ ] Ödül cüzdanı düğümlerin dışında, yedek kodu kâğıtta.
 - [ ] Liste PR'ı birleşti ve temiz makineden `-peer`'siz katılım denendi.
 - [ ] Bellek, disk ve bant kullanımı bir hafta izlendi.
-- [ ] Duran ağı kurtarma yolu gerçek kartla bir kez denendi.
+- [ ] Kazan makine açılıştan sonra bir gün kesintisiz kazdı (24 tablo yenilemesi, günlükte kart hatası yok).
+- [ ] Kazan makine bir kez kapatılıp açıldı; ağ sürdü ve sunucular yetişti.
 - [ ] GitHub "Private vulnerability reporting" açıldı ve README "Güvenlik" bölümüne yazıldı.
 - [ ] Duyurudan önce: marka vekili görüşü alındı; gezginde İngilizce ve bekleyen işlemler yeniden görüşüldü.
 
@@ -237,7 +280,7 @@ Söylenmeyecekler: [GUVENLIK-VARSAYIMLARI.md](GUVENLIK-VARSAYIMLARI.md) "Kısa �
 
 ## Sınama
 
-- `python3 -I scripts/testnet_dosyalari_test.py`: servis bayraklarının kodda var olduğu, API'nin yalnızca yerel dinlediği, alarm temizleme bayrağının bulunmadığı, liboqs sürümünün CI ile aynı olduğu, nginx'te ziyaretçi başına sınırların bulunduğu.
+- `python3 -I scripts/testnet_dosyalari_test.py`: servis bayraklarının kodda var olduğu, ekran kartı ekinin servis komutundan yalnızca `-mine-gpu` ile ayrıldığı, API'nin yalnızca yerel dinlediği, alarm temizleme bayrağının bulunmadığı, liboqs sürümünün CI ile aynı olduğu, nginx'te ziyaretçi başına sınırların bulunduğu.
 - `go test -run TestSeedLists ./network/`: başlangıç listesinin biçimi.
 - CI `kurulum` işi: temiz bir Ubuntu'da "Katılmak" komutları, servis dosyaları ve nginx yapılandırması.
 - Elle yapılan prova (2026-12-26, WSL): iki düğüm, gezgin ve nginx yalnızca `127.0.0.1`'de. Kullanıcı düzeyinde systemd kullanıldı; `ProtectSystem` gibi dosya sistemi kısıtları, `/usr/local` kurulumu ve gerçek ağ bu provada yoktu.
