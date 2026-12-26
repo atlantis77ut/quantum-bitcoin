@@ -815,7 +815,7 @@ func txRejectStatus(err error) int {
 			return http.StatusConflict
 		}
 	}
-	for _, e := range []error{core.ErrUnexpectedCoinbase, core.ErrNonPositiveAmount, core.ErrNegativeFee,
+	for _, e := range []error{core.ErrUnexpectedCoinbase, core.ErrUnexpectedCommit, core.ErrNonPositiveAmount, core.ErrNegativeFee,
 		core.ErrBadExpiry, core.ErrBadReceiver, core.ErrBadSender, core.ErrSelfTransfer, core.ErrBadSignature,
 		core.ErrFeeTooLow, core.ErrExpiryTooSoon, core.ErrExpiryTooFar, core.ErrTxExpired,
 		core.ErrInsufficientBal, core.ErrOverflow} {

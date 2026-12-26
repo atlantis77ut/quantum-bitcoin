@@ -247,6 +247,10 @@ func TestSubmitTxTakesAddresses(t *testing.T) {
 		!strings.Contains(body, core.ErrUnexpectedCoinbase.Error()) {
 		t.Errorf("coinbase görünümü: %d %s", code, body)
 	}
+	if code, body := post(edit(func(v *apitx.Tx) { v.Commitment = []byte{1} })); code != http.StatusBadRequest ||
+		!strings.Contains(body, core.ErrUnexpectedCommit.Error()) {
+		t.Errorf("taahhütlü işlem: %d %s", code, body)
+	}
 	if n := mempoolLen(t, f.ps.Mempool); n != 0 {
 		t.Fatalf("reddedilen gövdeler havuza girdi: %d işlem", n)
 	}
