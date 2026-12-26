@@ -1,0 +1,38 @@
+# Ekran kartı devre dışı kaldıysa düğümü yeniden başlatır; yalnızca kazan makineye kurulur, sunuculara
+# değil. qbtc-gpu-izle.timer çalıştırır. Kurulum: docs/TESTNET.md ("Kazan makine").
+
+[Unit]
+Description=KuantBTC testnet GPU watchdog
+# Atlanan denetimler de başlatma sayılır; sınıra takılan izleyici körleşmesin.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# Denetim yetkisiz ve geçici bir kullanıcıyla yapılır; tek ayrıcalığı günlüğü okumaktır.
+DynamicUser=yes
+SupplementaryGroups=systemd-journal
+ExecCondition=/usr/local/libexec/qbtc-gpu-izle
+# Yalnızca denetim 0 dönerse çalışır. "+": bu sabit komut root olarak koşar; denetimden metin almaz.
+# try-restart: işletmecinin durdurduğu düğümü başlatmaz.
+ExecStart=+/usr/bin/systemctl --no-block try-restart qbtc-testnet.service
+TimeoutStartSec=120
+# İki dakikada bir "başladı/atlandı" satırı yazılmasın. Betiğin ve komutların kendi çıktısı uyarı
+# düzeyindedir, elenmez.
+LogLevelMax=notice
+SyslogLevel=warning
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077

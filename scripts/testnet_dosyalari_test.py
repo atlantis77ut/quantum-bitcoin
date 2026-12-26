@@ -1,11 +1,16 @@
 """Testnet kurulum dosyalarının (scripts/kur.sh, deploy/testnet/) depoyla tutarlılığını denetler.
 
 Kullanım: python3 -I scripts/testnet_dosyalari_test.py
-Dosyaları çalıştırmaz: bayrakların kodda var olduğuna, tehlikeli ayarların bulunmadığına ve iki yerde
-yazılan değerlerin aynı olduğuna bakar.
+Bayrakların kodda var olduğuna, tehlikeli ayarların bulunmadığına ve iki yerde yazılan değerlerin aynı
+olduğuna bakar. Yalnızca ekran kartı izleyicisinin betiğini, sahte systemctl ve journalctl ile çalıştırır
+(Windows'ta atlanır); gerçek systemd ile sınama scripts/gpu_izle_test.sh'dadır.
 """
+import json
+import os
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 KOK = pathlib.Path(__file__).resolve().parent.parent
@@ -85,6 +90,67 @@ class Servisler(unittest.TestCase):
         ornek = set(re.findall(r"^(QBTC_[A-Z_]+)=", oku("deploy/testnet/testnet.env.ornek"), re.M))
         self.assertEqual(kullanilan, varsayilan)
         self.assertEqual(kullanilan, ornek)
+
+
+class GpuIzleyici(unittest.TestCase):
+    BETIK = "deploy/testnet/qbtc-gpu-izle.sh"
+    BIRIM = "deploy/testnet/qbtc-gpu-izle.service"
+
+    def test_gunluk_metni_kodla_ayni(self):
+        """Düğümün günlük metni değişirse izleyici sessizce körleşir."""
+        metin = re.search(r'"msg":"([^"]+)\'$', oku(self.BETIK), re.M).group(1)
+        self.assertIn(f'bc.log.Error("{metin}', oku("core/mining.go"))
+        self.assertIn("slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))", oku("main.go"))
+
+    def test_yetki_siniri(self):
+        """root olarak yalnızca sabit yeniden başlatma komutu koşar; denetim yetkisizdir."""
+        birim = ayarsiz(oku(self.BIRIM))
+        self.assertEqual(re.findall(r"^Exec\w+=.*$", birim, re.M), [
+            "ExecCondition=/usr/local/libexec/qbtc-gpu-izle",
+            "ExecStart=+/usr/bin/systemctl --no-block try-restart qbtc-testnet.service"])
+        for satir in ("DynamicUser=yes", "NoNewPrivileges=yes", "CapabilityBoundingSet="):
+            self.assertRegex(birim, rf"(?m)^{satir}$")
+
+    @unittest.skipIf(os.name == "nt", "sh ister")
+    def test_kararlar(self):
+        satir = {"time": "2026-01-01T00:00:00Z", "level": "ERROR",
+                 "msg": "kazım arka ucu devre dışı bırakıldı; CPU ile devam ediliyor"}
+        hata = json.dumps(satir, ensure_ascii=False, separators=(",", ":"))
+        gomulu = json.dumps({"time": "t", "level": "ERROR", "msg": "eş", "ad": hata},
+                            ensure_ascii=False, separators=(",", ":"))
+        # Düğümün ve denetimin başlangıcı, mikrosaniye: düğüm tam 600 sn çalışmış.
+        iyi = {"ActiveState": "active", "InvocationID": "ab12", "ActiveEnterTimestampMonotonic": "1000000",
+               "InactiveExitTimestampMonotonic": "601000000"}
+        durumlar = [
+            ("kart hatası", iyi, "x\n" + hata, 0, 0),
+            ("düğüm yeni başladı", {**iyi, "InactiveExitTimestampMonotonic": "600999999"}, hata, 0, 1),
+            ("sağlam", iyi, "x", 0, 1),
+            ("başka alana gömülü metin", iyi, gomulu, 0, 1),
+            ("durmuş düğüm", {**iyi, "ActiveState": "inactive"}, hata, 0, 1),
+            ("yeniden başlayan düğüm", {**iyi, "ActiveState": "activating"}, hata, 0, 1),
+            ("günlük okunamadı", iyi, hata, 1, 255),
+            ("kimlik boş", {**iyi, "InvocationID": ""}, hata, 0, 255),
+            ("başlama zamanı boş", {**iyi, "ActiveEnterTimestampMonotonic": ""}, hata, 0, 255),
+            ("denetim zamanı boş", {**iyi, "InactiveExitTimestampMonotonic": ""}, hata, 0, 255),
+        ]
+        betik = oku(self.BETIK)
+        for ad, ozellikler, gunluk, gunluk_kodu, beklenen in durumlar:
+            with self.subTest(ad), tempfile.TemporaryDirectory() as gecici:
+                d = pathlib.Path(gecici)
+                (d / "gunluk").write_text(gunluk + "\n", encoding="utf-8")
+                for o, deger in ozellikler.items():
+                    (d / o).write_text(deger + "\n", encoding="utf-8")
+                sahte = {
+                    "systemctl": f'for a; do case "$a" in --property=*) cat "{d}/${{a#*=}}";; esac; done',
+                    "journalctl": f'case "$*" in *"_SYSTEMD_INVOCATION_ID=ab12"*) cat "{d}/gunluk";; esac\n'
+                                  f"exit {gunluk_kodu}",
+                }
+                for program, govde in sahte.items():
+                    (d / program).write_text("#!/bin/sh\n" + govde + "\n", encoding="utf-8")
+                    (d / program).chmod(0o755)
+                sonuc = subprocess.run(["sh", "-c", betik], env={"PATH": f"{d}:/usr/bin:/bin"},
+                                       capture_output=True, text=True, encoding="utf-8", timeout=30)
+                self.assertEqual(sonuc.returncode, beklenen, sonuc.stdout + sonuc.stderr)
 
 
 class Nginx(unittest.TestCase):

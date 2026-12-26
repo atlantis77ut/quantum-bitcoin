@@ -155,6 +155,8 @@ sudo systemctl try-restart qbtc-explorer   # yalnızca gezginin sunucusunda etki
 curl -s 127.0.0.1:9001/mininginfo
 ```
 
+`deploy/testnet/` değiştiyse o makinedeki dosyaları da kurulum adımlarındaki `install` komutlarıyla yenileyin.
+
 Şema sürümü değiştiyse eski veri dizini açılmaz: servisi durdurup `/var/lib/qbtc-testnet/zincir` klasörünü silin, düğüm yeniden eşitler.
 
 ### İzleme
@@ -193,6 +195,14 @@ Gerekenler: **doğrudan Linux kurulu bir makine**, en az 4 GB bellekli bir kart 
   sudo install -D -m 0644 deploy/testnet/gpu.conf /etc/systemd/system/qbtc-testnet.service.d/gpu.conf
   ```
 
+- Ekran kartı izleyicisini kurun (**yalnızca bu makineye**, sunuculara değil):
+
+  ```bash
+  sudo install -D -m 0755 deploy/testnet/qbtc-gpu-izle.sh /usr/local/libexec/qbtc-gpu-izle
+  sudo install -m 0644 deploy/testnet/qbtc-gpu-izle.service deploy/testnet/qbtc-gpu-izle.timer /etc/systemd/system/
+  sudo systemctl daemon-reload && sudo systemctl enable --now qbtc-gpu-izle.timer
+  ```
+
 Adres boşken düğüm kartı hiç açmaz. Bu yüzden kartı açılıştan önce, blok kazmadan ve servisin başlıca kısıtlarıyla ölçün:
 
 ```bash
@@ -205,14 +215,26 @@ sudo systemd-run --pipe --wait --uid=qbtc -p SupplementaryGroups="video render" 
 
 NVIDIA kartı bulunamazsa `/dev/nvidia-uvm` oluşmamış olabilir; servis bu dosyayı kendisi oluşturamaz, sürücü açılışta oluşturmalıdır.
 
-Kart tabloyu saatte bir yeniden kurar. Makinenin uykuya geçmesi kapatılmalıdır. Kart sorununun iki biçimi vardır:
+Makinenin uykuya geçmesi kapatılmalıdır. Kart sorununun üç biçimi vardır:
 
 - **Açılışta** kart açılamazsa düğüm durur ve servis 30 saniyede bir yeniden dener.
-- **Çalışırken** kart bir kez hata verirse düğüm kartı bırakır ve **işlemciyle sürer**. Servis sağlıklı görünür, ama ağ fiilen durur. Aşağıdaki komut satır döndürürse `sudo systemctl restart qbtc-testnet` ile kartı yeniden açın:
+- **Çalışırken** kart bir kez hata verirse düğüm kartı bırakır ve **işlemciyle sürer**: servis sağlıklı görünür, ama ağ fiilen durur. Bu, taramadaki hatada da saatlik tablo kurulumundaki hatada da olur; tablo günde yaklaşık 24 kez yeniden kurulur. İzleyici iki dakikada bir bakar ve düğümü yeniden başlatır; düğüm açılırken kartı yeniden açmayı dener.
+- **Kart yanıt vermeyi keserse** (hata dönmeden asılı kalırsa) günlüğe satır yazılmaz ve izleyici bunu **görmez**. Belirtisi `tip_height`'ın ilerlememesidir. Düğümü elle yeniden başlatın; servis durmuyorsa makineyi yeniden başlatın.
 
-  ```bash
-  journalctl -u qbtc-testnet --since "2 hours ago" | grep "kazım arka ucu devre dışı"
-  ```
+İzleyici düğümü en erken 10 dakika çalıştıktan sonra yeniden başlatır: açılıp sonra yine hata veren kart en çok 10 dakikada bir yeniden denenir, deneme sayısı sınırsızdır. Kart hiç açılamıyorsa birinci durum geçerlidir (30 saniyede bir). Yalnızca düğümün o anki çalışmasının günlüğüne bakar; durdurduğunuz düğümü başlatmaz. Gerçek kartın hatasıyla denenmedi, yalnızca sahte bir düğümle sınandı. Ne yaptığı:
+
+```bash
+sudo journalctl -u qbtc-gpu-izle --since today
+systemctl status qbtc-testnet
+```
+
+Art arda "yeniden başlatılıyor" görünüyorsa kart çalışırken bozuluyordur. Tek bir "yeniden başlatılıyor"dan sonra düğüm "activating" durumunda kalıyorsa kart hiç açılamıyordur; nedeni `sudo journalctl -u qbtc-testnet` içindedir.
+
+Yedek olarak elle denetim: düğümün yalnızca şimdiki çalışmasına bakar. Satır dönerse `sudo systemctl restart qbtc-testnet`:
+
+```bash
+sudo journalctl "_SYSTEMD_INVOCATION_ID=$(systemctl show qbtc-testnet -p InvocationID --value)" | grep "kazım arka ucu devre dışı"
+```
 
 ### Kart kalıcı olarak kapanırsa
 
@@ -240,17 +262,19 @@ Bu yol yalnızca benzetimle sınandı.
 
 ## Açılış kontrol listesi
 
-Doğrulanan (2026-12-26, geliştirme bilgisayarında; ayrıntı en altta):
+Doğrulanan (2026-12-26, aksi yazılmadıkça geliştirme bilgisayarında; ayrıntı en altta):
 
 - [x] `scripts/kur.sh` boş modül önbelleğiyle, `sudo`'suz önekle çalışır; ikinci çalıştırmada liboqs'u yeniden derlemez; eksik paketleri söyler.
 - [x] Servis dosyasındaki komut ve sistem çağrısı kısıtlarıyla iki düğüm açılır, biri kazar, öteki blokları alır; yeniden açılınca zincir sürer.
 - [x] nginx yapılandırması geçerlidir; gezgin TLS ile açılır, http yönlendirilir, POST reddedilir, istek sınırı 429 verir.
 - [x] Servis dosyaları `systemd-analyze verify` denetiminden geçer.
 - [x] Başlangıç listesinin biçim denetimi bozuk girdileri yakalar.
+- [x] CI'daki temiz Ubuntu kurulumu (`kurulum` işi) geçti (2026-12-26). `/usr/local`'a kurulum yalnızca orada ve root olarak sınanır.
+- [x] Ekran kartı izleyicisi, sahte düğümle ve kullanıcı düzeyinde systemd ile: kart hatası satırından sonra düğümü bir kez yeniden başlatır, eski satırı saymaz, durdurulan düğümü başlatmaz.
 
 Doğrulanmayan (açılıştan önce ya da açılışta, işletmeci yapar):
 
-- [ ] CI'daki temiz Ubuntu kurulumu (`kurulum` işi) geçti. `/usr/local`'a kurulum yalnızca orada ve root olarak sınanır; `sudo` ile kurulum ilk sunucuda görülür.
+- [ ] `sudo` ile kurulum ilk sunucuda denendi.
 - [ ] Üç sağlayıcının sözleşmesi düğüme izin veriyor.
 - [ ] Kazan makine (Linux, OpenCL sürücüsü, en az 4 GB kart) hazır; "Kazan makine"deki ölçüm komutu servis kısıtlarıyla kartı açtı.
 - [ ] İlk altı saatteki hızlı bloklarda sunucular kazan makineye yetişti.
@@ -261,6 +285,7 @@ Doğrulanmayan (açılıştan önce ya da açılışta, işletmeci yapar):
 - [ ] Ödül cüzdanı düğümlerin dışında, yedek kodu kâğıtta.
 - [ ] Liste PR'ı birleşti ve temiz makineden `-peer`'siz katılım denendi.
 - [ ] Bellek, disk ve bant kullanımı bir hafta izlendi.
+- [ ] Ekran kartı izleyicisi kazan makinede kurulu (`systemctl list-timers qbtc-gpu-izle.timer`). Gerçek kartın hatasıyla ve gerçek kazan makinede **denenmedi**; yetki ayrımını (`DynamicUser`, root komutu) yalnızca CI sınar.
 - [ ] Kazan makine açılıştan sonra bir gün kesintisiz kazdı (24 tablo yenilemesi, günlükte kart hatası yok).
 - [ ] Kazan makine bir kez kapatılıp açıldı; ağ sürdü ve sunucular yetişti.
 - [ ] GitHub "Private vulnerability reporting" açıldı ve README "Güvenlik" bölümüne yazıldı.
@@ -281,6 +306,7 @@ Söylenmeyecekler: [GUVENLIK-VARSAYIMLARI.md](GUVENLIK-VARSAYIMLARI.md) "Kısa �
 ## Sınama
 
 - `python3 -I scripts/testnet_dosyalari_test.py`: servis bayraklarının kodda var olduğu, ekran kartı ekinin servis komutundan yalnızca `-mine-gpu` ile ayrıldığı, API'nin yalnızca yerel dinlediği, alarm temizleme bayrağının bulunmadığı, liboqs sürümünün CI ile aynı olduğu, nginx'te ziyaretçi başına sınırların bulunduğu.
+- `scripts/gpu_izle_test.sh`: ekran kartı izleyicisi gerçek systemd ile, kart hatası satırını yazan sahte bir düğümle. Sıradan kullanıcıyla yalnızca karar mantığını, CI'da `--sistem` ile yetki ayrımını da sınar.
 - `go test -run TestSeedLists ./network/`: başlangıç listesinin biçimi.
 - CI `kurulum` işi: temiz bir Ubuntu'da "Katılmak" komutları, servis dosyaları ve nginx yapılandırması.
 - Elle yapılan prova (2026-12-26, WSL): iki düğüm, gezgin ve nginx yalnızca `127.0.0.1`'de. Kullanıcı düzeyinde systemd kullanıldı; `ProtectSystem` gibi dosya sistemi kısıtları, `/usr/local` kurulumu ve gerçek ağ bu provada yoktu.

@@ -215,6 +215,11 @@ jobs:
       - name: Testnet kurulum dosyaları (servis bayrakları, liboqs sürümü, nginx sınırları)
         run: python3 -I scripts/testnet_dosyalari_test.py
 
+      # Birimler değiştirilmeden, sistem düzeyinde: yetkisiz denetim ve root yeniden başlatma ayrımı
+      # yalnızca burada sınanır. Ekran kartı yoktur; sahte düğüm kart hatası satırını yazar.
+      - name: Ekran kartı izleyicisi (gerçek systemd)
+        run: sudo bash scripts/gpu_izle_test.sh --sistem
+
       - name: Açılış denetimi uçtan uca (ML-DSA-65'i etkin olmayan liboqs ile düğüm açılmaz)
         run: |
           export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
@@ -557,6 +562,8 @@ jobs:
           install -D -m 0644 deploy/testnet/qbtc-testnet.service /etc/systemd/system/qbtc-testnet.service
           install -D -m 0644 deploy/testnet/gpu.conf /etc/systemd/system/qbtc-testnet.service.d/gpu.conf
           systemd-analyze verify qbtc-testnet.service
+          install -D -m 0755 deploy/testnet/qbtc-gpu-izle.sh /usr/local/libexec/qbtc-gpu-izle
+          systemd-analyze verify deploy/testnet/qbtc-gpu-izle.service deploy/testnet/qbtc-gpu-izle.timer
           d=/etc/letsencrypt/live/explorer.testnet.kuantbtc.com
           mkdir -p "$d"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=explorer.testnet.kuantbtc.com \
