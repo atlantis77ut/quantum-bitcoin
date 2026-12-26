@@ -207,9 +207,19 @@ class Scenario:
         return self.start(worker, [self.miner_bin, "-network", "regtest", "-pool", url,
                                    "-address", address, "-worker", worker, "-threads", "1"] + extra)
 
+    def node_get(self, path):
+        """Düğümün API'sini okur; istek sınırına takılırsa (429, eski blok okumaları pahalıdır) bekleyip yineler."""
+        for _ in range(20):
+            status, body = request(self.api, "GET", path)
+            if status != 429:
+                break
+            time.sleep(0.5)
+        if status != 200:
+            raise Failure("düğüm %s: %d %s" % (path, status, body))
+        return body
+
     def tip(self):
-        status, block = request(self.api, "GET", "/latestblock")
-        return block["header"]["index"] if status == 200 else -1
+        return self.node_get("/header")["index"]  # indeksten okunur, ucuzdur
 
     def report(self):
         status, rep = request(self.status, "GET", "/report?from=0&to=99999")
@@ -275,7 +285,7 @@ class Scenario:
         miners.append(self.miner(second, "iki", []))
         wait_until("zincir %d. bloğu geçti" % BLOCKS, lambda: self.tip() >= BLOCKS)
         wait_until("iki kazıcının payları kendi adreslerine yazıldı", lambda: set(self.shares()) == {first, second})
-        block = request(self.api, "GET", "/latestblock")[1]
+        block = self.node_get("/latestblock")
         expect("ödül havuz adresine gidiyor", '"%s"' % reward in json.dumps(block), block)
         # Blok düğümde görününce raporda henüz olmayabilir: havuz onu düğümün yanıtından sonra yazar.
         wait_until("raporda bulunan bloklar var", lambda: len(self.report()["blocks"]) >= BLOCKS)
