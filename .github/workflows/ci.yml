@@ -212,6 +212,9 @@ jobs:
           # kırpıldığı kartta beklenen blok süresi ile uyarı.
           python3 -I scripts/olcum_birlestir_test.py -v
 
+      - name: Testnet kurulum dosyaları (servis bayrakları, liboqs sürümü, nginx ziyaretçi anahtarı)
+        run: python3 -I scripts/testnet_dosyalari_test.py
+
       - name: Açılış denetimi uçtan uca (ML-DSA-65'i etkin olmayan liboqs ile düğüm açılmaz)
         run: |
           export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
@@ -521,6 +524,39 @@ jobs:
           grep -F 'birlikte verilemez' /tmp/launch.log
           # Hiçbir çalıştırma lansman dosyasına dokunmadı.
           git diff --exit-code -- core/mainnet.json
+
+  # docs/TESTNET.md "Katılmak" adımları, temiz bir Ubuntu'da: paket listesi eksikse ya da kurulum
+  # betiği bozulduysa yeni katılandan önce burada görünür. Önbellek bilerek kullanılmaz.
+  kurulum:
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    timeout-minutes: 20
+    steps:
+      - name: Belgedeki paketler
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y git golang-go gcc libc6-dev cmake ninja-build pkg-config libssl-dev
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Kurulum betiği
+        run: |
+          set -o pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash scripts/kur.sh
+          bash scripts/kur.sh -o /usr/local/bin | tee /tmp/ikinci.log
+          grep -q "zaten kurulu" /tmp/ikinci.log
+
+      - name: Servis dosyaları ve nginx yapılandırması
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y nginx openssl systemd
+          systemd-analyze verify deploy/testnet/qbtc-testnet.service deploy/testnet/qbtc-explorer.service
+          d=/etc/letsencrypt/live/explorer.testnet.kuantbtc.com
+          mkdir -p "$d"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=explorer.testnet.kuantbtc.com \
+            -keyout "$d/privkey.pem" -out "$d/fullchain.pem"
+          cp deploy/testnet/nginx-gezgin.conf /etc/nginx/conf.d/qbtc-gezgin.conf
+          nginx -t
 
   # Düğümün desteklediği liboqs aralığı: ML-DSA-65 bilinen-yanıt denetimi (crypto.SelfTest) ve imza
   # testleri, 0.12.0'dan (ML-DSA'nın son FIPS 204 hâli) 0.15.0'a kadar her sürümle koşar. Ana iş 0.15.0

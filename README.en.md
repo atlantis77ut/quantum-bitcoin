@@ -24,7 +24,9 @@ Consensus decisions and their rationale: [CLAUDE.md](CLAUDE.md) ("Dondurulmuş u
 
 ## Building
 
-Requirements: Linux, Go 1.27.5 or later, a C compiler (cgo), CMake and Ninja. liboqs 0.15.0 must be installed under `/usr/local`.
+Requirements: Linux, Go 1.27.5 or later (Go 1.21 and above downloads the required version itself), a C compiler (cgo), CMake, Ninja, pkg-config and the OpenSSL development package (`libssl-dev`). liboqs 0.15.0 must be installed under `/usr/local`.
+
+A script does all of this in one step: `bash scripts/kur.sh` (reports missing packages, installs the pinned liboqs, builds the binaries; [docs/TESTNET.md](docs/TESTNET.md)). By hand:
 
 ```bash
 git clone --branch 0.15.0 --depth 1 https://github.com/open-quantum-safe/liboqs /tmp/liboqs
@@ -33,6 +35,7 @@ cmake -S /tmp/liboqs -B /tmp/liboqs/build -GNinja \
   -DOQS_MINIMAL_BUILD="SIG_ml_dsa_65" -DCMAKE_INSTALL_PREFIX=/usr/local
 sudo ninja -C /tmp/liboqs/build install && sudo ldconfig
 
+go mod download   # go list below returns the module path only after it is downloaded
 export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
 go build -o qbtc .
 ```
@@ -48,6 +51,8 @@ The GPU miner needs the OpenCL development packages (e.g. `ocl-icd-opencl-dev`, 
 ./qbtc -gpu-list                         # OpenCL devices (-tags opencl)
 ./qbtc -bench-hashrate 30s               # hashrate measurement on the KuantBTC header
 ```
+
+The public testnet is not open yet; decisions, joining, operation and the opening checklist: [docs/TESTNET.md](docs/TESTNET.md).
 
 The default network is testnet. All flags: `./qbtc -h`. The data directory defaults to `qbtc_<network>_db`. Old data directories do not open when the schema version changes; they must be deleted and started over.
 
@@ -101,6 +106,7 @@ python3 -I scripts/lansman_test.py
 python3 -I scripts/cuzdan_vektor.py
 python3 -I scripts/adres_vektor_test.py
 python3 -I scripts/odeme_baglantisi_vektor_test.py
+python3 -I scripts/testnet_dosyalari_test.py
 ```
 
 In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs a format check, an end-to-end test of the startup check, an end-to-end test of the node and wallet binaries together on regtest (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), the same kind of test for the node and block explorer binaries (`scripts/gezgin_uctan_uca.py`), a test of the node, pool and miner binaries together (`scripts/havuz_uctan_uca.py`), the correctness of the GPU kernel on pocl, and the Python computation of the genesis vectors that is independent of the Go code.
@@ -120,7 +126,8 @@ In addition to these, CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) 
 | `apitx/` | The view of a transaction in the HTTP API (with addresses) |
 | `network/` | HTTP API and P2P |
 | `gpu/` | OpenCL miner and kernel generator |
-| `scripts/` | Independent vector scripts, measurement scripts, launch script |
+| `scripts/` | Independent vector scripts, measurement scripts, launch script, install script |
+| `deploy/` | systemd and nginx files for a testnet node and explorer |
 | `docs/` | Design notes and guides (Turkish) |
 
 Documentation and comments are in Turkish; code, identifiers and commit messages are in English.

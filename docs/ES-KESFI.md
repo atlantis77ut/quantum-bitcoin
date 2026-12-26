@@ -133,6 +133,7 @@
 - DNS tohumu, bağımsız işletmeciler oluşunca ayrı bir kararla gelir.
 - Bedel: liste bayatlar, güncellemesi yeni sürüm ister.
 - Mekanizma `network/addr.go` `seedPeers`'tadır; şu an üç ağda da boştur. `-peer` verilmezse liste yapılandırılmış eş olarak eklenir.
+- **Testnet** (kullanıcı kararı 2026-12-26, [TESTNET.md](TESTNET.md)): liste açılış günü üç alan adıyla doldurulur (`testnet-1` … `testnet-3.kuantbtc.com:18001`). Mainnet kuralları değişmez. Biçimi `TestSeedLists` denetler. Listedeki düğüm `-peer` ile yalnızca ötekileri göstermelidir: kendine bağlanma sınaması yalnızca yedek adaylarında vardır.
 
 ## 5. PR sırası
 

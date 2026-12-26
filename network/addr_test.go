@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -281,6 +282,93 @@ func TestDiscoveryOff(t *testing.T) {
 	a := startAddrNode(t, newChain(t), true, nil)
 	if n, err := a.ps.askAddrs(off.addr, time.Now()); err != nil || n != 0 {
 		t.Fatalf("keşfi kapalı düğümün yanıtı: %d, %v", n, err)
+	}
+}
+
+// checkSeedList gömülü başlangıç listesinin biçimini denetler: her girdi "sunucu:port" biçiminde,
+// tekrarsız ve ağın varsayılan portundadır (portsuz girdi tamamlanmaz, yanlış port başka ağın düğümüne
+// gider). IP ise kanonik ve yönlendirilebilir, ad ise küçük harfli bir alan adıdır. Kurallar: testnet
+// adları kuantbtc.com altındadır (docs/TESTNET.md), mainnet listesi doluysa en az üç girdilidir
+// (ES-KESFI.md §7), regtest'in listesi yoktur.
+func checkSeedList(network string, list []string) error {
+	if network == "regtest" && len(list) > 0 {
+		return errors.New("regtest listesi boş olmalı")
+	}
+	if network == "mainnet" && len(list) > 0 && len(list) < 3 {
+		return fmt.Errorf("mainnet listesi %d girdili, en az 3 olmalı", len(list))
+	}
+	seen := map[string]bool{}
+	for _, s := range list {
+		host, port, err := net.SplitHostPort(s)
+		if err != nil {
+			return fmt.Errorf("%q: %w", s, err)
+		}
+		if port != DefaultPort(network) {
+			return fmt.Errorf("%q: port %s olmalı", s, DefaultPort(network))
+		}
+		if seen[s] {
+			return fmt.Errorf("%q iki kez", s)
+		}
+		seen[s] = true
+		if net.ParseIP(host) != nil {
+			if network == "testnet" {
+				return fmt.Errorf("%q: testnet listesi ad taşır", s)
+			}
+			if c, ok := canonicalAddr(s, false); !ok || c != s {
+				return fmt.Errorf("%q kanonik ve yönlendirilebilir değil", s)
+			}
+			continue
+		}
+		if !seedNameRe.MatchString(host) {
+			return fmt.Errorf("%q geçerli bir alan adı değil", s)
+		}
+		if network == "testnet" && !strings.HasSuffix(host, ".kuantbtc.com") {
+			return fmt.Errorf("%q kuantbtc.com altında değil", s)
+		}
+	}
+	return nil
+}
+
+var seedNameRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+
+// Gömülü listeler kurallara uyar; denetimin kendisi bozuk listeleri yakalar (liste boşken de sınanır).
+func TestSeedLists(t *testing.T) {
+	for network := range seedPeers {
+		if err := checkSeedList(network, SeedPeers(network)); err != nil {
+			t.Errorf("%s: %v", network, err)
+		}
+	}
+	for _, ok := range []struct {
+		network string
+		list    []string
+	}{
+		{"testnet", []string{"testnet-1.kuantbtc.com:18001", "testnet-2.kuantbtc.com:18001", "testnet-3.kuantbtc.com:18001"}},
+		{"mainnet", []string{"8.8.8.8:8001", "[2606:4700::1111]:8001", "node.example.org:8001"}},
+	} {
+		if err := checkSeedList(ok.network, ok.list); err != nil {
+			t.Errorf("%s %v: %v", ok.network, ok.list, err)
+		}
+	}
+	for _, bad := range []struct {
+		network string
+		list    []string
+	}{
+		{"testnet", []string{"testnet-1.kuantbtc.com"}},
+		{"testnet", []string{"testnet-1.kuantbtc.com:8001"}},
+		{"testnet", []string{"testnet-1.kuantbtc.com:18001", "testnet-1.kuantbtc.com:18001"}},
+		{"testnet", []string{"Testnet-1.kuantbtc.com:18001"}},
+		{"testnet", []string{" testnet-1.kuantbtc.com:18001"}},
+		{"testnet", []string{"https://testnet-1.kuantbtc.com:18001"}},
+		{"testnet", []string{"testnet-1.kuantbtc.com.evil.example:18001"}},
+		{"testnet", []string{"testnet-1.fakekuantbtc.com:18001"}},
+		{"testnet", []string{"8.8.8.8:18001"}},
+		{"mainnet", []string{"8.8.8.8:8001", "8.8.4.4:8001"}},
+		{"mainnet", []string{"8.8.8.8:8001", "8.8.4.4:8001", "10.0.0.1:8001"}},
+		{"regtest", []string{"127.0.0.1:28001"}},
+	} {
+		if checkSeedList(bad.network, bad.list) == nil {
+			t.Errorf("%s %q kabul edildi", bad.network, bad.list)
+		}
 	}
 }
 

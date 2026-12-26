@@ -1,0 +1,55 @@
+# KuantBTC testnet düğümü. Kurulum ve ayarlar: docs/TESTNET.md ("Liste düğümü kurmak").
+# Alarm temizleme bayrakları (-clear-...) buraya yazılmaz: düğüm onlarla işlem yapıp çıkar.
+
+[Unit]
+Description=KuantBTC testnet node
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+# Yeniden deneme sayısı sınırsızdır: art arda çöken düğüm kapalı kalmaz.
+StartLimitIntervalSec=0
+
+[Service]
+User=qbtc
+Group=qbtc
+StateDirectory=qbtc-testnet
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/qbtc-testnet
+
+# Varsayılanlar; /etc/qbtc/testnet.env bunların yerine geçer.
+Environment=QBTC_PEERS= QBTC_MINE_ADDRESS= QBTC_MINE_THREADS=1
+EnvironmentFile=/etc/qbtc/testnet.env
+
+# API yalnızca bu bilgisayara açıktır (düğümün kendi varsayılanı bütün arayüzlerdir). Boş -peer gömülü
+# başlangıç listesini kullanır, boş -mine kazım yapmaz.
+ExecStart=/usr/local/bin/qbtc -network testnet -db /var/lib/qbtc-testnet/zincir -api 127.0.0.1:9001 -peer ${QBTC_PEERS} -mine ${QBTC_MINE_ADDRESS} -mine-threads ${QBTC_MINE_THREADS}
+
+# always: düğüm, sunucularından biri durunca 0 koduyla çıkar. 2 kodu dışlanmaz: yanlış ayarın yanında
+# Go'nun çökme kodu da 2'dir. Yanlış ayarda servis 30 saniyede bir yeniden dener; nedeni günlüktedir.
+Restart=always
+RestartSec=30
+TimeoutStopSec=60
+LimitNOFILE=65536
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

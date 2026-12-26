@@ -22,7 +22,9 @@ Uzlaşma kararları ve gerekçeleri: [CLAUDE.md](CLAUDE.md) ("Dondurulmuş uzla�
 
 ## Derleme
 
-Gerekenler: Linux, Go 1.27.5 ya da sonrası, C derleyicisi (cgo), CMake ve Ninja. liboqs 0.15.0 `/usr/local` altına kurulmalıdır.
+Gerekenler: Linux, Go 1.27.5 ya da sonrası (1.21 ve üstü bir Go gereken sürümü kendisi indirir), C derleyicisi (cgo), CMake, Ninja, pkg-config ve OpenSSL geliştirme paketi (`libssl-dev`). liboqs 0.15.0 `/usr/local` altına kurulmalıdır.
+
+Hepsini tek adımda yapan betik: `bash scripts/kur.sh` (eksik paketleri söyler, sabitlenmiş liboqs'u kurar, ikilileri derler; [docs/TESTNET.md](docs/TESTNET.md)). Elle:
 
 ```bash
 git clone --branch 0.15.0 --depth 1 https://github.com/open-quantum-safe/liboqs /tmp/liboqs
@@ -31,6 +33,7 @@ cmake -S /tmp/liboqs -B /tmp/liboqs/build -GNinja \
   -DOQS_MINIMAL_BUILD="SIG_ml_dsa_65" -DCMAKE_INSTALL_PREFIX=/usr/local
 sudo ninja -C /tmp/liboqs/build install && sudo ldconfig
 
+go mod download   # go list aşağıda modülün yolunu ancak indirildikten sonra verir
 export PKG_CONFIG_PATH="$(go list -m -f '{{.Dir}}' github.com/open-quantum-safe/liboqs-go)/.config:/usr/local/lib/pkgconfig"
 go build -o qbtc .
 ```
@@ -46,6 +49,8 @@ GPU kazıcısı için OpenCL geliştirme paketleri (ör. `ocl-icd-opencl-dev`, `
 ./qbtc -gpu-list                         # OpenCL aygıtları (-tags opencl)
 ./qbtc -bench-hashrate 30s               # KuantBTC başlığında hashrate ölçümü
 ```
+
+Herkese açık testnet henüz açılmadı; kararlar, katılım, işletme ve açılış listesi: [docs/TESTNET.md](docs/TESTNET.md).
 
 Varsayılan ağ testnet'tir. Bütün bayraklar: `./qbtc -h`. Veri dizini varsayılan olarak `qbtc_<ağ>_db`'dir. Şema sürümü değiştiğinde eski veri dizinleri açılmaz; silinip yeniden başlatılmalıdır.
 
@@ -99,6 +104,7 @@ python3 -I scripts/lansman_test.py
 python3 -I scripts/cuzdan_vektor.py
 python3 -I scripts/adres_vektor_test.py
 python3 -I scripts/odeme_baglantisi_vektor_test.py
+python3 -I scripts/testnet_dosyalari_test.py
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biçim denetimi, açılış denetiminin uçtan uca sınaması, düğüm ve cüzdan ikililerinin regtest'te birlikte uçtan uca sınaması (`scripts/uctan_uca.py`, [docs/CUZDAN.md](docs/CUZDAN.md)), düğüm ve blok gezgini ikililerinin aynı biçimde sınaması (`scripts/gezgin_uctan_uca.py`), düğüm, havuz ve kazıcı ikililerinin birlikte sınaması (`scripts/havuz_uctan_uca.py`), GPU çekirdeğinin pocl üzerinde doğruluğu ve genesis vektörlerinin Go kodundan bağımsız Python hesabını çalıştırır.
@@ -118,7 +124,8 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) bunlara ek olarak biç
 | `apitx/` | İşlemin HTTP API'sindeki görünümü (adresli) |
 | `network/` | HTTP API ve P2P |
 | `gpu/` | OpenCL kazıcısı ve çekirdek üreteci |
-| `scripts/` | Bağımsız vektör betikleri, ölçüm betikleri, lansman betiği |
+| `scripts/` | Bağımsız vektör betikleri, ölçüm betikleri, lansman betiği, kurulum betiği |
+| `deploy/` | Testnet düğümü ve gezgini için systemd ve nginx dosyaları |
 | `docs/` | Tasarım notları ve kılavuzlar (Türkçe) |
 
 Doküman ve yorumlar Türkçedir; kod, tanımlayıcılar ve commit mesajları İngilizcedir.
