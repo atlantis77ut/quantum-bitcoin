@@ -86,29 +86,11 @@ class Nginx(unittest.TestCase):
         self.assertIn(f"proxy_pass http://{dinle};", self.metin)
         for yonerge in ("limit_req ", "limit_conn "):
             self.assertRegex(self.metin, rf"(?m)^\s*{yonerge}", yonerge)
-        self.assertRegex(self.metin, r"limit_req_zone\s+\$gezgin_ziyaretci ")
-        self.assertRegex(self.metin, r"limit_conn_zone\s+\$gezgin_ziyaretci ")
+        self.assertRegex(self.metin, r"limit_req_zone\s+\$binary_remote_addr ")
+        self.assertRegex(self.metin, r"limit_conn_zone\s+\$binary_remote_addr ")
 
-    def anahtar(self, ip):
-        """nginx map'i: düzenli ifadeler dosyadaki sırayla denenir."""
-        for desen, ad in re.findall(r'"~(\^[^"]+)"\s+\$(\w+);', self.metin):
-            m = re.search(desen.replace("(?<", "(?P<"), ip)
-            if m:
-                return m.group(ad)
-        return ip
-
-    def test_ipv6_ayni_ag_tek_ziyaretci(self):
-        self.assertEqual(self.anahtar("203.0.113.7"), "203.0.113.7")
-        ayni_ag = [
-            ["2a01:4f8:1:2:3:4:5:6", "2a01:4f8:1:2::9", "2a01:4f8:1:2:ffff::"],
-            ["2a01:4f8:0:1::5", "2a01:4f8:0:1:a:b:c:d"],
-        ]
-        for ag in ayni_ag:
-            self.assertEqual(len({self.anahtar(ip) for ip in ag}), 1, ag)
-        # "::" ilk dört gruptaysa anahtar daha geniş ağdır, tek adres değil.
-        for ip, beklenen in (("2a01:4f8::1", "2a01:4f8"), ("2a01:4f8::1:2:3:4", "2a01:4f8"),
-                             ("2a01:4f8:7::1", "2a01:4f8:7"), ("2a01::1", "2a01")):
-            self.assertEqual(self.anahtar(ip), beklenen, ip)
+    def test_yalnizca_ipv4(self):
+        self.assertNotIn("[::]", self.metin)
 
 
 if __name__ == "__main__":

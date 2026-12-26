@@ -212,7 +212,7 @@ jobs:
           # kırpıldığı kartta beklenen blok süresi ile uyarı.
           python3 -I scripts/olcum_birlestir_test.py -v
 
-      - name: Testnet kurulum dosyaları (servis bayrakları, liboqs sürümü, nginx ziyaretçi anahtarı)
+      - name: Testnet kurulum dosyaları (servis bayrakları, liboqs sürümü, nginx sınırları)
         run: python3 -I scripts/testnet_dosyalari_test.py
 
       - name: Açılış denetimi uçtan uca (ML-DSA-65'i etkin olmayan liboqs ile düğüm açılmaz)
@@ -530,6 +530,9 @@ jobs:
   kurulum:
     runs-on: ubuntu-latest
     container: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash # kapsayıcıda varsayılan sh'tır; bash -eo pipefail ile koşar
     timeout-minutes: 20
     steps:
       - name: Belgedeki paketler
@@ -541,7 +544,6 @@ jobs:
 
       - name: Kurulum betiği
         run: |
-          set -o pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           bash scripts/kur.sh
           bash scripts/kur.sh -o /usr/local/bin | tee /tmp/ikinci.log

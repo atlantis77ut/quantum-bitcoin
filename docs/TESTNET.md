@@ -124,7 +124,7 @@ Eşin adı değişen bir IP'ye çözülürse bağlantılar yeni adrese kendiliğ
 
 ### Gezgini açmak
 
-Yalnızca bir sunucuda (ör. `testnet-1`), önünde nginx ile. `explorer.testnet.kuantbtc.com` o sunucuyu "yalnızca DNS" A kaydıyla göstermelidir: araya bir CDN girerse ziyaretçi başına sınır bütün ziyaretçileri tek kişi sayar. AAAA kaydı eklemeyin: geniş bir IPv6 bloğu olan biri sınırı çok sayıda ağdan aşabilir.
+Yalnızca bir sunucuda (ör. `testnet-1`), önünde nginx ile. `explorer.testnet.kuantbtc.com` o sunucuyu "yalnızca DNS" A kaydıyla göstermelidir: araya bir CDN girerse ziyaretçi başına sınır bütün ziyaretçileri tek kişi sayar. AAAA kaydı eklemeyin: nginx yalnızca IPv4 dinler, çünkü geniş bir IPv6 bloğu olan biri adres başına sınırı aşabilir.
 
 ```bash
 sudo apt-get install -y nginx certbot
@@ -237,7 +237,7 @@ Söylenmeyecekler: [GUVENLIK-VARSAYIMLARI.md](GUVENLIK-VARSAYIMLARI.md) "Kısa �
 
 ## Sınama
 
-- `python3 -I scripts/testnet_dosyalari_test.py`: servis bayraklarının kodda var olduğu, API'nin yalnızca yerel dinlediği, alarm temizleme bayrağının bulunmadığı, liboqs sürümünün CI ile aynı olduğu, nginx'in IPv6 ziyaretçi gruplaması.
+- `python3 -I scripts/testnet_dosyalari_test.py`: servis bayraklarının kodda var olduğu, API'nin yalnızca yerel dinlediği, alarm temizleme bayrağının bulunmadığı, liboqs sürümünün CI ile aynı olduğu, nginx'te ziyaretçi başına sınırların bulunduğu.
 - `go test -run TestSeedLists ./network/`: başlangıç listesinin biçimi.
 - CI `kurulum` işi: temiz bir Ubuntu'da "Katılmak" komutları, servis dosyaları ve nginx yapılandırması.
 - Elle yapılan prova (2026-12-26, WSL): iki düğüm, gezgin ve nginx yalnızca `127.0.0.1`'de. Kullanıcı düzeyinde systemd kullanıldı; `ProtectSystem` gibi dosya sistemi kısıtları, `/usr/local` kurulumu ve gerçek ağ bu provada yoktu.
