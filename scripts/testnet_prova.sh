@@ -355,8 +355,9 @@ stop_peer
 start_peer
 TIP=$(info 9011 tip_hash)
 wait_until 70 tip_is "$TIP" || die "servis ikinci düğümün ucuna gelmedi ($TIP)"
-grep -q "\"msg\":\"eşle senkronize olundu\".*\"peer\":\"$PEER_HOST:$PEER_PORT\"" <<<"$(journal $NODE)" ||
-  die "günlükte $PEER_HOST:$PEER_PORT ile senkronizasyon satırı yok"
+# Blok iki yoldan gelebilir (hangisi önce yetişirse): senkronizasyon turu ya da uç beklemesi.
+grep -Eq "\"msg\":\"(eşle senkronize olundu|uç beklemesiyle blok alındı)\".*\"peer\":\"$PEER_HOST:$PEER_PORT\"" \
+  <<<"$(journal $NODE)" || die "günlükte $PEER_HOST:$PEER_PORT'den blok alındığını söyleyen satır yok"
 ok "eş adı çözüldü, servis $(info 9001 tip_height). yüksekliğe eşitledi"
 # Çözümlenen ad bağlantı hatasında adresiyle görünür; çözümlenemeyen "lookup" hatası verir.
 line=$(grep -m1 "\"peer\":\"$DNS_PEER\".*\"err\":" <<<"$(journal $NODE)") || die "$DNS_PEER için günlükte satır yok"
