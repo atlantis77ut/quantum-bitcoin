@@ -253,16 +253,52 @@ func gateServer(t *testing.T, peers ...string) (*P2PServer, *core.Blockchain, ch
 	return ps, bc, sends
 }
 
-// relayNext zincire bir blok ekler ve yayınlar.
+// relayNext zincire bir blok ekler ve yayınlar. Düğümde uç değişimi ile yayın kaydı arasına düşen bir
+// bakış, eşe o an blok yazılmıyorsa istemciyi kapısız uyandırır (kabul edilmiş seyrek durum,
+// TestWakeGateDecide "kayıt yok"). Uca geç ya da yedek denetimle bakan istemci testlerde o aralığa
+// düşmesin diye blok eklenip kaydı açılana kadar kapının kilidi tutulur: kapı yeni ucu kayıtsız görmez.
 func relayNext(t *testing.T, ps *P2PServer, bc *core.Blockchain) *core.Block {
 	t.Helper()
-	mineN(t, bc, 1)
-	b, err := bc.GetLatestBlock()
+	addr := minerAddr(t)
+	ps.wake.mu.Lock()
+	b, err := bc.AddBlock(nil, addr)
+	if err == nil {
+		ps.wake.recordLocked(b.Hash, time.Now()).queued = true
+	}
+	ps.wake.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
 	ps.relay(b)
 	return b
+}
+
+// Yayın, uç bekleyenleri ancak bloğun kapı kaydı açıldıktan sonra uyandırır; yoksa uyanan istemci
+// kaydı bulamaz ve itmeyi beklemeden bloğu ister (relayNext kaydı önden açtığı için ayrıca sınanır).
+func TestRelayRecordsBeforeTipNotice(t *testing.T) {
+	bc := newChain(t)
+	ps := tipTestServer(t, bc) // yayın işçisi yok: kaydı yalnızca relay açar
+	b, err := bc.GetLatestBlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, _ := ps.tipSignal()
+	func() {
+		ps.tipMu.Lock() // bildirim burada bekler
+		defer ps.tipMu.Unlock()
+		go ps.relay(b)
+		waitFor(t, "bildirimden önce kapı kaydı açılmadı", func() bool {
+			ps.wake.mu.Lock()
+			defer ps.wake.mu.Unlock()
+			r := ps.wake.recs[b.Hash]
+			return r != nil && r.queued
+		})
+	}()
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("yayın uç bekleyenleri uyandırmadı")
+	}
 }
 
 func nextSend(t *testing.T, sends chan gateSend) gateSend {
