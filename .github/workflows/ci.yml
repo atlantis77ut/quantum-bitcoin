@@ -552,8 +552,25 @@ jobs:
           sudo apt-get install -y git gcc libc6-dev cmake ninja-build pkg-config libssl-dev
 
       # PATH korunur: kurulum betiği belgedeki gibi sıradan kullanıcıyla ve onun Go'suyla derler.
+      # Bazı runner'larda 127.0.0.2:443'ü dinleyen bir süreç vardır. Her koşuda aynı durum kurulur; kapıyı
+      # zaten dinleyen varsa o kullanılır.
+      - name: 127.0.0.2:443'ü dolu tut
+        run: |
+          dolu() { ss -H -ltn 'src 127.0.0.2:443' | grep -q .; }
+          dolu || sudo systemd-run --unit=prova-dolu-443 python3 -c \
+            'import signal, socket; s = socket.create_server(("127.0.0.2", 443)); signal.pause()'
+          for _ in $(seq 20); do dolu && break; sleep 0.5; done
+          sudo ss -H -ltnp 'sport = :443'
+          dolu
+
       - name: Testnet provası (gerçek systemd)
         run: sudo env "PATH=$PATH" bash scripts/testnet_prova.sh --sistem
+
+      # Paket kurulumu servisleri yeniden başlatır: dinleyici arada ölseydi prova dolu kapıyla koşmamış olurdu.
+      - name: 127.0.0.2:443 hâlâ dolu
+        run: |
+          sudo ss -H -ltnp 'sport = :443'
+          ss -H -ltn 'src 127.0.0.2:443' | grep -q .
 
   # docs/TESTNET.md "Katılmak" adımları, temiz bir Ubuntu'da: paket listesi eksikse ya da kurulum
   # betiği bozulduysa yeni katılandan önce burada görünür. Önbellek bilerek kullanılmaz.
