@@ -14,6 +14,9 @@
 # /etc/hosts ile bu makineye yönlendirilir (liste yazılıma girdikten sonra da gerçek testnete
 # bağlanılmaz); öteki liste düğümünün yerine aynı makinede, kısıtsız bir ikinci düğüm koşar.
 # Belgedeki komutlar aşağıda aynen durur (scripts/testnet_dosyalari_test.py denetler).
+# nginx'in kurulan kopyasında "listen 443 ssl" yalnızca 127.0.0.1'e bağlanır: bazı CI makinelerinde
+# 127.0.0.2:443'ü dinleyen bir süreç vardır ve joker adrese bağlanılamaz. deploy/testnet/ dosyası
+# değişmez; onun bütün adreslerde 443'e bağlanması bu provada sınanmaz.
 #
 # Sınanmayanlar: gerçek ağ ve DNS, gerçek sertifika, güvenlik duvarı, ekran kartı ve gpu.conf.
 # Çıkış kodları: 0 geçti, 1 bir denetim başarısız, 2 çalıştırılmadı.
@@ -37,6 +40,16 @@ DNS_PEER=dns-prova.localhost:$PEER_PORT
 
 refuse() { echo "testnet_prova: $1; prova çalıştırılmadı" >&2; exit 2; }
 
+# listeners_443 catisan|baska: "ss -H -ltn" satırlarını süzer. nginx 443'te yalnızca 127.0.0.1'e bağlanır;
+# onunla çakışmayan tek dinleyici başka bir belirli IPv4 adresindekidir. Tanınmayan her biçim çakışır sayılır.
+listeners_443() {
+  awk -v want="$1" '{
+    a = $4; sub(/:[0-9]+$/, "", a); sub(/%.*/, "", a)
+    other = a ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && a != "0.0.0.0" && a != "127.0.0.1"
+    if (other == (want == "baska")) print
+  }'
+}
+
 # --- güvenlik kapısı: bundan önce hiçbir şey yazılmaz ---
 [ "${1:-}" = --sistem ] || refuse "sisteme kurulum yapar, yalnızca --sistem ile çalışır"
 [ "$(id -u)" = 0 ] || refuse "root olarak çalışmalı"
@@ -54,8 +67,13 @@ for u in $NODE $EXPLORER; do
   done
 done
 ! systemctl is-active --quiet nginx || refuse "nginx çalışıyor"
-busy=$(ss -H -ltn "( sport = :80 or sport = :443 or sport = :8080 or sport = :9001 or sport = :9011 or sport = :18001 or sport = :$PEER_PORT )")
+busy=$(ss -H -ltnp "( sport = :80 or sport = :8080 or sport = :9001 or sport = :9011 or sport = :18001 or sport = :$PEER_PORT )")
 [ -z "$busy" ] || refuse "gereken kapılardan biri dolu: $busy"
+https_listeners=$(ss -H -ltnp "sport = :443")
+busy=$(listeners_443 catisan <<<"$https_listeners")
+[ -z "$busy" ] || refuse "gereken kapılardan biri dolu: $busy"
+other=$(listeners_443 baska <<<"$https_listeners")
+[ -z "$other" ] || echo "443'te başka adreste dinleyen var, prova 127.0.0.1'i kullanır: $other"
 ! grep -q 'kuantbtc\.com' /etc/hosts || refuse "/etc/hosts içinde kuantbtc.com kaydı var"
 
 T=$(mktemp -d)
@@ -386,6 +404,11 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$DOMAIN" -addext "s
   -keyout "$CERTDIR/privkey.pem" -out "$CERTDIR/fullchain.pem" 2>/dev/null
 systemctl start nginx
 sudo install -m 0644 deploy/testnet/nginx-gezgin.conf /etc/nginx/conf.d/qbtc-gezgin.conf
+# Belgeden farkı (betiğin başı): yalnızca bu satır değişir.
+sed -i 's/^    listen 443 ssl;$/    listen 127.0.0.1:443 ssl;/' "$NGINX_CONF"
+changed=$(diff deploy/testnet/nginx-gezgin.conf "$NGINX_CONF" | grep '^[<>]') || true
+[ "$changed" = $'<     listen 443 ssl;\n>     listen 127.0.0.1:443 ssl;' ] ||
+  die "nginx kopyasında yalnızca 443 dinleme satırı değişmeliydi: ${changed:-hiçbir satır}"
 sudo install -m 0644 deploy/testnet/qbtc-explorer.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now qbtc-explorer
 sudo nginx -t && sudo systemctl reload nginx
@@ -400,6 +423,11 @@ visit() { curl -s --max-time 10 --cacert "$CERTDIR/fullchain.pem" --resolve "$DO
 code() { visit -o /dev/null -w '%{http_code}' "https://$DOMAIN$1"; }
 home_ok() { [ "$(code /)" = 200 ]; }
 wait_until 15 home_ok || die "nginx ana sayfayı döndürmedi: $(code /)"
+# "nginx -t" ve "reload" başarısı bağlanıldığının kanıtı sayılmaz: dinleyenin nginx olduğu ayrıca denetlenir.
+https_listeners=$(ss -H -ltnp "sport = :443")
+grep -Eq ' 127\.0\.0\.1:443 .*"nginx"' <<<"$https_listeners" ||
+  die "nginx 127.0.0.1:443'ü dinlemiyor: ${https_listeners:-dinleyen yok}"
+ok "443'te dinleyenler: $https_listeners"
 [ "$(code /status)" = 200 ] || die "durum sayfası: $(code /status)"
 grep -q "$GENESIS" <<<"$(visit "https://$DOMAIN/status")" || die "durum sayfasında testnet genesis'i yok"
 redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --resolve "$DOMAIN:80:127.0.0.1" "http://$DOMAIN/status")
