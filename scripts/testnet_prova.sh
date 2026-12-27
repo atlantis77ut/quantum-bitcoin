@@ -208,7 +208,8 @@ check_filesystem() {
   done
   # "test -w" kullanılmaz: Ubuntu 26.04'ün (uutils) test'i yalnızca kip bitlerine bakar, salt okunur
   # bağlamayı görmez. touch yalnızca zaman damgasına dokunur, çekirdek ayarının değerini değiştirmez.
-  if out=$(inside touch /proc/sys/kernel/domainname 2>&1); then
+  # kernel/hostname ve domainname yoklanmaz: onları ProtectHostname de tek başına salt okunur bağlar.
+  if out=$(inside touch /proc/sys/vm/swappiness 2>&1); then
     fail "$1 için /proc/sys salt okunur (ProtectKernelTunables)" "yazılabildi"
     return 1
   fi
