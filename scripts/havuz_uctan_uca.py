@@ -4,9 +4,14 @@ Go testleri aynı zinciri tek süreç içinde kurar. Bu betik derlenmiş üç ik
 kazmaz, yalnızca kazım arayüzünü açar; havuz (qbtc-pool) ondan iş alır; iki kazıcı (qbtc-miner) havuza bağlanır.
 Hepsi yalnızca 127.0.0.1'i dinler. Denetlenenler: anahtarsız ve yanlış anahtarlı çağrının reddi, zincirin havuzun
 bloklarıyla uzaması ve ödülün havuz adresine gitmesi, payların kazıcının adresine yazılması, geçersiz pay ve bozuk
-satırın sayılmaması, düğüm kapanıp açılınca kazımın sürmesi, kaydın havuz yeniden açılınca korunması, yanlış
+satırın sayılmaması, düğüm kapanınca havuzun işi durdurup açılınca sürdürmesi, kaydın havuz yeniden açılınca korunması, yanlış
 ayarların ve mainnet'in reddi, iki bağlantının TLS ile kurulması ve tanınmayan sertifikanın reddi, SIGTERM ile 0
 çıkış kodu.
+
+Düğüm kapanırken havuz işi iki zamanda keser (docs/HAVUZ.md): bekleyen iş isteğine "kapanıyor" yanıtı aldıysa
+hemen, iki istek arasında yakalanıp düğüme ulaşamadıysa 2 dakika sonra. Hangisinin olduğu havuz günlüğünden okunur
+ve her biri kendi süresiyle denetlenir. Düğümün bekleyen isteğe bu yanıtı verdiği ayrıca, havuz kapalıyken
+betiğin kendi isteğiyle denetlenir.
 
 Kullanım (ikililer önce derlenir):
     go build -o /tmp/qbtc . && go build -o /tmp/qbtc-pool ./cmd/qbtc-pool && go build -o /tmp/qbtc-miner ./cmd/qbtc-miner
@@ -22,6 +27,7 @@ import http.client
 import json
 import os
 import secrets
+import select
 import shutil
 import signal
 import socket
@@ -30,8 +36,9 @@ import sys
 import tempfile
 import time
 
-TOTAL_TIMEOUT = 240
+TOTAL_TIMEOUT = 420  # düğüme ulaşılamama dalı NODE_LOST_AFTER kadar bekler
 STEP_TIMEOUT = 60
+NODE_LOST_AFTER = 120  # pool/server.go nodeLostAfter
 COMMAND_TIMEOUT = 20
 BLOCKS = 10  # PoW dönemi regtest'te 4 blok: tablo tohumu en az iki kez değişir
 VECTORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "address", "testdata", "vectors.json")
@@ -95,8 +102,8 @@ def request(port, method, path, body=None, token=None):
         conn.close()
 
 
-def wait_until(label, check):
-    deadline = time.monotonic() + STEP_TIMEOUT
+def wait_until(label, check, timeout=STEP_TIMEOUT):
+    deadline = time.monotonic() + timeout
     while True:
         try:
             if check():
@@ -104,7 +111,7 @@ def wait_until(label, check):
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
             pass
         if time.monotonic() > deadline:
-            raise Failure("%s: %d sn'de olmadı" % (label, STEP_TIMEOUT))
+            raise Failure("%s: %d sn'de olmadı" % (label, timeout))
         time.sleep(0.2)
     print("TAMAM  " + label, flush=True)
 
@@ -230,6 +237,55 @@ class Scenario:
     def shares(self):
         return {row["address"]: row["shares"] for row in self.report()["shares"]}
 
+    def stop_node_under_pool(self, node):
+        """Havuz çalışırken düğümü kapatır ve havuzun işi belgelenen sürede kestiğini denetler."""
+        path = os.path.join(self.dir, "havuz.log")
+        offset = os.path.getsize(path)
+
+        def failures():
+            with open(path, "rb") as f:
+                f.seek(offset)
+                lines = f.read().decode("utf-8", "replace").splitlines()
+            return [line for line in lines if "düğümden iş alınamadı" in line]
+
+        def stopped():
+            return not request(self.status, "GET", "/status")[1]["mining"]
+
+        self.stop("düğüm", node)
+        wait_until("havuz düğümün kapandığını fark etti", failures)
+        # "Kapanıyor" yanıtı ancak bekleyen isteğe gelir ve ilk hata odur; yoksa havuz iki istek arasındaydı.
+        if any("düğüm kapanıyor" in line for line in failures()):
+            wait_until("düğüm \"kapanıyor\" deyince havuz işi hemen durduruyor", stopped)
+        else:
+            wait_until("düğüme ulaşılamayınca havuz işi %d sn sonunda durduruyor" % NODE_LOST_AFTER,
+                       stopped, NODE_LOST_AFTER + STEP_TIMEOUT // 2)
+
+    def stop_node_holding_request(self, node):
+        """Bekleyen bir iş isteği varken düğümü kapatır; o istek 503 "düğüm kapanıyor" almalıdır."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.work, timeout=COMMAND_TIMEOUT)
+        headers = {"Authorization": "Bearer " + self.token}
+        try:
+            conn.request("GET", "/work", headers=headers)
+            work = json.loads(conn.getresponse().read())
+            # Düğüm aynı uçta işi arada yeniler; yanıt o ana denk gelirse yeni kimlikle yinelenir.
+            for _ in range(3):
+                conn.request("GET", "/work?known=" + work["id"], headers=headers)
+                if not select.select([conn.sock], [], [], 1)[0]:
+                    break
+                work = json.loads(conn.getresponse().read())
+            else:
+                raise Failure("düğüm iş isteğini bekletmiyor")
+            self.stop("düğüm", node)
+            try:
+                resp = conn.getresponse()
+                status, text = resp.status, resp.read().decode("utf-8", "replace")
+            except (OSError, http.client.HTTPException) as err:
+                status, text = None, repr(err)
+            expect("düğüm kapanırken bekleyen iş isteğine \"kapanıyor\" yanıtı veriyor",
+                   status == 503 and "düğüm kapanıyor" in text, (status, text))
+        finally:
+            conn.close()
+
     def run(self):
         reward, first, second = regtest_addresses(3)
         work_addr = "127.0.0.1:%d" % self.work
@@ -292,8 +348,7 @@ class Scenario:
         blocks = self.report()["blocks"]
         expect("blokları bulan kazıcılar bilinen adresler", {b["address"] for b in blocks} <= {first, second}, blocks[:3])
 
-        self.stop("düğüm", node)
-        wait_until("düğüm kapanınca havuz işi durduruyor", lambda: not request(self.status, "GET", "/status")[1]["mining"])
+        self.stop_node_under_pool(node)
         node = self.start("dugum", self.node_args("db", work_addr, reward))
         wait_until("düğüm açılınca havuz sürüyor", lambda: request(self.status, "GET", "/status")[1]["mining"])
         height = self.tip()
@@ -318,7 +373,7 @@ class Scenario:
                      [self.miner_bin, "-network", "testnet", "-address", first], "")
 
         self.stop("havuz", pool)
-        self.stop("düğüm", node)
+        self.stop_node_holding_request(node)
         self.run_tls(reward, first, work_addr)
         for name in ("dugum", "havuz", "bir", "iki"):
             with open(os.path.join(self.dir, name + ".log"), encoding="utf-8", errors="replace") as f:
