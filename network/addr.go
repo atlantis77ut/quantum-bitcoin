@@ -68,10 +68,15 @@ var errWrongNetwork = errors.New("eş başka bir ağda")
 // seedPeers ağ başına ikiliye gömülü başlangıç listesidir (ES-KESFI.md §4.6; lansmanda DNS
 // tohumu yok). -peer verilmezse yapılandırılmış eş yerine geçer, verilirse yalnızca adres
 // kaynağıdır. Mainnet listesi lansmanda en az üç bağımsız işletmecinin düğümleriyle doldurulur
-// ve imzalı sürüm notunda yayımlanır (MAINNET-ONCESI.md madde 6c).
+// ve imzalı sürüm notunda yayımlanır (MAINNET-ONCESI.md madde 6c). Testnet listesi alan adı taşır
+// (docs/TESTNET.md); listedeki düğüm kendisine bağlanmamak için -peer ile yalnızca ötekileri verir.
 var seedPeers = map[string][]string{
 	"mainnet": nil,
-	"testnet": nil,
+	"testnet": {
+		"testnet-1.kuantbtc.com:18001",
+		"testnet-2.kuantbtc.com:18001",
+		"testnet-3.kuantbtc.com:18001",
+	},
 	"regtest": nil,
 }
 

@@ -1,6 +1,6 @@
 # Herkese açık testnet
 
-**Durum: henüz açılmadı.** Bu belge verilen kararları, katılım ve işletme adımlarını ve açılış kontrol listesini taşır. Açılışa kadar gömülü başlangıç listesi boştur ve herkese açık düğüm yoktur.
+**Durum: açık, sessiz açılış.** Bu belge verilen kararları, katılım ve işletme adımlarını ve açılış kontrol listesini taşır. Gömülü başlangıç listesi üç düğümü taşır; duyuru yapılmadı.
 
 Testnet değeri olmayan bir deneme ağıdır. Test parası hiçbir şeye karşılık gelmez, zincir sıfırlanabilir, yazılım bağımsız bir güvenlik denetiminden geçmedi.
 
@@ -20,7 +20,7 @@ Testnet değeri olmayan bir deneme ağıdır. Test parası hiçbir şeye karşı
 | Duyuru | Önce sessiz açılış; 1–2 hafta izlenir, duyuru marka vekili görüşünden sonra yapılır | Açılışla birlikte duyuru |
 | Gezginde İngilizce sayfalar ve bekleyen işlemler | Duyurudan önce yeniden görüşülür | Açılıştan önce |
 
-Alan adı kararı yalnızca testnet içindir. Mainnet'in listesi, en az üç bağımsız işletmeci şartı ve "lansmanda DNS tohumu yok" kararı değişmedi ([ES-KESFI.md](ES-KESFI.md) §7). Adların bedeli: `kuantbtc.com`'un DNS'ini ele geçiren biri `-peer` vermeyen yeni düğümleri kendi düğümüne yönlendirebilir.
+Alan adı kararı yalnızca testnet içindir. Mainnet'in listesi, en az üç bağımsız işletmeci şartı ve "lansmanda DNS tohumu yok" kararı değişmedi ([ES-KESFI.md](ES-KESFI.md) §7). Adların bedeli: `kuantbtc.com`'un DNS'ini ele geçiren (ya da üç düğümü birden yöneten) biri, `-peer` vermeyen bütün düğümleri, çalışmakta olanlar dahil, kendi düğümlerine yönlendirebilir. Üç ad birlikte düşer; onun düğümleri yanıt verdikçe yedek eşler de devreye girmez. Böyle bir düğüme eski ya da ayrı bir zincir gösterilebilir. Geçersiz blok kabul ettirilemez: her blok yine doğrulanır.
 
 ## Bugünkü ağ parametreleri neden yeterli
 
@@ -63,7 +63,7 @@ Düğümü başlatın:
 ./qbtc -network testnet -api 127.0.0.1:9001
 ```
 
-- **Açılışa kadar** liste boştur; bir düğüm biliyorsanız `-peer <sunucu>:18001` verin.
+- Düğüm gömülü listedeki üç düğüme kendisi bağlanır. Listesi boş olan eski bir sürümde `-peer testnet-1.kuantbtc.com:18001` verin.
 - `-api 127.0.0.1:9001` önemlidir: verilmezse API bütün ağ arayüzlerini dinler.
 - Ev bağlantısında kapı açmanız gerekmez; düğüm dışarıya kendisi bağlanır. Başkalarının size bağlanmasını isterseniz 18001/tcp'yi açın.
 
@@ -252,14 +252,14 @@ Bu yol yalnızca benzetimle sınandı.
 1. Üç sunucu ve kazan makine kurulur; `QBTC_MINE_ADDRESS` hepsinde **boştur**.
 2. Hepsinin saati eşitli, 18001 dışarıdan erişilebilir ve genesis özeti aynıdır.
 3. Kazan makinede ödül adresi yazılır ve servis yeniden başlatılır: 1. blok bu anda kazılır. Blokların üç sunucuya ulaştığı denetlenir.
-4. Listeyi dolduran PR açılır (`network/addr.go`):
+4. Listeyi dolduran PR (`network/addr.go`, bu belgenin "Durum" satırı ve README'ler) birleştirilir. Önce sunucuların dışındaki bir makineden üç adın da çözüldüğü ve 18001'in yanıt verdiği görülür:
 
-   ```go
-   "testnet": {"testnet-1.kuantbtc.com:18001", "testnet-2.kuantbtc.com:18001", "testnet-3.kuantbtc.com:18001"},
+   ```bash
+   for i in 1 2 3; do nc -vz -w 5 testnet-$i.kuantbtc.com 18001; done
    ```
 
-   `TestSeedLists` biçimi denetler; `network/` değiştiği için `guvenlik-denetimi` gerekir. Birleşince bu belgenin "Durum" satırı ve README'ler güncellenir.
 5. Temiz bir makinede "Katılmak" adımları `-peer` verilmeden denenir.
+6. Aşağıdaki listede doğrulanan maddeler işaretlenir.
 
 ## Açılış kontrol listesi
 
