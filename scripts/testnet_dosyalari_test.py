@@ -171,5 +171,34 @@ class Nginx(unittest.TestCase):
         self.assertNotIn("[::]", self.metin)
 
 
+class Prova(unittest.TestCase):
+    """scripts/testnet_prova.sh belgedeki işletmeci komutlarını koşar; ikisi ayrışmamalıdır."""
+
+    BOLUMLER = ("## Liste düğümü kurmak (işletmeci)", "### Gezgini açmak", "### Güncelleme", "### İzleme")
+    # Provada karşılığı olmayanlar: etkileşimli düzenleme, günlüğü izleme, DNS isteyen certbot, git.
+    ATLANAN = ("sudoedit ", "journalctl -u qbtc-testnet -f", "sudo certbot ", "--pre-hook ", "git pull")
+
+    def komutlar(self, baslik):
+        belge = oku("docs/TESTNET.md")
+        self.assertIn(f"\n{baslik}\n", belge)
+        bolum = re.split(r"\n##+ ", belge.split(f"\n{baslik}\n", 1)[1])[0]
+        for blok in re.findall(r"```bash\n(.*?)```", bolum, re.S):
+            for satir in blok.splitlines():
+                satir = satir.split("  #")[0].strip()
+                if satir.startswith("git pull && "):
+                    satir = satir.removeprefix("git pull && ")
+                if satir and not satir.startswith(self.ATLANAN):
+                    yield satir
+
+    def test_belgedeki_komutlar_provada(self):
+        prova = ayarsiz(oku("scripts/testnet_prova.sh"))
+        for baslik in self.BOLUMLER:
+            komutlar = list(self.komutlar(baslik))
+            self.assertTrue(komutlar, baslik)
+            for komut in komutlar:
+                # Güncellemedeki mininginfo sorgusu yanıtı değişkene alır.
+                self.assertIn(komut, prova, f"{baslik}: {komut}")
+
+
 if __name__ == "__main__":
     unittest.main()
