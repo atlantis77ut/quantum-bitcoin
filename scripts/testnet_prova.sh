@@ -206,8 +206,13 @@ check_filesystem() {
     fi
     case $out in *"Read-only file system"*) ;; *) fail "$p için 'Read-only file system'" "$out"; return 1 ;; esac
   done
-  ! inside test -w /proc/sys/kernel/domainname ||
-    { fail "$1 için /proc/sys salt okunur (ProtectKernelTunables)" "yazılabilir"; return 1; }
+  # "test -w" kullanılmaz: Ubuntu 26.04'ün (uutils) test'i yalnızca kip bitlerine bakar, salt okunur
+  # bağlamayı görmez. touch yalnızca zaman damgasına dokunur, çekirdek ayarının değerini değiştirmez.
+  if out=$(inside touch /proc/sys/kernel/domainname 2>&1); then
+    fail "$1 için /proc/sys salt okunur (ProtectKernelTunables)" "yazılabildi"
+    return 1
+  fi
+  case $out in *"Read-only file system"*) ;; *) fail "/proc/sys için 'Read-only file system'" "$out"; return 1 ;; esac
   out=$(inside ls -A /home 2>&1) || true
   [ -z "$out" ] || { fail "$1 için /home görünmez (ProtectHome)" "$out"; return 1; }
   : >"/tmp/qbtc-prova-$$"
