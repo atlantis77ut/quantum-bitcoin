@@ -498,7 +498,8 @@ rejects "API bütün arayüzlerde (dışarıdan)" "dışarıya kapalı" \
 rejects "yalnızca AF_UNIX (ağ yok)" "sn sonra active" \
   "RestrictAddressFamilies=\nRestrictAddressFamilies=AF_UNIX" \
   check_stable $NODE 10
-rejects "yetenek kümesi açık" "CapBnd boş" "CapabilityBoundingSet=~" \
+# Açık sınır kümesinde hangi kümenin dolu görüneceği ana makineye bağlıdır (runner CapInh de taşır).
+rejects "yetenek kümesi açık" "$NODE Cap" "CapabilityBoundingSet=~" \
   check_process $NODE "$uid" "$uid" "$gid" "$gid"
 rejects "ProtectSystem kapalı" "salt okunur" "ProtectSystem=no" check_filesystem $NODE
 
