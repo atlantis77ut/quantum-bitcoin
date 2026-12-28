@@ -98,7 +98,40 @@ Yeni genesis bir uzlaşma değişikliğidir: ayrı PR, `devils-advocate`, vektö
 
 Dosyalar: [deploy/testnet/](../deploy/testnet/). Aşağıdakiler Debian/Ubuntu içindir ve her sunucuda yapılır.
 
-**Sağlayıcı.** Sözleşme blok zinciri düğümü çalıştırmaya izin vermelidir (sunucular kazmaz); bazı sağlayıcılar yasaklar. Örneğin [Hetzner'in bulut sözleşmesi](https://www.hetzner.com/legal/cloud-server/) kripto para kazımını yasaklar; şirket 2022'de düğüm çalıştırmanın da yasak olduğunu [bildirdi](https://www.theblock.co/post/165976/host-of-10-of-ethereum-nodes-prohibits-crypto-usage-discussing-consequences). Almadan önce sözleşmeyi okuyun, belirsizse yazılı sorun. Başlangıç için 2 çekirdek, 4 GB bellek ve 40 GB disk düşünüldü; bellek ve disk gereksinimi ölçülmedi (dolu bloklarla zincir günde yaklaşık 2,6 GB büyüyebilir).
+**Sağlayıcı.** Sözleşme blok zinciri düğümü çalıştırmaya izin vermelidir (sunucular kazmaz); bazı sağlayıcılar yasaklar. Örneğin [Hetzner'in bulut sözleşmesi](https://www.hetzner.com/legal/cloud-server/) kripto para kazımını yasaklar; şirket 2022'de düğüm çalıştırmanın da yasak olduğunu [bildirdi](https://www.theblock.co/post/165976/host-of-10-of-ethereum-nodes-prohibits-crypto-usage-discussing-consequences). Almadan önce sözleşmeyi okuyun, belirsizse yazılı sorun. **Öneri: 2 çekirdek, 4 GB bellek, 80 GB disk.** 40 GB, bloklar boş ya da boşa yakınken yeter; sürekli dolu bloklarda yaklaşık 10 günde dolar.
+
+Ölçüm (2026-12-28, commit `e75d98e`; AMD Ryzen 9 7900, Linux 7.0, izleyici düğüm 2 çekirdeğe bağlı; iki düğüm birlikte 5 GB sınırlı bir konteynerde, sayfa önbelleği bu sınıra dahil): regtest'te üretilen zinciri boş bir düğüm, kazmadan, başka bir düğümden eşitledi. "Dolu" blok 250 işlemlidir; her işlemin göndericisi ayrı (250 anahtar), alıcısı yeni bir hesaptır. Bellek süreç belleğidir (RSS), sayfa önbelleği dahil değildir. Boyutlar MiB.
+
+| Zincir | Disk | Eşitlemede tepe disk | Eşitlemede tepe bellek | Yeniden açılışta tepe bellek | Yeniden açılış |
+|---|---|---|---|---|---|
+| Boş, 5.000 blok | 8 | 8 | 32 | 24 | ≤0,2 sn |
+| Boş, 20.000 blok | 26 | 33 | 59 | 37 | ≤0,2 sn |
+| Boş, 50.000 blok | 62 | 95 | 83 | 58 | ≤0,2 sn |
+| Dolu, 250 blok | 488 | 593 | 113 | 20 | ≤0,2 sn |
+| Dolu, 500 blok | 986 | 1016 | 123 | 25 | ≤0,2 sn |
+| Dolu, 1.000 blok | 1983 | 2001 | 134 | 22 | ≤0,2 sn |
+| Dolu, 2.000 blok | 3974 | 4127 | 160 | 59 | ≤0,2 sn |
+| Dolu, 4.000 blok | 7952 | 8042 | 208 | 27 | ≤0,2 sn |
+
+Disk iki durumda da doğrusal büyüdü: boş blok yaklaşık 1,3 kB, dolu blok yaklaşık 2,1 MB (bloğun kendi JSON'u 1,8 MB; kalanı indeksler ve geri alma kayıtları). Ölçümden hesaplanan (60 sn blok):
+
+| | Günde | 30 günde | 40 GB disk | 80 GB disk | 160 GB disk |
+|---|---|---|---|---|---|
+| Boş bloklar | 1,8 MB | 55 MB | yıllarca | yıllarca | yıllarca |
+| Dolu bloklar | 3,0 GB | 90 GB | ~10 gün | ~23 gün | ~50 gün |
+
+Gün sayıları işletim sistemi, derleme araçları, günlükler ve LevelDB sıkıştırması için 10 GB ayrıldığını varsayar (tahmin). Arada kalan yükte disk, blok başına işlem sayısıyla yaklaşık orantılıdır: işlem başına ~8,4 kB.
+
+**Tahmin (ölçülmedi):**
+
+- Boş bloklarda yeniden açılış belleği blok başına ~0,8 KiB artıyor; aynı hızla bir yıllık zincirde (525.600 blok) ek ~0,4 GB eder.
+- Dolu bloklarda **eşitleme** tepe belleği 500 ile 4.000 blok arasında blok başına ~25 KiB arttı ve 4.000 blokta düzleşmemişti. Aynı hızla sürerse 80 GB diskin aldığı ~33.000 dolu blokta ~0,9 GB, 160 GB diskin aldığı ~72.000 blokta ~1,9 GB eder.
+- Dolu işlem havuzu (en çok 32 MiB işlem), çok sayıda eş ve gezgin bu ölçümde yoktu; 4 GB bunlara ve sunucuda derlemeye pay bırakmak içindir.
+- Aylarca yaşında bir zincir ve daha yavaş bir sunucu işlemcisi sınanmadı.
+
+Eşitleme süresi dolu zincirde blok sayısıyla orantısız uzadı: 2.000 blok ~4 dakika, 4.000 blok ~24 dakika sürdü (kaynak ve izleyici aynı makinede ve aynı diskte; nedeni incelenmedi).
+
+Ölçümü yinelemek için (Linux, "Katılmak"taki derleme ortamı; geçici dizinde en az 20 GB boş yer; yaklaşık 40 dakika): `python3 scripts/dugum_olcum.py`. 4.000 satırı ayrı bir koşudandır: `python3 scripts/dugum_olcum.py --bos 100 --dolu 4000`. O koşuda istenen 8.000 noktası iki saatlik süre sınırında bitmedi.
 
 **DNS.** `testnet-1` … `testnet-3` için A kaydı (varsa AAAA). Cloudflare'de kayıt "yalnızca DNS" olmalıdır: P2P trafiği HTTP vekilinden geçmez.
 
