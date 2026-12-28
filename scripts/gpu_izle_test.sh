@@ -56,15 +56,17 @@ trap temizle EXIT
 basla=$(date '+%Y-%m-%d %H:%M:%S')
 mkdir -p "$BIRIMLER" "$(dirname "$PROGRAM")"
 
-# Sahte düğüm: açılınca $T/satir'ı bir kez yazıp siler; sonraki açılışı "sağlam"dır.
+# Sahte düğüm: açılınca $T/satir'ı bir kez yazıp siler; sonraki açılışı "sağlam"dır. $T/sagir varsa o
+# çalışmada SIGTERM'i yok sayar (asılı kartta kapanamayan düğüm).
 cat > "$T/dugum" <<'S'
 #!/bin/sh
 echo '{"time":"2026-01-01T00:00:00Z","level":"INFO","msg":"açıldı"}'
 if [ -f "$1/satir" ]; then cat "$1/satir"; rm "$1/satir"; fi
+if [ -f "$1/sagir" ]; then rm "$1/sagir"; trap '' TERM; fi
 exec sleep 600
 S
 chmod 755 "$T/dugum"
-printf '[Service]\nExecStart=%s/dugum %s\n' "$T" "$T" > "$BIRIMLER/$DUGUM"
+printf '[Service]\nExecStart=%s/dugum %s\nTimeoutStopSec=3\n' "$T" "$T" > "$BIRIMLER/$DUGUM"
 
 sed "s/^EN_AZ_SN=600 /EN_AZ_SN=$BEKLE /" "$KAYNAK/qbtc-gpu-izle.sh" > "$T/izle"
 grep -q "^EN_AZ_SN=$BEKLE " "$T/izle"
@@ -83,6 +85,7 @@ sed 's#^OnCalendar=.*#OnCalendar=*:*:0/2#; s#^AccuracySec=.*#AccuracySec=100ms#'
 sc daemon-reload
 
 HATA='{"time":"2026-01-01T00:00:01Z","level":"ERROR","msg":"kazım arka ucu devre dışı bırakıldı; CPU ile devam ediliyor","arka_uc":"x","err":"y"}'
+ASILI='{"time":"2026-01-01T00:00:01Z","level":"ERROR","msg":"kazım arka ucu yanıt vermiyor; ekran kartı asılmış olabilir","arka_uc":"asili","islem":"tarama"}'
 SAHTE='{"time":"2026-01-01T00:00:01Z","level":"INFO","msg":"eş","ad":"{\"time\":\"a\",\"level\":\"ERROR\",\"msg\":\"kazım arka ucu devre dışı bırakıldı;"}'
 kimlik() { sc show $DUGUM --property=InvocationID --value; }
 bekle_gunluk() { # günlüğe yazma eşzamansızdır
@@ -123,7 +126,22 @@ sleep $((BEKLE + 5))
 [ "$(kimlik)" = "$yeni" ] || son "önceki çalışmanın satırı yeniden başlatma tetikledi"
 tamam "zamanlayıcı bir kez yeniden başlatıyor, eski satır sayılmıyor"
 
-# 4. İşletmecinin durdurduğu düğüm
+# 4. Asılı kart: düğüm SIGTERM'le kapanmasa da süre sonunda öldürülür ve yenisi başlar
+printf '%s\n' "$ASILI" > "$T/satir"
+: > "$T/sagir"
+sc restart $DUGUM
+bekle_gunluk $DUGUM '"arka_uc":"asili"' || son "asılı kart satırı günlükte yok"
+ilk=$(kimlik)
+for _ in $(seq 300); do
+  [ "$(kimlik)" != "$ilk" ] && [ "$(sc show $DUGUM --property=ActiveState --value)" = active ] && break
+  sleep 0.1
+done
+[ "$(kimlik)" != "$ilk" ] || son "asılı kartta yeniden başlatılmadı"
+[ "$(sc show $DUGUM --property=ActiveState --value)" = active ] || son "öldürülen düğümün yerine yenisi başlamadı"
+bekle_gunluk $DUGUM "timed out" || son "SIGTERM'i yok sayan düğüm süre aşımıyla öldürülmedi"
+tamam "asılı kart yakalanıyor; kapanmayan düğüm öldürülüp yeniden başlatılıyor"
+
+# 5. İşletmecinin durdurduğu düğüm
 sc stop $DUGUM
 sleep 5
 [ "$(sc show $DUGUM --property=ActiveState --value)" = inactive ] || son "durdurulan düğüm başlatıldı"

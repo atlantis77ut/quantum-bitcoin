@@ -253,21 +253,23 @@ Makinenin uykuya geçmesi kapatılmalıdır. Kart sorununun üç biçimi vardır
 
 - **Açılışta** kart açılamazsa düğüm durur ve servis 30 saniyede bir yeniden dener.
 - **Çalışırken** kart bir kez hata verirse düğüm kartı bırakır ve **işlemciyle sürer**: servis sağlıklı görünür, ama ağ fiilen durur. Bu, taramadaki hatada da saatlik tablo kurulumundaki hatada da olur; tablo günde yaklaşık 24 kez yeniden kurulur. İzleyici iki dakikada bir bakar ve düğümü yeniden başlatır; düğüm açılırken kartı yeniden açmayı dener.
-- **Kart yanıt vermeyi keserse** (hata dönmeden asılı kalırsa) günlüğe satır yazılmaz ve izleyici bunu **görmez**. Belirtisi `tip_height`'ın ilerlememesidir. Düğümü elle yeniden başlatın; servis durmuyorsa makineyi yeniden başlatın.
+- **Kart yanıt vermeyi keserse** (hata dönmeden asılı kalırsa) düğüm o çağrıda bekler. Açma, tablo kurma ya da tarama çağrısı 5 dakikada dönmezse günlüğe "kazım arka ucu yanıt vermiyor" yazar ve izleyici aynı yoldan yeniden başlatır. Süre her çağrı için ayrı sayılır: olağan bir tarama saniyenin altında, tablo kurulumu saniyeler sürer. Adres boşken, kazım beklerken ya da blok uzun süre bulunamazken satır yazılmaz. Kapanamayan düğümü systemd 60 saniye sonra öldürür (`TimeoutStopSec`). Çağrı 5 dakikadan sonra yine de dönerse satır günlükte kalır ve düğüm bir kez boşuna yeniden başlatılır.
 
-İzleyici düğümü en erken 10 dakika çalıştıktan sonra yeniden başlatır: açılıp sonra yine hata veren kart en çok 10 dakikada bir yeniden denenir, deneme sayısı sınırsızdır. Kart hiç açılamıyorsa birinci durum geçerlidir (30 saniyede bir). Yalnızca düğümün o anki çalışmasının günlüğüne bakar; durdurduğunuz düğümü başlatmaz. Gerçek kartın hatasıyla denenmedi, yalnızca sahte bir düğümle sınandı. Ne yaptığı:
+İzleyicinin **göremediği** iki durum var. Sürücü süreci çekirdekte kilitlerse (`ps` durum sütununda `D`) öldürme de işlemez: yeni düğüm açılamaz ya da servis durmuş kalır, makineyi yeniden başlatın. Kart hata vermeden dönüp hiç blok bulmuyorsa satır yazılmaz; belirtisi `tip_height`'ın ilerlememesidir.
+
+İzleyici düğümü en erken 10 dakika çalıştıktan sonra yeniden başlatır: açılıp sonra yine hata veren kart en çok 10 dakikada bir yeniden denenir, deneme sayısı sınırsızdır. Kart hiç açılamıyorsa birinci durum geçerlidir (30 saniyede bir). Yalnızca düğümün o anki çalışmasının günlüğüne bakar; durdurduğunuz düğümü başlatmaz. Gerçek kartın hatasıyla ya da asılmasıyla denenmedi: izleyici sahte bir düğümle, düğümün süre sınırı sahte bir arka uçla sınandı. Ne yaptığı:
 
 ```bash
 sudo journalctl -u qbtc-gpu-izle --since today
 systemctl status qbtc-testnet
 ```
 
-Art arda "yeniden başlatılıyor" görünüyorsa kart çalışırken bozuluyordur. Tek bir "yeniden başlatılıyor"dan sonra düğüm "activating" durumunda kalıyorsa kart hiç açılamıyordur; nedeni `sudo journalctl -u qbtc-testnet` içindedir.
+Art arda "yeniden başlatılıyor" görünüyorsa kart çalışırken bozuluyor ya da asılıyordur. Tek bir "yeniden başlatılıyor"dan sonra düğüm "activating" durumunda kalıyorsa kart hiç açılamıyordur; nedeni `sudo journalctl -u qbtc-testnet` içindedir.
 
 Yedek olarak elle denetim: düğümün yalnızca şimdiki çalışmasına bakar. Satır dönerse `sudo systemctl restart qbtc-testnet`:
 
 ```bash
-sudo journalctl "_SYSTEMD_INVOCATION_ID=$(systemctl show qbtc-testnet -p InvocationID --value)" | grep "kazım arka ucu devre dışı"
+sudo journalctl "_SYSTEMD_INVOCATION_ID=$(systemctl show qbtc-testnet -p InvocationID --value)" | grep -E "kazım arka ucu (devre dışı|yanıt vermiyor)"
 ```
 
 ### Kart kalıcı olarak kapanırsa

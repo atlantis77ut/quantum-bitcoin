@@ -98,8 +98,10 @@ class GpuIzleyici(unittest.TestCase):
 
     def test_gunluk_metni_kodla_ayni(self):
         """Düğümün günlük metni değişirse izleyici sessizce körleşir."""
-        metin = re.search(r'"msg":"([^"]+)\'$', oku(self.BETIK), re.M).group(1)
-        self.assertIn(f'bc.log.Error("{metin}', oku("core/mining.go"))
+        bas, secenekler = re.search(r'"msg":"([^"(]+)\(([^)]+)\);\'$', oku(self.BETIK), re.M).groups()
+        kapali, asili = (f"{bas}{s};" for s in secenekler.split("|"))
+        self.assertIn(f'bc.log.Error("{kapali}', oku("core/mining.go"))
+        self.assertIn(f'slog.Error("{asili}', oku("gpu/miner.go"))
         self.assertIn("slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))", oku("main.go"))
 
     def test_yetki_siniri(self):
@@ -123,7 +125,10 @@ class GpuIzleyici(unittest.TestCase):
         # Düğümün ve denetimin başlangıcı, mikrosaniye: düğüm tam 600 sn çalışmış.
         iyi = {"ActiveState": "active", "InvocationID": "ab12", "ActiveEnterTimestampMonotonic": "1000000",
                "InactiveExitTimestampMonotonic": "601000000"}
+        asili = hata.replace("devre dışı bırakıldı; CPU ile devam ediliyor", "yanıt vermiyor; ekran kartı asılmış olabilir")
         durumlar = [
+            ("asılı kart", iyi, "x\n" + asili, 0, 0),
+            ("asılı kart, düğüm yeni başladı", {**iyi, "InactiveExitTimestampMonotonic": "600999999"}, asili, 0, 1),
             ("kart hatası", iyi, "x\n" + hata, 0, 0),
             ("düğüm yeni başladı", {**iyi, "InactiveExitTimestampMonotonic": "600999999"}, hata, 0, 1),
             ("sağlam", iyi, "x", 0, 1),

@@ -1,4 +1,4 @@
-# Ekran kartı devre dışı kaldıysa düğümü yeniden başlatır; yalnızca kazan makineye kurulur, sunuculara
+# Ekran kartı devre dışı kaldıysa ya da asıldıysa düğümü yeniden başlatır; yalnızca kazan makineye kurulur, sunuculara
 # değil. qbtc-gpu-izle.timer çalıştırır. Kurulum: docs/TESTNET.md ("Kazan makine").
 
 [Unit]
