@@ -64,7 +64,7 @@ Düğümü başlatın:
 ```
 
 - **Açılışa kadar** liste boştur; bir düğüm biliyorsanız `-peer <sunucu>:18001` verin.
-- `-api 127.0.0.1:9001` önemlidir: verilmezse API bütün ağ arayüzlerini dinler.
+- API varsayılan olarak yalnızca bu bilgisayarı dinler; `-api 127.0.0.1:9001` bunu açıkça yazar. Eski sürümler bayraksız bütün arayüzleri dinliyordu: API'ye başka bir makineden bağlanıyorsanız güncellerken `-api` adresini açıkça verin.
 - Ev bağlantısında kapı açmanız gerekmez; düğüm dışarıya kendisi bağlanır. Başkalarının size bağlanmasını isterseniz 18001/tcp'yi açın.
 
 Cüzdan ve kazım (düğüm çalışırken, başka bir uçbirimde):

@@ -31,12 +31,31 @@ import (
 // mempoolSaveInterval havuzun düzenli kayıt aralığıdır.
 const mempoolSaveInterval = 10 * time.Minute
 
+// defaultAPIListen -api verilmediğinde dinlenen adrestir: yalnızca bu bilgisayar. API'de kimlik
+// doğrulama yoktur; ağa açmak işletmecinin adresi açıkça yazmasını ister.
+const defaultAPIListen = "127.0.0.1:9001"
+
+func apiFlag(fs *flag.FlagSet) *string {
+	return fs.String("api", defaultAPIListen, "HTTP API dinleme adresi (varsayılan yalnızca bu bilgisayar; ağa açmak için adresi açıkça yazın, ör. :9001)")
+}
+
+// isLocalListen dinleme adresinin yalnızca bu bilgisayardan erişilir olup olmadığını söyler.
+// Boş sunucu (":9001") bütün arayüzlerdir.
+func isLocalListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
+}
+
 func main() {
 	fmt.Println("=== KUANTBTC PRODUCTION NODE ===")
 
 	// 1. Komut satırı parametreleri
 	port := flag.String("port", "", "P2P dinleme adresi (boşsa ağın varsayılan portu: mainnet :8001, testnet :18001, regtest :28001)")
-	apiPort := flag.String("api", ":9001", "Borsa API portu")
+	apiAddr := apiFlag(flag.CommandLine)
 	dbPath := flag.String("db", "", "LevelDB klasör yolu (boşsa qbtc_<ağ>_db)")
 	netName := flag.String("network", "testnet", networkHelp(core.MainnetParams.GenesisHash != ""))
 	peerAddr := flag.String("peer", "", "Bağlanılacak diğer düğümlerin adresleri (virgülle ayrılmış; boşsa ağın gömülü başlangıç listesi)")
@@ -346,7 +365,11 @@ func main() {
 	}
 
 	// 4. Borsa API sunucusu
-	apiServer := network.NewAPIServer(*apiPort, bc)
+	if !isLocalListen(*apiAddr) {
+		slog.Warn("HTTP API yerel olmayan bir adreste dinleyecek: kimlik doğrulaması yoktur, ağdan erişebilen herkes kullanabilir",
+			"addr", *apiAddr, "tls", *tlsCert != "")
+	}
+	apiServer := network.NewAPIServer(*apiAddr, bc)
 	apiServer.TLSCert, apiServer.TLSKey = *tlsCert, *tlsKey
 	apiServer.Mempool = p2p.Mempool
 	apiServer.OnTxAccepted = p2p.RelayTx
