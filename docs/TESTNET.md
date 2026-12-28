@@ -64,7 +64,7 @@ Düğümü başlatın:
 ```
 
 - Düğüm gömülü listedeki üç düğüme kendisi bağlanır. Listesi boş olan eski bir sürümde `-peer testnet-1.kuantbtc.com:18001` verin.
-- `-api 127.0.0.1:9001` önemlidir: verilmezse API bütün ağ arayüzlerini dinler.
+- API varsayılan olarak yalnızca bu bilgisayarı dinler; `-api 127.0.0.1:9001` bunu açıkça yazar. Eski sürümler bayraksız bütün arayüzleri dinliyordu: API'ye başka bir makineden bağlanıyorsanız güncellerken `-api` adresini açıkça verin.
 - Ev bağlantısında kapı açmanız gerekmez; düğüm dışarıya kendisi bağlanır. Başkalarının size bağlanmasını isterseniz 18001/tcp'yi açın.
 
 Cüzdan ve kazım (düğüm çalışırken, başka bir uçbirimde):

@@ -56,6 +56,8 @@ The public testnet is experimental, its coins have no value and it may be reset;
 
 The default network is testnet. All flags: `./qbtc -h`. The data directory defaults to `qbtc_<network>_db`. Old data directories do not open when the schema version changes; they must be deleted and started over.
 
+The HTTP API listens on this computer only by default (`-api 127.0.0.1:9001`). Older versions listened on every network interface without the flag: if you reach the API from another machine, pass the address explicitly when you update (e.g. `-api :9001`); the API has no authentication, so restrict access with a firewall and use `-tls-cert`/`-tls-key`.
+
 ## Wallet
 
 The command-line wallet is a separate binary; it keeps the key on this computer and sends transactions through a node's API. **This release opens wallets only on test networks** and has not undergone an independent security review.

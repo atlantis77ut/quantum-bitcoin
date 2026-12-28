@@ -80,7 +80,7 @@ HTTP tarafında: yalnızca GET ve HEAD, istek başlığı 8 KiB, sorgu 512 bayt,
 Gezgin varsayılan olarak yalnızca bu bilgisayarı dinler. İnternete açmak için önüne TLS sonlandıran bir ters vekil sunucu konmalıdır:
 
 - **Ziyaretçi başına istek sınırı vekilin işidir.** Gezgin bütçeyi ziyaretçiler arasında paylaştırmaz ve `X-Forwarded-For` başlığına bakmaz: sınır konmazsa tek bir ziyaretçi ana sayfa ve ağ durumu dışındaki sayfaları ötekiler için 503'e düşürebilir. Bağlantı sayısı sınırı da vekilde konur (nginx başlığı tamamlanmamış bağlantıyı saymaz; [TESTNET.md](TESTNET.md)).
-- Düğümün API kapısı dışarıya kapalı kalabilir; düğümü `-api 127.0.0.1:9001` ile açın (düğümün varsayılanı bütün arayüzleri dinler).
+- Düğümün API kapısı dışarıya kapalı kalabilir; düğümün varsayılanı yalnızca bu bilgisayarı dinler (`-api 127.0.0.1:9001`).
 - Başarılı sayfalar `Cache-Control: public, max-age=5` taşır; vekil bunları önbelleğe alabilir.
 - Bu önlemleri taşıyan hazır nginx yapılandırması: [deploy/testnet/nginx-gezgin.conf](../deploy/testnet/nginx-gezgin.conf) ([TESTNET.md](TESTNET.md), "Gezgini açmak").
 
