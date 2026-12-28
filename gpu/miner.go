@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"quantum-bitcoin/core"
 )
@@ -22,6 +25,40 @@ import (
 
 var errMinerParams = errors.New("GPU kazıcısı için geçersiz ağ parametreleri")
 
+// errStalled aygıt çağrısı dönmediği için Close'un aygıta dokunmadığını söyler.
+var errStalled = errors.New("GPU kazıcısı yanıt vermiyor; aygıt bırakılmadı")
+
+// stallTimeout bir aygıt çağrısının (açma, tablo kurma, tarama) asılı sayılmadan önceki en uzun
+// süresidir (testler küçültür). Tarama turu ~50–200 ms, tablo kurma N = 2^26'da saniyeler sürer.
+var stallTimeout = 5 * time.Minute
+
+// guard call'u çalıştırır; call stallTimeout içinde dönmezse bir kez hata satırı yazar ve dönene kadar
+// stuck'ı kurar. Çağrı kesilemez (cgo): süreci kazan makinedeki izleyici yeniden başlatır
+// (deploy/testnet/qbtc-gpu-izle.sh, bu satırın metnini arar). Süren çağrı yoksa, ör. kazım beklerken
+// ya da adres boşken, satır yazılmaz.
+func guard(stuck *atomic.Bool, device, op string, call func()) {
+	var mu sync.Mutex
+	done := false
+	limit := stallTimeout
+	timer := time.AfterFunc(limit, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if done {
+			return
+		}
+		stuck.Store(true)
+		slog.Error("kazım arka ucu yanıt vermiyor; ekran kartı asılmış olabilir", "arka_uc", device, "islem", op, "sinir_sn", limit.Seconds())
+	})
+	defer func() {
+		timer.Stop()
+		mu.Lock()
+		defer mu.Unlock()
+		done = true
+		stuck.Store(false)
+	}()
+	call()
+}
+
 // Open device'taki Autolykos v2 kazıcısını açar, p ağının height yüksekliğinin dönemindeki tabloyu
 // kurar ve onu düğümün kazımına bağlanacak yüze sarar. batch bir Scan çağrısının nonce sayısıdır; 0 ise
 // her tablo kurulduktan sonra ölçülerek seçilir (OpenAutolykos). height ilk tablonun yüksekliğidir:
@@ -32,7 +69,11 @@ func Open(p *core.Params, device int, batch uint64, height int64) (Backend, erro
 	if _, err := minerSeed(p, height); err != nil {
 		return nil, err
 	}
-	be, err := OpenAutolykos(device, batch)
+	var be AutolykosBackend
+	var err error
+	guard(new(atomic.Bool), fmt.Sprintf("OpenCL aygıtı %d", device), "açma", func() {
+		be, err = OpenAutolykos(device, batch)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +130,9 @@ type miner struct {
 	m    []byte
 	seed [core.AutolykosHeightSize]byte
 	have bool
+	// stuck süren bir aygıt çağrısının stallTimeout'u aştığını söyler; mu o çağrıda tutulduğu için
+	// kilitsiz okunur.
+	stuck atomic.Bool
 }
 
 // tableLocked tohumu seed olan tabloyu kurar; kurulu tablo bu tohumdaysa bir şey yapmaz. Kurma
@@ -104,7 +148,9 @@ func (m *miner) tableLocked(seed []byte) error {
 	}
 	copy(t.H[:], seed)
 	m.have = false
-	if err := m.be.SetTable(t); err != nil {
+	var err error
+	guard(&m.stuck, m.be.Name(), "tablo kurma", func() { err = m.be.SetTable(t) })
+	if err != nil {
 		return fmt.Errorf("Autolykos tablosu kurulamadı (N %d, tohum %x): %w", t.N, t.H, err)
 	}
 	m.seed, m.have = t.H, true
@@ -123,7 +169,9 @@ func (m *miner) Scan(hdr [core.HeaderSize]byte, target [32]byte, start, count ui
 	if err := m.tableLocked(seed); err != nil {
 		return 0, false, err
 	}
-	nonce, _, found, err := m.be.Scan(msg, target, start, count)
+	var nonce uint64
+	var found bool
+	guard(&m.stuck, m.be.Name(), "tarama", func() { nonce, _, found, err = m.be.Scan(msg, target, start, count) })
 	if err != nil || !found {
 		return 0, false, err
 	}
@@ -136,5 +184,11 @@ func (m *miner) RoundSize() uint64 { return m.be.RoundSize() }
 // Name loglar içindir.
 func (m *miner) Name() string { return m.be.Name() }
 
-// Close aygıtı bırakır.
-func (m *miner) Close() error { return m.be.Close() }
+// Close aygıtı bırakır. Aygıt çağrısı asılıysa beklemez: arka ucun kilidi o çağrıdadır, düğümün
+// kapanışı burada takılıp veritabanını kapatamadan SIGKILL yerdi. Aygıtı süreç çıkışı bırakır.
+func (m *miner) Close() error {
+	if m.stuck.Load() {
+		return errStalled
+	}
+	return m.be.Close()
+}
