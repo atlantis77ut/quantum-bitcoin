@@ -54,6 +54,8 @@ Herkese açık testnet henüz açılmadı; kararlar, katılım, işletme ve aç�
 
 Varsayılan ağ testnet'tir. Bütün bayraklar: `./qbtc -h`. Veri dizini varsayılan olarak `qbtc_<ağ>_db`'dir. Şema sürümü değiştiğinde eski veri dizinleri açılmaz; silinip yeniden başlatılmalıdır.
 
+HTTP API varsayılan olarak yalnızca bu bilgisayarı dinler (`-api 127.0.0.1:9001`). Eski sürümler bayraksız bütün ağ arayüzlerini dinliyordu: API'ye başka bir makineden bağlanıyorsanız güncellerken adresi açıkça verin (ör. `-api :9001`); API'de kimlik doğrulaması olmadığından erişimi güvenlik duvarıyla sınırlayın ve `-tls-cert`/`-tls-key` kullanın.
+
 ## Cüzdan
 
 Komut satırı cüzdanı ayrı bir ikilidir; anahtarı bu bilgisayarda tutar ve işlemleri bir düğümün API'si üzerinden gönderir. **Bu sürüm yalnızca test ağlarında cüzdan açar** ve bağımsız bir güvenlik incelemesinden geçmedi.
