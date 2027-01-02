@@ -56,9 +56,9 @@ Yaptığı denetimler bozuk ya da yanlış yanıtı sayfaya koymamak içindir:
 - Düğümün genesis'i gezginin ağınınki olmalıdır; dakikada bir yeniden bakılır. Başka ağın düğümünden hiçbir şey gösterilmez.
 - Başlığın özeti ve işlemin kimliği içerikten yeniden hesaplanır; yanıt sorulan bloğa, işleme ya da adrese ait olmalıdır. İş ispatı, imza ve Merkle kökü denetlenmez.
 - Adresler gezginin ağının adresi olmalıdır; başka ağın adresi ve hesap kimliği kabul edilmez.
-- Eksi tutar, sırasız kayıt, eksik alan (alarm, bakiye, tutar, yükseklik) ve 1 MiB'tan büyük yanıt reddedilir (502).
+- Eksi tutar, sırasız kayıt, eksik alan (alarm, bakiye, tutar, yükseklik) ve çok büyük yanıt (blokta 512 KiB, ötekilerde 64 KiB üstü) reddedilir (502).
 
-Düğümden gelen her metin `html/template` ile kaçışlanır. Düğümün hata metni ziyaretçiye gösterilmez, günlüğe yazılır. Gezgin ziyaretçinin aradığı adresi ya da kimliği günlüğe kendisi yazmaz; düğümün hata metni ise olduğu gibi girer. Günlüğe okuma başına en çok bir satır yazılır; bütçe dolduğu için reddedilen istekler yazılmaz.
+Düğümden gelen her metin `html/template` ile kaçışlanır. Düğümün hata metni ziyaretçiye gösterilmez, günlüğe yazılır. Gezgin ziyaretçinin aradığı adresi ya da kimliği günlüğe kendisi yazmaz; düğümün hata metni ise (temizlenmiş, en çok 200 karakter) girer. Günlüğe okuma başına en çok bir satır yazılır; bütçe dolduğu için reddedilen istekler yazılmaz.
 
 ## Sınırlar ve düğümün istek bütçesi
 
@@ -82,7 +82,7 @@ Gezgin varsayılan olarak yalnızca bu bilgisayarı dinler. İnternete açmak i�
 - **Ziyaretçi başına istek sınırı vekilin işidir.** Gezgin bütçeyi ziyaretçiler arasında paylaştırmaz ve `X-Forwarded-For` başlığına bakmaz: sınır konmazsa tek bir ziyaretçi ana sayfa ve ağ durumu dışındaki sayfaları ötekiler için 503'e düşürebilir. Bağlantı sayısı sınırı da vekilde konur (nginx başlığı tamamlanmamış bağlantıyı saymaz; [TESTNET.md](TESTNET.md)).
 - Düğümün API kapısı dışarıya kapalı kalabilir; düğümün varsayılanı yalnızca bu bilgisayarı dinler (`-api 127.0.0.1:9001`).
 - Başarılı sayfalar `Cache-Control: public, max-age=5` taşır; vekil bunları önbelleğe alabilir.
-- Bu önlemleri taşıyan hazır nginx yapılandırması: [deploy/testnet/nginx-gezgin.conf](../deploy/testnet/nginx-gezgin.conf) ([TESTNET.md](TESTNET.md), "Gezgini açmak").
+- Bu önlemleri taşıyan hazır nginx yapılandırması: [deploy/testnet/nginx-gezgin.conf](../deploy/testnet/nginx-gezgin.conf) ([TESTNET.md](TESTNET.md), "Gezgini açmak"). Sayfa bütçesini kullanan sayfaların (blok, işlem, hesap, arama, blok listesi) ayrı ve daha sıkı bir sınırı vardır: tek ziyaretçi sürekli istekle bütçenin en çok üçte ikisini harcayabilir. Bütçe ya da sınır değişirse `TestVisitorLimitFitsBudget` ikisini karşılaştırır.
 
 ## Sınama
 
@@ -92,4 +92,7 @@ Gezgin varsayılan olarak yalnızca bu bilgisayarı dinler. İnternete açmak i�
 ## Açık kalanlar
 
 - Bekleyen işlemlerin görünmesi (düğüme yeni bir uç ister) ve İngilizce sayfalar: testnet açılışından sonraya bırakıldı, duyurudan önce yeniden görüşülür (kullanıcı kararı 2026-12-26, [TESTNET.md](TESTNET.md)).
-- Gezgin bağımsız bir güvenlik incelemesinden geçmedi.
+- Gezgini insan bir güvenlik uzmanı incelemedi. Yapay zeka incelemesi 2027-01-02'de yapıldı: kodu yazan oturumdan ayrı bir Claude oturumu, kaynak okuyarak ve geçici sınamalarla.
+  - **Kapsam:** `explorer/`, `cmd/qbtc-explorer/`, nginx yapılandırması ve servis dosyası; internetten gelen ziyaretçiye ve bozuk ya da kötü niyetli düğüm yanıtına karşı. HTML ve başlık enjeksiyonu, yönlendirme, yol ve sorgu, istek bütçesi, süreler, yanıt boyu ve bellek, günlükler, önbellek, servis yetkileri.
+  - **Kapsam dışı:** düğümün kendisi (`core/`, `network/`), işletim sistemi ve nginx'in kendi açıkları, gerçek sunucuda ve gerçek ağda sızma denemesi.
+  - **Düzeltilenler:** vekildeki sınır tek ziyaretçinin blok ve işlem sayfalarını herkese kapatmasına yetiyordu; http ile istenen adres nginx günlüğüne IP ile yazılıyordu; kötü niyetli bir düğüm günlüğe yüzlerce KiB'lık satır yazdırabiliyor ve gezgine 1 GiB'tan çok bellek harcatabiliyordu; gezgin süreci gerekmediği halde dışarıya bağlanabiliyordu.

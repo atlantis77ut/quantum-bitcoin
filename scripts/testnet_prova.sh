@@ -267,6 +267,19 @@ check_external() {
   ok "geri döngü dışından $* kapalı"
 }
 
+# check_egress BİRİM GERİDÖNGÜ_KAPISI DIŞ_KAPI: birimin cgroup'undaki bir süreç geri döngüye bağlanır, bu
+# makinenin ağ adresine bağlanamaz (IPAddressDeny). Aynı bağlantı cgroup'un dışından kurulabilmelidir; yoksa
+# ret birimin kısıtını kanıtlamaz.
+check_egress() {
+  local procs
+  procs=/sys/fs/cgroup$(prop "$1" ControlGroup)/cgroup.procs
+  within() { timeout 5 bash -c 'echo $$ >"$1" && exec 3<>"/dev/tcp/$2/$3"' _ "$procs" "$1" "$2" 2>/dev/null; }
+  within 127.0.0.1 "$2" || { fail "$1 içinden 127.0.0.1:$2" "bağlanılamadı"; return 1; }
+  connects "$EXT_IP" "$3" || { fail "$1 dışından $EXT_IP:$3" "bağlanılamadı"; return 1; }
+  ! within "$EXT_IP" "$3" || { fail "$1 içinden $EXT_IP:$3 kapalı" "bağlanıldı"; return 1; }
+  ok "$1 yalnızca geri döngüye bağlanabiliyor"
+}
+
 # check_log BİRİM: sürecin her satırı JSON'dur ve hiçbiri ERROR değildir. Beklenen ERROR satırı yoktur.
 # Beklenen tek JSON olmayan satır düğümün açılış başlığıdır (main.go). WARN satırları beklenir: ikinci
 # düğüm kapalıyken "eşle senkronizasyon başarısız".
@@ -433,6 +446,20 @@ grep -q "$GENESIS" <<<"$(visit "https://$DOMAIN/status")" || die "durum sayfası
 redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --resolve "$DOMAIN:80:127.0.0.1" "http://$DOMAIN/status")
 [ "$redirect" = "301 https://$DOMAIN/status" ] || die "http yönlendirmesi: $redirect"
 ok "nginx: ana sayfa, durum sayfası ve http yönlendirmesi"
+must check_egress $EXPLORER 9001 80
+# Aranan adres IP ile birlikte kayda geçmez, http ile istense de. Kontrol isteği öteki siteye gider ve
+# kaydın açık olduğunu gösterir.
+curl -s -o /dev/null --resolve "$DOMAIN:80:127.0.0.1" "http://$DOMAIN/address/prova-aranan"
+code /address/prova-aranan >/dev/null
+curl -s -o /dev/null http://127.0.0.1/prova-kontrol
+wait_until 5 grep -q prova-kontrol /var/log/nginx/access.log || die "nginx erişim günlüğünde kontrol isteği yok"
+! grep -rq prova-aranan /var/log/nginx || die "aranan adres nginx günlüğünde"
+ok "nginx: aranan adres günlükte yok"
+sleep 12 # iki ziyaretçi sınırı da dolsun (saniyede 2 ve yarım istek)
+codes=$(for _ in $(seq 9); do code /block/0; echo; done | sort | uniq -c | tr '\n' ' ')
+grep -q ' 200 ' <<<"$codes" && grep -q ' 429 ' <<<"$codes" || die "art arda 9 blok sayfasında 200 ve 429 beklenirdi: $codes"
+[ "$(code /)" = 200 ] || die "blok sayfalarının sınırı ana sayfayı da kapattı: $(code /)"
+ok "blok sayfalarının ayrı sınırı: $codes"
 sleep 6 # ziyaretçi bütçesi (10 ani istek, saniyede 2) dolsun
 codes=$(for _ in $(seq 30); do code / ; echo; done | sort | uniq -c | tr '\n' ' ')
 grep -q ' 200 ' <<<"$codes" && grep -q ' 429 ' <<<"$codes" || die "art arda 30 istekte 200 ve 429 beklenirdi: $codes"

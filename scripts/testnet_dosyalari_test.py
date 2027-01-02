@@ -72,6 +72,8 @@ class Servisler(unittest.TestCase):
         api = re.search(r" -api (\S+)", dugum).group(1)
         self.assertEqual(api, "127.0.0.1:9001")
         self.assertIn(f"-node http://{api} ", gezgin)
+        for satir in ("IPAddressDeny=any", "IPAddressAllow=localhost"):
+            self.assertRegex(gezgin, rf"(?m)^{satir}$")
 
     def test_gpu_eki(self):
         """Ek, birimin komutuna yalnızca -mine-gpu katar; birim değişince ek de değişmelidir."""
@@ -171,6 +173,12 @@ class Nginx(unittest.TestCase):
             self.assertRegex(self.metin, rf"(?m)^\s*{yonerge}", yonerge)
         self.assertRegex(self.metin, r"limit_req_zone\s+\$binary_remote_addr ")
         self.assertRegex(self.metin, r"limit_conn_zone\s+\$binary_remote_addr ")
+
+    def test_erisim_gunlugu_her_sunucuda_kapali(self):
+        sunucular = re.split(r"(?m)^server \{$", self.metin)[1:]
+        self.assertEqual(len(sunucular), 2)
+        for sunucu in sunucular:
+            self.assertRegex(sunucu, r"(?m)^    access_log off;")
 
     def test_yalnizca_ipv4(self):
         self.assertNotIn("[::]", self.metin)

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -302,9 +303,13 @@ func TestBadRequests(t *testing.T) {
 func TestSecurityHeaders(t *testing.T) {
 	c := newTestChain(t)
 	s := newTestServer(t, c.unlimited(), core.RegtestParams)
-	for _, path := range []string{"/", "/yok", "/search?q=0", "/style.css"} {
+	for range maxInFlight {
+		s.slots <- struct{}{}
+	}
+	// Sırasıyla 200, 404, 503 (yuvalar dolu), 414, yolu düzelten yönlendirme ve stil dosyası.
+	for _, path := range []string{"/", "/yok", "/search?q=0", "/?" + strings.Repeat("a", maxQueryBytes+1), "/block", "/style.css"} {
 		h := get(s, path).Header()
-		if csp := h.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "unsafe") {
+		if csp := h.Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
 			t.Errorf("%s: içerik kuralı %q", path, csp)
 		}
 		if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "no-referrer" {
@@ -457,8 +462,11 @@ func TestInconsistentNode(t *testing.T) {
 		{"eksik alarm alanı", "/mininginfo", "/status", replace(`"deep_reorg_alarm"`, `"x"`)},
 		{"yarım yanıt", "/block", "/block/" + height, func(status int, b []byte) (int, []byte) { return status, b[:len(b)/2] }},
 		{"boş yanıt", "/transaction", "/tx/" + c.paid.ID(), func(int, []byte) (int, []byte) { return 200, nil }},
-		{"çok büyük yanıt", "/balance", "/address/" + string(c.bob), func(int, []byte) (int, []byte) {
-			return 200, bytes.Repeat([]byte(" "), maxNodeResponse+1)
+		{"çok büyük yanıt", "/balance", "/address/" + string(c.bob), func(status int, b []byte) (int, []byte) {
+			return status, append(b, bytes.Repeat([]byte(" "), maxNodeResponse)...)
+		}},
+		{"çok büyük blok yanıtı", "/block", "/block/" + height, func(status int, b []byte) (int, []byte) {
+			return status, append(b, bytes.Repeat([]byte(" "), maxBlockResponse)...)
 		}},
 		{"aradaki sunucunun 404 sayfası", "/transaction", "/tx/" + c.paid.ID(), func(int, []byte) (int, []byte) {
 			return 404, []byte("<html>yok</html>")
@@ -640,6 +648,83 @@ func TestFloodStaysUnderNodeLimit(t *testing.T) {
 	}
 }
 
+// TestVisitorLimitFitsBudget ters vekildeki ziyaretçi sınırının sayfa bütçesini tek ziyaretçiye bırakmadığını
+// sınar: bütçeyi kullanan her yol sıkı sınıra girer ve o sınırla en pahalı istek (özet araması: başlık ve
+// işlem) bütçenin en çok üçte ikisini harcar. 2/sn sınırıyla tek ziyaretçi bütün blok sayfalarını kapatıyordu.
+func TestVisitorLimitFitsBudget(t *testing.T) {
+	data, err := os.ReadFile("../deploy/testnet/nginx-gezgin.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	find := func(pattern string) string {
+		m := regexp.MustCompile(pattern).FindSubmatch(data)
+		if m == nil {
+			t.Fatalf("yapılandırmada yok: %s", pattern)
+		}
+		return string(m[1])
+	}
+	strict := regexp.MustCompile(find(`(?m)^map \$uri \$gezgin_okuyan \{\n    default "";\n    "~([^"]+)" \$binary_remote_addr;`))
+	perMinute, err := strconv.Atoi(find(`(?m)^limit_req_zone +\$gezgin_okuyan zone=gezgin_okuma:10m rate=(\d+)r/m;`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	burst, err := strconv.Atoi(find(`(?m)^    limit_req +zone=gezgin_okuma burst=(\d+) nodelay;`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spent := float64(perMinute) / 60 * (costLight + costBody); spent > pageRate*2/3 {
+		t.Errorf("tek ziyaretçi saniyede %.1f jeton harcayabilir, bütçe %.1f", spent, pageRate)
+	}
+	// Ani istekler bütçeyi ve borcu doldurabilir; borç birkaç saniyede kapanmalıdır.
+	if spent := float64(burst+1) * (costLight + costBody); spent > pageBurst+10*pageRate {
+		t.Errorf("ani istekler %.0f jeton", spent)
+	}
+	// Sayfa bütçesini kullanan yollar Handler'da limited ile sarılanlardır: yuvalar doluyken 503 alırlar.
+	c := newTestChain(t)
+	s := newTestServer(t, c.unlimited(), core.RegtestParams)
+	for range maxInFlight {
+		s.slots <- struct{}{}
+	}
+	for _, path := range []string{"/", "/status", "/style.css", "/yok", "/blocks", "/block/1", "/tx/" + c.paid.ID(),
+		"/address/" + string(c.bob), "/search"} {
+		if uses := get(s, path).Code == http.StatusServiceUnavailable; strict.MatchString(path) != uses {
+			t.Errorf("%s: sayfa bütçesini kullanıyor %v, sıkı sınırda %v", path, uses, !uses)
+		}
+	}
+}
+
+// TestResponseLimits dürüst düğümün en büyük yanıtlarının boy sınırlarının çok altında kaldığını sınar.
+func TestResponseLimits(t *testing.T) {
+	c := newTestChain(t)
+	size := func(path string) int {
+		rec := httptest.NewRecorder()
+		c.api().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d", path, rec.Code)
+		}
+		return rec.Body.Len()
+	}
+	// Bir imzalı işlem taşıyan bloğun yanıtı, sayfadaki işlem sayısıyla çarpılınca gerçek boyun üstündedir.
+	if n := blockTxPage * size("/block?limit=25&height="+strconv.FormatInt(c.payHeight, 10)); n > maxBlockResponse/2 {
+		t.Errorf("dolu blok sayfası %d bayta varabilir", n)
+	}
+	b, _, err := c.bc.MainBlockByHeight(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	miner, err := address.Encode("regtest", b.Transactions[0].Receiver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/headers?from=0&count=25", "/history?limit=25&address=" + string(miner),
+		"/transaction?id=" + c.paid.ID(), "/balance?address=" + string(c.alice), "/mininginfo"} {
+		if n := size(path); n > maxNodeResponse/3 {
+			t.Errorf("%s: %d bayt", path, n)
+		}
+	}
+}
+
 // TestConcurrencyLimit eşzamanlı istek sınırı doluyken ana sayfanın, durum sayfasının ve stil
 // dosyasının açık kaldığını, ötekilerin beklemeden 503 aldığını sınar.
 func TestConcurrencyLimit(t *testing.T) {
@@ -810,6 +895,31 @@ func TestLogging(t *testing.T) {
 	_, err := cached(context.Background(), s, s.pages, 1, time.Second, "panik:gizli", func(context.Context) (int, error) { panic("x") })
 	if text := log.String(); err == nil || strings.Count(text, "\n") != 1 || !strings.Contains(text, "read=panik") || strings.Contains(text, "gizli") {
 		t.Errorf("panik: hata %v, günlük: %s", err, text)
+	}
+	log.Reset()
+	// net/http'nin hatası düğümün gönderdiği başlığı tam boyuyla taşır; günlüğe kısaltılmış girmelidir.
+	long := newTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "http://[bozuk"+strings.Repeat("x", 100<<10))
+		w.WriteHeader(http.StatusFound)
+	}), core.RegtestParams)
+	long.log = s.log
+	wantPage(t, long, "/", 502)
+	if text := log.String(); !strings.Contains(text, "read=chain") || len(text) > 4*maxLoggedText {
+		t.Errorf("uzun düğüm metni: %d baytlık günlük: %.300s", len(text), text)
+	}
+	log.Reset()
+	// Bağlantı hatası (url.Error) sorulan adresi taşır; aranan kimlik günlüğe girmemelidir.
+	node := c.unlimited()
+	cut := newTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/transaction" {
+			panic(http.ErrAbortHandler) // yanıtsız kapanan bağlantı
+		}
+		node.ServeHTTP(w, r)
+	}), core.RegtestParams)
+	cut.log = s.log
+	wantPage(t, cut, "/tx/"+c.paid.ID(), 502)
+	if text := log.String(); strings.Count(text, "\n") != 1 || !strings.Contains(text, "read=tx") || strings.Contains(text, c.paid.ID()) {
+		t.Errorf("kopan bağlantı: %s", text)
 	}
 	log.Reset()
 	wantPage(t, s, "/block/"+strings.Repeat("ab", 32), 404) // düğüme sorulur, bulunamaz

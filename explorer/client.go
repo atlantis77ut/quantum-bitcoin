@@ -23,10 +23,14 @@ const (
 	// DefaultNode gezginin varsayılan düğümüdür: bu bilgisayardaki düğümün API'si.
 	DefaultNode = "http://127.0.0.1:9001"
 
-	nodeTimeout     = 8 * time.Second
-	maxNodeResponse = 1 << 20
-	maxNodeConns    = 8
-	maxLoggedText   = 200
+	nodeTimeout   = 8 * time.Second
+	maxNodeConns  = 8
+	maxLoggedText = 200
+
+	// Yanıtın en büyük boyu. İşlem taşıyan tek sayfa /block'tur; ötekilerin gerçek boyu 15 KiB'ı geçmez.
+	// Sınır, boş kayıtlarla dolu bir yanıtın çözülünce tutacağı belleği de sınırlar.
+	maxNodeResponse  = 64 << 10
+	maxBlockResponse = 512 << 10
 
 	// blockTxPage bir blok sayfasındaki işlem sayısıdır: işlem JSON'da ~7,5 KiB, sayfa ~190 KiB.
 	blockTxPage = 25
@@ -117,15 +121,23 @@ func (c *client) get(ctx context.Context, path string, query url.Values, out any
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("düğüme ulaşılamadı: %w", err)
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // url.Error sorulan adresi ya da kimliği taşıyan bağlantıyı içerir
+		}
+		return nodeIOError("düğüme ulaşılamadı", err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxNodeResponse+1))
-	if err != nil {
-		return fmt.Errorf("düğümün yanıtı okunamadı: %w", err)
+	limit := maxNodeResponse
+	if path == "/block" {
+		limit = maxBlockResponse
 	}
-	if len(data) > maxNodeResponse {
-		return fmt.Errorf("%w: yanıt %d bayttan büyük", errResponse, maxNodeResponse)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil {
+		return nodeIOError("düğümün yanıtı okunamadı", err)
+	}
+	if len(data) > limit {
+		return fmt.Errorf("%w: yanıt %d bayttan büyük", errResponse, limit)
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg, structured := nodeMessage(data)
@@ -150,6 +162,12 @@ func (c *client) get(ctx context.Context, path string, query url.Values, out any
 		}
 	}
 	return nil
+}
+
+// nodeIOError bağlantı hatasını günlüğe yazılabilir kılar: net/http'nin hatası düğümün gönderdiği bozuk
+// başlığı tam boyuyla taşıyabilir.
+func nodeIOError(what string, err error) error {
+	return fmt.Errorf("%s: %s", what, cleanText(err.Error()))
 }
 
 // nodeMessage hata yanıtının gövdesinden düğümün metnini çıkarır ({"error": "..."}) ve gövdenin o
