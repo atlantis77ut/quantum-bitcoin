@@ -19,8 +19,8 @@ WorkingDirectory=/var/lib/qbtc-testnet
 Environment=QBTC_PEERS= QBTC_MINE_ADDRESS= QBTC_MINE_THREADS=1
 EnvironmentFile=/etc/qbtc/testnet.env
 
-# API yalnızca bu bilgisayara açıktır (düğümün kendi varsayılanı bütün arayüzlerdir). Boş -peer gömülü
-# başlangıç listesini kullanır, boş -mine kazım yapmaz.
+# API yalnızca bu bilgisayara açıktır (düğümün varsayılanı da budur; eski sürümlerde bütün arayüzlerdi).
+# Boş -peer gömülü başlangıç listesini kullanır, boş -mine kazım yapmaz.
 ExecStart=/usr/local/bin/qbtc -network testnet -db /var/lib/qbtc-testnet/zincir -api 127.0.0.1:9001 -peer ${QBTC_PEERS} -mine ${QBTC_MINE_ADDRESS} -mine-threads ${QBTC_MINE_THREADS}
 
 # always: düğüm, sunucularından biri durunca 0 koduyla çıkar. 2 kodu dışlanmaz: yanlış ayarın yanında
