@@ -44,13 +44,13 @@ GPU kazıcısı için OpenCL geliştirme paketleri (ör. `ocl-icd-opencl-dev`, `
 
 ```bash
 ./qbtc -network regtest                  # yerel deneme ağı
-./qbtc -network testnet -peer host:18001 # testnet, bir eşe bağlanarak
+./qbtc -network testnet -api 127.0.0.1:9001 # testnet, gömülü listedeki düğümlere bağlanarak
 ./qbtc -network regtest -mine <adres>    # kazım; ödül <adres>'e (o ağın adresi, regtest'te rkuant1...)
 ./qbtc -gpu-list                         # OpenCL aygıtları (-tags opencl)
 ./qbtc -bench-hashrate 30s               # KuantBTC başlığında hashrate ölçümü
 ```
 
-Herkese açık testnet henüz açılmadı; kararlar, katılım, işletme ve açılış listesi: [docs/TESTNET.md](docs/TESTNET.md).
+Herkese açık testnet deneme amaçlıdır, parasının değeri yoktur ve sıfırlanabilir; katılım, kararlar ve işletme: [docs/TESTNET.md](docs/TESTNET.md).
 
 Varsayılan ağ testnet'tir. Bütün bayraklar: `./qbtc -h`. Veri dizini varsayılan olarak `qbtc_<ağ>_db`'dir. Şema sürümü değiştiğinde eski veri dizinleri açılmaz; silinip yeniden başlatılmalıdır.
 

@@ -331,7 +331,7 @@ func checkSeedList(network string, list []string) error {
 
 var seedNameRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 
-// Gömülü listeler kurallara uyar; denetimin kendisi bozuk listeleri yakalar (liste boşken de sınanır).
+// Gömülü listeler kurallara uyar; denetimin kendisi bozuk listeleri yakalar (boş liste de geçerlidir).
 func TestSeedLists(t *testing.T) {
 	for network := range seedPeers {
 		if err := checkSeedList(network, SeedPeers(network)); err != nil {

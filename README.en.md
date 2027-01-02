@@ -46,13 +46,13 @@ The GPU miner needs the OpenCL development packages (e.g. `ocl-icd-opencl-dev`, 
 
 ```bash
 ./qbtc -network regtest                  # local test network
-./qbtc -network testnet -peer host:18001 # testnet, connecting to a peer
+./qbtc -network testnet -api 127.0.0.1:9001 # testnet, connecting to the built-in seed nodes
 ./qbtc -network regtest -mine <address>  # mining; the reward goes to <address> (that network's address, rkuant1... on regtest)
 ./qbtc -gpu-list                         # OpenCL devices (-tags opencl)
 ./qbtc -bench-hashrate 30s               # hashrate measurement on the KuantBTC header
 ```
 
-The public testnet is not open yet; decisions, joining, operation and the opening checklist: [docs/TESTNET.md](docs/TESTNET.md).
+The public testnet is experimental, its coins have no value and it may be reset; joining, decisions and operation: [docs/TESTNET.md](docs/TESTNET.md).
 
 The default network is testnet. All flags: `./qbtc -h`. The data directory defaults to `qbtc_<network>_db`. Old data directories do not open when the schema version changes; they must be deleted and started over.
 
