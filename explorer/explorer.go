@@ -12,7 +12,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -254,13 +253,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, info *miningInfo, 
 }
 
 // logNodeError düğüm hatasını yazar. kind okumanın önbellek anahtarıdır; yalnızca türü yazılır, ziyaretçinin
-// ne aradığı değil. Düğümün hata metni olduğu gibi (temizlenmiş) girer.
+// ne aradığı değil. Düğümden gelen metin hataya temizlenmiş ve kısaltılmış girer (client.get).
 func (s *Server) logNodeError(key string, err error) {
 	kind, _, _ := strings.Cut(key, ":")
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		err = ue.Err // url.Error sorulan adresi ya da kimliği taşıyan bağlantıyı içerir
-	}
 	s.log.Warn("düğüm okuması başarısız", "read", kind, "err", err)
 }
 

@@ -172,7 +172,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now qbtc-explorer
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Ziyaretçi başına saniyede 2 istek (10'a kadar ani) ve 10 bağlantı sınırı vardır; aşan 429 alır. Erişim günlüğü kapalıdır ve sınıra takılan istekler yazılmaz: aranan adresler IP ile birlikte kaydedilmesin. Gezgine ulaşılamadığında hata günlüğü yine istek satırını ve IP'yi taşır.
+Ziyaretçi başına saniyede 2 istek (10'a kadar ani), blok, blok listesi, işlem, hesap ve arama sayfalarında dakikada 30 istek (5'e kadar ani) ve 10 bağlantı sınırı vardır; aşan 429 alır. Erişim günlüğü kapalıdır ve sınıra takılan istekler yazılmaz: aranan adresler IP ile birlikte kaydedilmesin. Gezgine ulaşılamadığında hata günlüğü yine istek satırını ve IP'yi taşır.
 
 Bilinen sınır: nginx bir bağlantıyı ancak istek başlığı tamamlanınca sayar. Başlığı bitirmeyen çok sayıda bağlantı açan biri gezgini kapatabilir; düğümler etkilenmez. Görülürse IP başına bağlantı sınırı güvenlik duvarında konur.
 
