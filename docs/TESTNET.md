@@ -129,7 +129,9 @@ Gün sayıları işletim sistemi, derleme araçları, günlükler ve LevelDB sı
 - Dolu işlem havuzu (en çok 32 MiB işlem), çok sayıda eş ve gezgin bu ölçümde yoktu; 4 GB bunlara ve sunucuda derlemeye pay bırakmak içindir.
 - Aylarca yaşında bir zincir ve daha yavaş bir sunucu işlemcisi sınanmadı.
 
-Eşitleme süresi dolu zincirde blok sayısıyla orantısız uzadı: 2.000 blok ~4 dakika, 4.000 blok ~24 dakika sürdü (kaynak ve izleyici aynı makinede ve aynı diskte; nedeni incelenmedi).
+Dolu zincirde eşitleme süresini diskin sürekli yazma hızı belirledi: LevelDB aynı veriyi yeniden yazdığından ~2 MB'lık dolu blok başına diske ~30 MB yazılır. 2.000 blok ~4 dakika, 4.000 blok ilk koşuda ~24, yinelemede ~12 dakika sürdü. Yinelemede ölçüm diskinin (SATA SSD, Samsung 870 QVO) yazma hızı uzun süren yoğun yazmadan sonra eşitleme ortasında ~225 MB/sn'den ~70 MB/sn'ye düştü; ilk koşunun süresi de bu düşük hızla uyumludur. Disk yavaşlamadığında, ağsız ve kaynak düğümsüz blok kabulü 4.000 bloğa kadar yalnızca ~0,10'dan ~0,13 sn/blok'a çıktı.
+
+**Tahmin (ölçülmedi):** 2 çekirdek, 4 GB bellekli bir sunucuda ilk ~4.000 dolu blok için blok başına 0,3–0,7 sn, yani ~20–45 dakika. Daha uzun zincirde blok başına yazma artabilir; dolu bir 80 GB diskin (~33.000 blok) eşitlenmesi bu hızla orantılı hesaplanandan uzun sürebilir.
 
 Ölçümü yinelemek için (Linux, "Katılmak"taki derleme ortamı; geçici dizinde en az 20 GB boş yer; yaklaşık 40 dakika): `python3 scripts/dugum_olcum.py`. 4.000 satırı ayrı bir koşudandır: `python3 scripts/dugum_olcum.py --bos 100 --dolu 4000`. O koşuda istenen 8.000 noktası iki saatlik süre sınırında bitmedi.
 
